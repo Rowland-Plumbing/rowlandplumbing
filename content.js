@@ -193,6 +193,8 @@ window.RP_CONTENT = {
     jobs.forEach((j, i) => { j.customerId = 'cus-' + (i + 1); });
     Object.assign(jobs[4], { doneOn: h.addDays(-8), receipts: [{ id: 'r1', vendor: 'Home Depot', amount: 98.42, date: h.addDays(-8), note: 'Hose bibs, vacuum breakers, expansion tank', photo: '' }] });
 
-    return { jobs, invoices, locs, items, customers };
+    const flat = [['Service call and diagnosis', 89, 'Credited toward the repair'], ['Replace toilet, customer supplied', 185, 'Includes wax ring, supply line and haul-away'], ['Clear a main line through the cleanout', 225, 'Up to 100 ft']].map(([name, price, note], i) => ({ id: 'flat-' + (i + 1), ts: i + 1, name, price, note }));
+    const equip = [{ id: 'eq-1', ts: 1, custKey: 'walt jennings', customer: 'Walt Jennings', address: jobs[4].address, kind: 'Water heater', brand: 'Rheem', model: 'XG50T06EC38U1', serial: 'Q472312345', installed: h.addDays(-700), warranty: h.addDays(1490), notes: 'Garage, natural gas. Expansion tank added on our last visit.', photo: '' }];
+    return { jobs, invoices, locs, items, customers, flat, equip };
   }
 };

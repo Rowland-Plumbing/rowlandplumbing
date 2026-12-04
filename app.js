@@ -62,10 +62,10 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This quote covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
-const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.' };
-const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers'];
+const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '' };
+const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
-let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], cfg: { ...DEF_CFG } };
+let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
 
 let mode = 'loading';            // loading | cloud | local
 let DB = null, DL = null;        // shared database and downloads, when this view has them
@@ -275,10 +275,10 @@ function undoUse(job, matId) {
 }
 
 /* ================= shell: tabs, toast, render ================= */
-const UI = { tab: 'home', jobFilter: 'open', jobQuery: '', invFilter: 'all', loc: 'all', itemQuery: '', restockLoc: 'all' };
+const UI = { tab: 'home', jobFilter: 'open', jobQuery: '', invFilter: 'all', loc: 'all', itemQuery: '', restockLoc: 'all', jobView: 'list', week: 0, calCrew: '' };
 const OPEN = {};
-try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
-const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc })); } catch (e) { /* fine */ } };
+try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc', 'jobView'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
+const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc, jobView: UI.jobView })); } catch (e) { /* fine */ } };
 const isOpen = (key, fallback) => key in OPEN ? OPEN[key] : fallback;
 const TABS = ['home', 'jobs', 'invoices', 'inventory'];
 
@@ -426,9 +426,10 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
   return `<div class="head"><h1>Jobs</h1><div class="acts"><button class="btn" data-act="customers">Customers</button><button class="btn p" data-act="newjob">${ICON.plus}Create job</button></div></div>
-  <div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
+  <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${UI.jobView !== 'week'}">List</button><button data-act="jobview" data-k="week" aria-pressed="${UI.jobView === 'week'}">Week</button></div>
+  ${UI.jobView === 'week' ? vWeek() : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
-  <div class="jobs" id="joblist">${jobList()}</div>`;
+  <div class="jobs" id="joblist">${jobList()}</div>`}`;
 }
 
 const INV_FILTERS = { all: ['All', () => true], quote: ['Quotes', v => isQuote(v)], draft: ['Draft', v => v.status === 'draft'], unpaid: ['Unpaid', v => v.status === 'unpaid'], overdue: ['Overdue', v => invState(v) === 'overdue'], paid: ['Paid', v => v.status === 'paid'], void: ['Void', v => v.status === 'void'] };
@@ -604,7 +605,7 @@ function jobSheet(id) {
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
     <div class="box">
       <div>${cid ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : '<b style="font-size:17px">No customer yet</b>'}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
-      ${tel || j.address ? `<div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${j.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
+      ${tel || j.address ? `<div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
       <div><b>${esc(jobSpan(j))}</b><div class="hint">${j.status === 'done' && j.doneOn ? `Completed ${esc(fmtDay(j.doneOn))} · ` : ''}Stock comes from ${esc(locName(j.loc))}</div></div>
       <div class="acts">${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc ? `<p>${esc(j.desc)}</p>` : ''}
@@ -624,6 +625,7 @@ function jobSheet(id) {
       ${ready ? `<div class="acts"><button class="btn p" data-act="usemats" data-id="${esc(id)}">Mark ${ready} used</button></div><p class="hint">Takes them out of inventory, ${esc(locName(j.loc))} first. Setting the job to Complete does this for you.</p>` : ''}
       <details class="more" data-k="addmat:${esc(id)}"${isOpen('addmat:' + id, false) ? ' open' : ''}><summary>Add material</summary><div>${pkHTML(pid)}</div></details>
     </div>
+    ${timeBox(j)}
     ${photosBox(j)}
     <div class="box">
       <h3>Quote and invoice</h3>
@@ -631,6 +633,7 @@ function jobSheet(id) {
       <div class="acts"><button class="btn" data-act="newquote" data-job="${esc(id)}">${ICON.plus}Create quote</button><button class="btn${billed ? '' : ' cu'}" data-act="newinv" data-job="${esc(id)}">${ICON.plus}${billed ? 'Add another invoice' : 'Create invoice'}</button></div>
     </div>
     ${costsBox(j)}
+    ${equipBox(j)}
     <div class="acts end"><button class="btn d" data-act="deljob" data-id="${esc(id)}">Delete job</button></div>
   </div>`;
 }
@@ -653,9 +656,9 @@ function applyTemplate(j, name) {
   j.tasks = (j.tasks || []).concat(newTasks(tpl));
   tpl.mats.forEach(([n, size, qty]) => addJobMat(j, { name: n, size, qty, unit: (catalogItem(n) || {}).u }));
 }
-function jobForm(id, custId) {
+function jobForm(id, custId, day) {
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
-  const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: 'scheduled', start: at(1, 8), end: at(1, 12), crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
+  const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: 'scheduled', start: day ? day + 'T08:00' : at(1, 8), end: day ? day + 'T12:00' : at(1, 12), crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   openSheet(() => sheetHead(ex ? 'Edit job' : 'Create job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     ${ex ? '' : `<div class="f"><label for="jt">Start from a service template</label><select id="jt" data-change="formtemplate"><option value="">None, I’ll add tasks myself</option>${options(Object.keys(TEMPLATES).map(k => [k, k]), '')}</select><span class="hint">Fills in the usual tasks and materials for that service.</span></div>`}
     <div class="f"><label for="jtitle">Job title <b>*</b></label><input id="jtitle" required maxlength="80" value="${esc(j.title)}" placeholder="Water heater swap"></div>
@@ -699,11 +702,13 @@ function invSheet(id) {
     </div>`;
   return sheetHead(`${q ? 'Quote' : 'Invoice'} ${esc(v.num ? '#' + v.num : '(no number yet)')}`) + `<div class="sb">
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
-    ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the customer says yes, approve it. The quote becomes the invoice and its materials go on the job and the shopping list.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button><button class="btn sm p" data-act="approvequote" data-id="${e}">Approve quote</button></div>` : ''}
+    ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the customer says yes, approve it. The quote becomes the invoice and its materials go on the job and the shopping list.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Approve: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Approve quote</button>`}</div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
       <div><div class="lab">Job</div>${j ? `<button class="link" style="padding:0" data-act="job" data-id="${esc(j.id)}">${esc(j.title)}</button>` : '<span class="hint">Removed</span>'}<div class="hint">Dated ${esc(fmtDay(v.date))}, ${q ? 'valid until' : 'due'} ${esc(fmtDay(v.due))}</div></div></div>
       <div class="tot">${totRows(v, t)}</div>
+      ${q && (v.options || []).length ? `<div class="box"><h3>Your options, choose one</h3>${v.options.map(o => `<div class="mline"><div class="tx"><div class="t">${esc(o.name)}</div></div><b class="num">${usd(t.total + num(o.amount))}</b></div>`).join('')}</div>` : ''}
+      ${!q && t.balance > 0 && /^https:\/\//.test(S.cfg.payLink || '') ? `<p class="hint">Pay online link on this invoice: <a href="${esc(S.cfg.payLink)}" target="_blank" rel="noopener">${esc(S.cfg.payLink)}</a></p>` : ''}
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
     ${payBox}
@@ -725,7 +730,7 @@ function invForm(id, jobId, kind) {
   if (!S.jobs.length) { toast('Create a job first. Every quote and invoice belongs to a job.'); return; }
   const ex = id && invById(id), q = ex ? isQuote(ex) : kind === 'quote';
   DRAFT = ex ? clone(ex) : { id: uid(), ts: Date.now(), num: '', jobId: jobId || '', date: today(), due: addDays(q ? Math.max(1, num(S.cfg.quoteDays)) || 30 : 14), status: q ? 'quote' : 'draft', hours: '', rate: S.cfg.rate, notes: '', lines: [] };
-  Object.assign(DRAFT, { fees: DRAFT.fees || [], discount: DRAFT.discount || '', discType: DRAFT.discType || 'amt', detail: DRAFT.detail || 'items', payments: DRAFT.payments || [] });
+  Object.assign(DRAFT, { fees: DRAFT.fees || [], options: DRAFT.options || [], discount: DRAFT.discount || '', discType: DRAFT.discType || 'amt', detail: DRAFT.detail || 'items', payments: DRAFT.payments || [] });
   pkInit('inv');
   PKCB.inv = val => {
     const k = keyOf(val.name, val.size), l = DRAFT.lines.find(x => keyOf(x.name, x.size) === k);
@@ -745,8 +750,11 @@ function invForm(id, jobId, kind) {
     <div class="box"><h3>Materials needed <button type="button" class="btn sm" data-act="copymats">Copy from job</button></h3>
       <div id="vlines"></div>
       <details class="more" data-k="invadd"${isOpen('invadd', true) ? ' open' : ''}><summary>Add from the price book</summary><div>${pkHTML('inv')}</div></details></div>
+    ${q ? `<div class="box"><h3>Options for the customer <button type="button" class="btn sm" data-act="addopt">${ICON.plus}Add</button></h3><div id="vopts"></div>
+      <p class="hint">Good, better, best. Each option is an amount added on top of everything else on this quote. The customer picks one and it goes on the invoice.</p></div>` : ''}
     <div class="box"><h3>Other charges <button type="button" class="btn sm" data-act="addfee">${ICON.plus}Add</button></h3>
-      <div id="vfees"></div><datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
+      <div id="vfees"></div>
+      ${S.flat.length ? `<div class="f"><label for="vflat">Add from your flat-rate list</label><select id="vflat" data-change="pickflat"><option value="">Choose…</option>${options(sortedFlat().map(f => [f.id, `${f.name} · ${usd(f.price)}`]), '')}</select></div>` : ''}<datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
       <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
     <div class="box"><h3>Discount</h3>
       <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
@@ -756,7 +764,8 @@ function invForm(id, jobId, kind) {
     ${!q && ex && ex.status !== 'draft' ? '<p class="hint">This invoice was already sent. Changes are saved in its history.</p>' : ''}
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${q ? 'Save quote' : 'Save invoice'}</button></div>
   </form>`, { form: true });
-  paintFees();
+  DRAFT.fees = DRAFT.fees || []; DRAFT.options = DRAFT.options || [];
+  paintFees(); paintOpts();
   if (!ex && DRAFT.jobId) copyFromJob(true); else { paintLines(); paintJobHint(); }
 }
 function readDraft() {
@@ -774,6 +783,10 @@ function paintFees() {
   const el = $('#vfees'); if (!el) return;
   el.innerHTML = (DRAFT.fees || []).map(f => `<div class="ln fee"><div class="ctl"><label class="grow">What <input value="${esc(f.name)}" list="feelist" data-fee="${esc(f.id)}" data-k="name" placeholder="Service call" aria-label="Charge name"></label><label>$ <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(f.amount)}" data-fee="${esc(f.id)}" data-k="amount" aria-label="Charge amount"></label><button type="button" class="x" data-act="delfee" data-f="${esc(f.id)}" aria-label="Remove charge">×</button></div></div>`).join('');
 }
+function paintOpts() {
+  const el = $('#vopts'); if (!el) return;
+  el.innerHTML = (DRAFT.options || []).map((o, i) => `<div class="ln fee"><div class="ctl"><label class="grow">${['Good', 'Better', 'Best'][i] || 'Option'} <input value="${esc(o.name)}" data-opt="${esc(o.id)}" data-k="name" placeholder="${['40 gal, 6-year warranty', '50 gal, 9-year warranty', 'Tankless'][i] || 'What they get'}" aria-label="Option name"></label><label>+$ <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(o.amount)}" data-opt="${esc(o.id)}" data-k="amount" aria-label="Option amount"></label><button type="button" class="x" data-act="delopt" data-o="${esc(o.id)}" aria-label="Remove option">×</button></div></div>`).join('');
+}
 function paintTotals() {
   const el = $('#vtotals'); if (!el) return;
   readDraft(); el.innerHTML = totRows(DRAFT, invTotals({ ...DRAFT, payments: [] }));
@@ -781,7 +794,8 @@ function paintTotals() {
 function paintJobHint() {
   const el = $('#vjobhint'); if (!el) return;
   const j = jobById($('#vjob').value), p = j && progress(j);
-  el.textContent = p && p.hrs ? `This job’s tasks add up to about ${p.hrs} hours.` : '';
+  const ch = j ? clockedHrs(j) : 0;
+  el.textContent = [ch ? `${h1(ch)} hours clocked on this job.` : '', p && p.hrs ? `Its tasks were estimated at ${p.hrs} hours.` : ''].filter(Boolean).join(' ');
 }
 function copyFromJob(quiet) {
   readDraft();
@@ -792,8 +806,8 @@ function copyFromJob(quiet) {
     if (DRAFT.lines.some(l => keyOf(l.name, l.size) === keyOf(m.name, m.size))) return;
     DRAFT.lines.push({ id: uid(), name: m.name, size: m.size || '', qty: num(m.qty), unit: m.unit || 'ea', price: priceOf(m.name, m.size) }); added++;
   });
-  const p = progress(j);
-  if (!num(DRAFT.hours) && p.hrs) { DRAFT.hours = p.hrs; $('#vhours').value = p.hrs; }
+  const p = progress(j), clocked = Math.round(clockedHrs(j) * 4) / 4, hrs = clocked || p.hrs;
+  if (!num(DRAFT.hours) && hrs) { DRAFT.hours = hrs; $('#vhours').value = hrs; }
   paintLines(); paintJobHint();
   if (added) toast(`Pulled ${plural(added, 'material')} from the job.`); else if (!quiet) toast('No new materials on that job.');
 }
@@ -816,6 +830,7 @@ function docModel(v) {
     party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Quote total' : isVoid ? 'Void' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
+    opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '',
     foot: [c.company, c.owner ? c.owner + ', owner' : '', c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
 function invoicePaper(v) {
@@ -830,7 +845,8 @@ function invoicePaper(v) {
     <table><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
       ${m.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="r">${esc(r[1])}</td><td class="r">${esc(r[2])}</td><td class="r">${esc(r[3])}</td></tr>`).join('') || '<tr><td colspan="4">Nothing listed yet</td></tr>'}</table>
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
-    <div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>
+    ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
+    ${m.payLink ? `<div><div class="k">Pay online</div><a href="${esc(m.payLink)}" target="_blank" rel="noopener">${esc(m.payLink)}</a></div>` : ''}
     ${v.notes ? `<div><div class="k">Notes</div>${esc(v.notes)}</div>` : ''}
     ${q ? `${m.terms ? `<div><div class="k">Terms</div>${esc(m.terms)}</div>` : ''}<div><div class="k">Acceptance</div>I accept this quote and authorize the work described above.
       ${m.sig ? `<div class="sig"><img src="${esc(m.sig.data)}" alt="Signature"></div>` : ''}<div class="sign"><div>Signature${m.sig ? ': ' + esc(m.sig.name || '') : ''}</div><div>Date${m.sig ? ': ' + esc(fmtLong(m.sig.date)) : ''}</div></div></div>`
@@ -854,7 +870,7 @@ function invMessage(v) {
   if (m.q) return `${hi} here is your quote${n} for ${j.title || 'the work we discussed'}: ${usd(t.total)}, good until ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
   if (m.paidFull) return `${hi} thank you for your payment. Invoice${n} is paid in full, and your receipt is attached.\n\n${me}`;
   if (invState(v) === 'overdue') return `${hi} a friendly reminder that invoice${n} for ${usd(t.balance)} was due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
-  return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
+  return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}.${m.payLink ? ' Pay online: ' + m.payLink : ''} ${ask}\n\nThank you,\n${me}`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
@@ -987,8 +1003,15 @@ async function invoicePDF(v) {
   const sums = [...m.sums, ...m.pays], tx = R - 280;
   k.room(sums.length * 15 + 50);
   sums.forEach(([a, b]) => { k.font(a === 'Total' ? 'bold' : 'normal', 10); k.text(a, tx, k.y); k.text(b, R, k.y, { align: 'right' }); k.y += 15; });
-  k.y += 2; doc.setFillColor(...(m.paidFull ? [27, 122, 74] : m.isVoid ? GREY : NAVY)); doc.roundedRect(tx - 10, k.y - 4, R - tx + 10, 30, 5, 5, 'F');
-  k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 50;
+  if (m.opts.length) {
+    k.y += 8; k.room(40 + m.opts.length * 22); k.label('Your options, choose one', M, k.y); k.y += 8;
+    m.opts.forEach(([name, price]) => { doc.setDrawColor(...INK); doc.setLineWidth(0.9); doc.rect(M + 2, k.y + 3, 11, 11); k.font('normal', 10.5); k.text(k.wrap(name, R - M - 130)[0], M + 22, k.y + 12.5); k.font('bold', 11, NAVY); k.text(price, R, k.y + 12.5, { align: 'right' }); k.y += 22; k.rule(k.y - 2, 0.5, [222, 227, 235]); });
+    k.y += 16;
+  } else {
+    k.y += 2; doc.setFillColor(...(m.paidFull ? [27, 122, 74] : m.isVoid ? GREY : NAVY)); doc.roundedRect(tx - 10, k.y - 4, R - tx + 10, 30, 5, 5, 'F');
+    k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 50;
+  }
+  if (m.payLink) { k.room(34); k.label('Pay online', M, k.y); k.y += 14; k.font('normal', 10, NAVY); doc.textWithLink(pdfSafe(m.payLink), M, k.y, { url: m.payLink }); k.y += 22; }
   if (v.notes) pdfPara(k, 'Notes', v.notes);
   if (q) {
     if (m.terms) pdfPara(k, 'Terms', m.terms);
@@ -1127,7 +1150,7 @@ function custSheet(id) {
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
     <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New job for this customer</button></div>
-    ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
+    ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
   </div>`;
 }
 const openCust = id => openSheet(() => custSheet(id), { live: true, tag: 'cust' });
@@ -1248,13 +1271,14 @@ function jobMoney(j) {
   const quoted = !bills.length && quotes.length > 0, billed = beforeTax(quoted ? quotes : bills);
   const receipts = (j.receipts || []).reduce((a, r) => a + num(r.amount), 0);
   const est = (j.mats || []).reduce((a, m) => a + num(m.qty) * priceOf(m.name, m.size), 0);
-  return { billed, quoted, receipts, left: billed - receipts, est, has: invs.length > 0 };
+  const labor = clockedHrs(j) * num(S.cfg.wage);
+  return { billed, quoted, receipts, labor, left: billed - receipts - labor, est, has: invs.length > 0 };
 }
 function costsBox(j) {
   const id = j.id, m = jobMoney(j), rc = j.receipts || [], pend = RC[id];
   return `<div class="box"><h3>Costs and receipts</h3>
-    <div class="sum" style="margin:0"><div><b>${usd0(m.billed)}</b><span>${m.quoted ? 'Quoted' : 'Billed'}, before tax</span></div><div><b>${usd0(m.receipts)}</b><span>${plural(rc.length, 'receipt')}</span></div><div><b${m.left < 0 ? ' class="lowdot"' : ''}>${m.has ? usd0(m.left) : '–'}</b><span>Left after materials</span></div></div>
-    <p class="hint">${m.has ? 'Left after materials is what the job brings in once the receipts are paid, before wages and overhead.' : 'Create a quote or invoice to see what’s left after materials.'}${m.est ? ` The price book puts this job’s materials at about ${usd0(m.est)}.` : ''}</p>
+    <div class="sum" style="margin:0"><div><b>${usd0(m.billed)}</b><span>${m.quoted ? 'Quoted' : 'Billed'}, before tax</span></div><div><b>${usd0(m.receipts)}</b><span>${plural(rc.length, 'receipt')}</span></div><div><b${m.left < 0 ? ' class="lowdot"' : ''}>${m.has ? usd0(m.left) : '–'}</b><span>Left after materials${m.labor ? ' and labor' : ''}</span></div></div>
+    <p class="hint">${m.labor ? `Clocked labor is costed at ${usd(m.labor)}. ` : ''}${m.has ? 'Left after materials is what the job brings in once the receipts are paid, before ' + (m.labor ? '' : 'wages and ') + 'overhead.' : 'Create a quote or invoice to see what’s left after materials.'}${m.est ? ` The price book puts this job’s materials at about ${usd0(m.est)}.` : ''}</p>
     <div>${rc.map(r => { const p = r.photo && (PHOTOS[id] || []).find(x => x.id === r.photo && safeImg(x.data)); return `<div class="mline">${p ? `<button class="thumb1" data-act="photo" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open receipt photo"><img src="${esc(p.data)}" alt=""></button>` : ''}<div class="tx"><div class="t">${esc(r.vendor || 'Receipt')}</div><div class="s">${esc(fmtDay(r.date))}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
       <div class="mact"><b class="num">${usd(r.amount)}</b><button class="x" data-act="delreceipt" data-id="${esc(id)}" data-r="${esc(r.id)}" aria-label="Remove receipt">×</button></div></div>`; }).join('') || '<p class="hint">No receipts yet. Add one each time you buy for this job.</p>'}</div>
     <details class="more" data-k="addrc:${esc(id)}"${isOpen('addrc:' + id, false) ? ' open' : ''}><summary>Add a receipt</summary><div class="rcform">
@@ -1432,14 +1456,17 @@ function signSheet(id) {
         <div class="tot"><div class="g"><span>Quote total</span><span class="num">${usd(invTotals(v).total)}</span></div></div>
         <p>I accept this quote and authorize the work described.</p></div>
       <div class="f"><label for="signame">Printed name</label><input id="signame" value="${esc((v.sig && v.sig.name) || j.customer || '')}" autocomplete="off"></div>
+      ${(v.options || []).length ? `<div class="f"><label for="sigopt">Option chosen</label><select id="sigopt">${options(v.options.map(o => [o.id, `${o.name} · ${usd(invTotals(v).total + num(o.amount))}`]), '')}</select></div>` : ''}
       <div class="f"><span class="lab">Sign with a finger in the box</span><canvas id="sigpad" class="sigpad" width="680" height="300" aria-label="Signature box"></canvas></div>
       <div class="acts"><button class="btn" data-act="sigclear">Clear</button><span class="grow"></span><button class="btn" data-act="sigsave" data-id="${esc(id)}">Save signature</button><button class="btn p" data-act="sigsave" data-id="${esc(id)}" data-approve="1">Sign and approve</button></div>
       <p class="hint">The signature prints on the quote PDF with the name and today’s date. Sign and approve also turns the quote into the invoice.</p>
     </div>`;
   }, { form: true });
 }
-function approveQuote(v) {
-  const j = jobById(v.jobId), was = v.num;
+function approveQuote(v, optId) {
+  const j = jobById(v.jobId), was = v.num, o = (v.options || []).find(x => x.id === optId);
+  if (o) { v.fees = (v.fees || []).concat({ id: uid(), name: o.name, amount: num(o.amount) }); v.chosen = o.name; }
+  delete v.options;
   Object.assign(v, { status: 'draft', approvedOn: today(), quoteNum: was || '', date: today(), due: addDays(14), num: nextNum(false) });
   logInv(v, `Quote${was ? ' #' + was : ''} approved, became invoice #${v.num}`); put('invoices', v);
   if (j) { syncJobMats(j, v); put('jobs', j); }
@@ -1607,6 +1634,98 @@ async function onRestorePick(el) {
   const b = $('[data-act=restore]'); if (b) b.scrollIntoView({ block: 'center' });
 }
 
+/* ================= week calendar ================= */
+function weekStart(off) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + off * 7); return d; }
+function vWeek() {
+  const s = weekStart(UI.week), days = [...Array(7)].map((_, i) => { const d = new Date(s); d.setDate(s.getDate() + i); return ymd(d); });
+  const crew = S.cfg.crew || [], who = crew.includes(UI.calCrew) ? UI.calCrew : '';
+  const jobs = S.jobs.filter(j => j.start && (!who || (j.crew || []).includes(who)));
+  return `<div class="acts calnav"><button class="btn sm" data-act="calweek" data-d="-1" aria-label="Previous week">‹</button><b class="grow">${esc(shortLong(days[0]))} to ${esc(shortLong(days[6]))}</b><button class="btn sm" data-act="calweek" data-d="0">Today</button><button class="btn sm" data-act="calweek" data-d="1" aria-label="Next week">›</button></div>
+  ${crew.length ? `<div class="seg"><button class="chip" data-act="calcrew" data-k="" aria-pressed="${!who}">Everyone</button>${crew.map(c => `<button class="chip" data-act="calcrew" data-k="${esc(c)}" aria-pressed="${who === c}">${esc(c)}</button>`).join('')}</div>` : ''}
+  <div class="cal">${days.map(d => {
+    const list = jobs.filter(j => dayOf(j.start) <= d && dayOf(j.end || j.start) >= d).sort(byStart);
+    return `<section class="calday${d === today() ? ' now' : ''}"><div class="calh"><b>${esc(nearDay(d) ? nearDay(d) + ', ' : '')}${esc(fmtDay(d))}</b><button class="link" data-act="newjob" data-day="${d}">+ Job</button></div>
+      ${list.map(j => `<div class="calj"><button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="calt">${esc(dayOf(j.start) === d ? fmtTime(j.start) || 'Any time' : 'Continues')}</span><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? ' · ' + esc(j.crew.join(', ')) : ''}</span></span><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></button>
+        <span class="calmv"><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="-1" aria-label="Move ${esc(j.title)} a day earlier">‹</button><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="1" aria-label="Move ${esc(j.title)} a day later">›</button></span></div>`).join('') || '<div class="hint calnone">Nothing booked</div>'}</section>`;
+  }).join('')}</div>
+  <p class="hint" style="margin-top:10px">The arrows beside a job move it a day earlier or later.</p>`;
+}
+const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
+
+/* ================= on my way ================= */
+const OMW = { who: '' };
+function omwSheet(id) {
+  const j0 = jobById(id); OMW.who = (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '';
+  openSheet(() => {
+    const j = jobById(id); if (!j) return gone('Job');
+    const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...(S.cfg.crew || [])])], first = (j.customer || '').trim().split(/\s+/)[0];
+    const msg = n => `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I'm on my way and should be there in about ${n} minutes.`;
+    return sheetHead('On my way') + `<div class="sb">
+      <div class="f"><label for="omwwho">Who’s heading over</label><select id="omwwho" data-change="omwwho">${options(names.map(n => [n, n]), OMW.who)}</select></div>
+      <p class="hint">Pick the arrival time. Your phone opens a text to ${esc(j.customer || 'the customer')} with the message filled in.</p>
+      <div class="acts">${[15, 30, 45, 60].map(n => `<a class="btn" href="sms:${esc(tel)}?&body=${encodeURIComponent(msg(n))}">${n === 60 ? 'About an hour' : `About ${n} min`}</a>`).join('')}</div>
+      <div class="box"><p>${esc(msg(30))}</p></div></div>`;
+  }, { live: true });
+}
+
+/* ================= flat-rate price list ================= */
+const sortedFlat = () => [...S.flat].sort((a, b) => a.name.localeCompare(b.name));
+function flatSheet() {
+  openSheet(() => sheetHead('Flat-rate price list') + `<div class="sb">
+    <p class="hint">Your own set prices for common jobs. Add one to a quote or invoice in a tap under Other charges, instead of building it from hours and parts.</p>
+    <div class="list">${sortedFlat().map(f => `<div class="row"><span class="grow"><span class="t">${esc(f.name)}</span>${f.note ? `<span class="s">${esc(f.note)}</span>` : ''}</span><b class="num">${usd(f.price)}</b><button class="x" data-act="delflat" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button></div>`).join('') || '<div class="empty">Nothing on the list yet.</div>'}</div>
+    <div class="box"><h3>Add a flat rate</h3>
+      <div class="f"><label for="flname">What it covers</label><input id="flname" data-keep placeholder="Replace toilet, customer supplied" autocomplete="off"></div>
+      <div class="two"><div class="f"><label for="flprice">Price, $</label><input id="flprice" data-keep type="number" inputmode="decimal" min="0" step="0.01"></div><div class="f"><label for="flnote">Note</label><input id="flnote" data-keep placeholder="What’s included" autocomplete="off"></div></div>
+      <div class="acts end"><button class="btn p" data-act="addflat">Add to list</button></div></div></div>`, { live: true });
+}
+
+/* ================= time clock ================= */
+const hrsOf = t => Math.max(0, ((t.out ? new Date(t.out) : new Date()) - new Date(t.in)) / 3600000);
+const clockedHrs = (j, who) => (j.time || []).filter(t => !who || t.who === who).reduce((a, t) => a + hrsOf(t), 0);
+const h1 = n => (Math.round(n * 10) / 10).toFixed(1);
+function timeBox(j) {
+  const id = j.id, names = (j.crew || []).length ? j.crew : (S.cfg.crew || []), total = clockedHrs(j), est = progress(j).hrs, log = j.time || [];
+  return `<div class="box"><h3>Time on the job <span class="big num">${h1(total)} h</span></h3>
+    <div>${names.map(n => { const open = log.find(t => t.who === n && !t.out); return `<div class="mline"><div class="tx"><div class="t">${esc(n)}</div><div class="s">${open ? `On the clock since ${esc(new Date(open.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}` : `${h1(clockedHrs(j, n))} h so far`}</div></div><div class="mact"><button class="btn sm${open ? ' d' : ' p'}" data-act="clock" data-id="${esc(id)}" data-who="${esc(n)}">${open ? 'Clock out' : 'Clock in'}</button></div></div>`; }).join('') || '<p class="hint">Assign crew to this job to clock them in.</p>'}</div>
+    <p class="hint">${est ? `Tasks were estimated at ${est} h. ` : ''}Clocked hours fill in the invoice’s labor${num(S.cfg.wage) ? ' and count as a cost in what the job made' : ''}.</p>
+    ${log.length ? `<details class="more" data-k="time:${esc(id)}"${isOpen('time:' + id, false) ? ' open' : ''}><summary>Time entries</summary><div>${[...log].reverse().map(t => `<div class="mline"><div class="tx"><div class="t">${esc(t.who)} · ${h1(hrsOf(t))} h</div><div class="s">${esc(fmtDay(ymd(new Date(t.in))))}, ${esc(new Date(t.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))} to ${t.out ? esc(new Date(t.out).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : 'now'}</div></div><div class="mact"><button class="x" data-act="deltime" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Remove time entry">×</button></div></div>`).join('')}</div></details>` : ''}
+  </div>`;
+}
+
+/* ================= equipment on file ================= */
+const EQUIP_KINDS = ['Water heater', 'Tankless water heater', 'Water softener', 'Filtration system', 'Sump pump', 'Well pump', 'Toilet', 'Garbage disposal', 'Faucet', 'Backflow preventer', 'Pressure regulator', 'Other'];
+const equipAt = (customer, address) => S.equip.filter(e => e.custKey === nameKey(customer) && nameKey(e.address) === nameKey(address));
+const equipLine = e => `<button class="row" data-act="equip" data-id="${esc(e.id)}">${safeImg(e.photo) ? `<span class="thumb1"><img src="${esc(e.photo)}" alt=""></span>` : ''}<span class="grow"><span class="t">${esc(e.kind)}${e.brand || e.model ? ' · ' + esc([e.brand, e.model].filter(Boolean).join(' ')) : ''}</span><span class="s">${esc([e.serial ? 'Serial ' + e.serial : '', e.installed ? 'Installed ' + fmtLong(e.installed) : '', e.warranty ? (e.warranty < today() ? 'Warranty ended ' : 'Warranty until ') + fmtLong(e.warranty) : ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span></button>`;
+function equipBox(j) {
+  if (!nameKey(j.customer)) return '';
+  const list = equipAt(j.customer, j.address);
+  return `<div class="box"><h3>Equipment at this address <button class="btn sm" data-act="newequip" data-id="${esc(j.id)}">${ICON.plus}Add</button></h3>
+    ${list.length ? `<div class="list">${list.map(equipLine).join('')}</div>` : '<p class="hint">Nothing on file. Record the water heater or other units here with brand, model, serial and install date, so warranty calls are quick.</p>'}</div>`;
+}
+let EQP = null;
+function equipForm(id, jobId) {
+  const ex = id && S.equip.find(e => e.id === id), j = jobId && jobById(jobId);
+  const e = ex || { id: uid(), ts: Date.now(), custKey: nameKey(j && j.customer), customer: (j && j.customer) || '', address: (j && j.address) || '', kind: 'Water heater', brand: '', model: '', serial: '', installed: today(), warranty: '', notes: '', photo: '' };
+  EQP = { photo: e.photo || '', base: e };
+  openSheet(() => sheetHead(ex ? 'Edit equipment' : 'Add equipment') + `<form class="sb" id="equipform" data-id="${esc(e.id)}">
+    <p class="hint">${esc(e.customer)}${e.address ? ' · ' + esc(e.address) : ''}</p>
+    <div class="f"><label for="ekind">What is it</label><select id="ekind">${options([...new Set([...EQUIP_KINDS, e.kind])].map(x => [x, x]), e.kind)}</select></div>
+    <div class="two"><div class="f"><label for="ebrand">Brand</label><input id="ebrand" value="${esc(e.brand)}" autocomplete="off"></div><div class="f"><label for="emodel">Model</label><input id="emodel" value="${esc(e.model)}" autocomplete="off"></div></div>
+    <div class="f"><label for="eserial">Serial number</label><input id="eserial" value="${esc(e.serial)}" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="einst">Installed</label><input id="einst" type="date" value="${esc(e.installed)}"></div><div class="f"><label for="ewar">Warranty until</label><input id="ewar" type="date" value="${esc(e.warranty)}"></div></div>
+    <div class="f"><label for="enotes">Notes</label><textarea id="enotes" placeholder="Where it is, fuel type, anything odd about the install">${esc(e.notes)}</textarea></div>
+    <div class="acts" id="eqphoto">${equipPhotoHTML()}</div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delequip" data-id="${esc(e.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`, { form: true });
+}
+const equipPhotoHTML = () => EQP && safeImg(EQP.photo) ? `<span class="thumb1" style="width:72px;height:72px"><img src="${esc(EQP.photo)}" alt="Data plate"></span><button type="button" class="link" data-act="cleareqphoto">Remove photo</button>` : `<label class="btn sm">${ICON.plus}Photo of the data plate<input type="file" accept="image/*" hidden data-eqphoto="1"></label>`;
+async function onEquipPhoto(el) {
+  const f = el.files[0]; el.value = ''; if (!f || !EQP) return;
+  try { EQP.photo = (await shrinkPhoto(f, 900, 120000)).data; } catch (e) { toast('Couldn’t read that photo. Try a JPG or PNG.'); return; }
+  const box = $('#eqphoto'); if (box) box.innerHTML = equipPhotoHTML();
+}
+
 /* ================= settings ================= */
 function settings() {
   const c = S.cfg, where = mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
@@ -1620,12 +1739,14 @@ function settings() {
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
       <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on quotes and invoices" autocomplete="off"></div></div>
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
+      <div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://… from Stripe, Square or similar" autocomplete="off"><span class="hint">Make a payment link in your card processor and paste it here. It prints on unpaid invoices and goes in the message.</span></div>
       <div class="f"><label for="cpn">How to pay, printed on every invoice</label><textarea id="cpn" rows="3" placeholder="Who to make checks out to, Zelle or card details, late fee terms">${esc(c.payNote)}</textarea></div></div>
     <div class="box"><h3>Quotes and reports</h3>
       <div class="f"><label for="cqd">Quotes are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every quote</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
       <div class="f"><label for="cwa">Warranty note printed on completion reports</label><textarea id="cwa" rows="3" placeholder="Your own warranty wording. Left blank, reports print without one.">${esc(c.warranty)}</textarea></div></div>
-    <div class="box"><h3>Crew</h3><div class="f"><label for="ccr">One name per line</label><textarea id="ccr" rows="4">${esc((c.crew || []).join('\n'))}</textarea></div></div>
+    <div class="box"><h3>Flat-rate price list</h3><p class="hint">${plural(S.flat.length, 'set price')} saved for quick quoting.</p><div class="acts"><button type="button" class="btn" data-act="flatlist">Edit flat rates</button></div></div>
+    <div class="box"><h3>Crew</h3><div class="f"><label for="cwg">Crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div><div class="f"><label for="ccr">One name per line</label><textarea id="ccr" rows="4">${esc((c.crew || []).join('\n'))}</textarea></div></div>
     <div class="acts end"><button class="btn p" type="submit">Save settings</button></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
@@ -1637,7 +1758,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: shoppingSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -1647,7 +1768,8 @@ const A = {
   newquote: el => invForm(null, el.dataset.job, 'quote'),
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
-    approveQuote(v); refreshSheet(); toast(`Quote approved. It’s now invoice #${v.num} and its materials are on the job.`);
+    if ((v.options || []).length && !el.dataset.o) return;
+    approveQuote(v, el.dataset.o); refreshSheet(); toast(`Quote approved. It’s now invoice #${v.num} and its materials are on the job.`);
   },
   signquote: el => signSheet(el.dataset.id),
   sigclear: () => { const cv = $('#sigpad'); if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); SIG.drawn = false; },
@@ -1656,7 +1778,7 @@ const A = {
     if (!SIG.drawn) { toast('Sign in the box first.'); return; }
     v.sig = { data: cv.toDataURL('image/png'), name: $('#signame').value.trim(), date: today() };
     logInv(v, `Signed by ${v.sig.name || 'the customer'}`);
-    if (el.dataset.approve) approveQuote(v); else put('invoices', v);
+    if (el.dataset.approve) approveQuote(v, ($('#sigopt') || {}).value); else put('invoices', v);
     back(); toast(el.dataset.approve ? `Signed and approved. It’s now invoice #${v.num}.` : 'Signature saved on the quote.');
   },
   addpay: el => {
@@ -1680,7 +1802,26 @@ const A = {
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
-  taxreport: taxSheet,
+  taxreport: taxSheet, flatlist: flatSheet,
+  jobview: el => { UI.jobView = el.dataset.k; saveUI(); render(); },
+  calweek: el => { UI.week = num(el.dataset.d) ? UI.week + num(el.dataset.d) : 0; render(); },
+  calcrew: el => { UI.calCrew = el.dataset.k; render(); },
+  shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
+  omw: el => omwSheet(el.dataset.id),
+  clock: el => {
+    const j = jobById(el.dataset.id), who = el.dataset.who; if (!j) return;
+    j.time = j.time || []; const open = j.time.find(t => t.who === who && !t.out);
+    if (open) open.out = new Date().toISOString(); else { j.time.push({ id: uid(), who, in: new Date().toISOString(), out: null }); if (j.status === 'scheduled') j.status = 'active'; }
+    put('jobs', j); refreshSheet(); toast(open ? `${who} clocked out, ${h1(hrsOf(open))} h.` : `${who} is on the clock.`);
+  },
+  deltime: el => { const j = jobById(el.dataset.id); if (!j || !sure(el, '?')) return; j.time = (j.time || []).filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); },
+  addflat: () => { const name = $('#flname').value.trim(), price = r2($('#flprice').value); if (!name) { $('#flname').focus(); return; } put('flat', { id: uid(), ts: Date.now(), name, price, note: $('#flnote').value.trim() }); ['flname', 'flprice', 'flnote'].forEach(k => { $('#' + k).value = ''; }); refreshSheet(); toast('Added to your flat rates.'); },
+  delflat: el => { if (!sure(el, '?')) return; drop('flat', el.dataset.id); refreshSheet(); },
+  addopt: () => { readDraft(); if (DRAFT.options.length >= 4) return; DRAFT.options.push({ id: uid(), name: '', amount: '' }); paintOpts(); const i = $$('#vopts [data-k=name]').pop(); if (i) i.focus(); },
+  delopt: el => { DRAFT.options = DRAFT.options.filter(o => o.id !== el.dataset.o); paintOpts(); },
+  newequip: el => equipForm(null, el.dataset.id), equip: el => equipForm(el.dataset.id),
+  cleareqphoto: () => { if (EQP) EQP.photo = ''; const b = $('#eqphoto'); if (b) b.innerHTML = equipPhotoHTML(); },
+  delequip: el => { if (!sure(el, 'Tap again to delete')) return; drop('equip', el.dataset.id); back(); toast('Equipment removed.'); },
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
@@ -1707,7 +1848,7 @@ const A = {
   restock: el => { const i = itemById(el.dataset.id), n = num(el.dataset.n); if (!i || n <= 0) return; i.qty = round(num(i.qty) + n); put('items', i); refreshSheet(); toast(`Added ${n} to ${locName(i.loc)}.`); },
   pdfrestock: el => download(el, restockPDF, `Rowland-Plumbing-restock-${restockName()}.pdf`),
   copyrestock: () => copyText(restockText(), 'Restock list copied.'),
-  newjob: el => jobForm(null, el.dataset.cust), editjob: el => jobForm(el.dataset.id), job: el => openJob(el.dataset.id),
+  newjob: el => jobForm(null, el.dataset.cust, el.dataset.day), editjob: el => jobForm(el.dataset.id), job: el => openJob(el.dataset.id),
   newinv: el => invForm(null, el.dataset.job), editinv: el => invForm(el.dataset.id), inv: el => openInv(el.dataset.id), shareinv: el => shareInvoice(el.dataset.id),
   newloc: () => locForm(), editloc: el => locForm(el.dataset.id), newitem: () => itemForm(), item: el => itemForm(el.dataset.id),
   jobfilter: el => { UI.jobFilter = el.dataset.k; saveUI(); render(); },
@@ -1769,7 +1910,7 @@ const A = {
   pdfbiz: el => download(el, businessPDF, 'Rowland-Plumbing-services.pdf'),
   copybiz: () => copyText($('#bizmsg').value, 'Message copied. Paste it into a text or email.'),
   loadsample: el => { if ((S.jobs.length || S.items.length) && !sure(el, 'Tap again to replace everything')) return; replaceAll(sampleData()); cloudEmpty = false; closeSheet(); toast('Sample data loaded.'); },
-  wipe: el => { if (!sure(el, 'Tap again to clear everything')) return; replaceAll({ jobs: [], invoices: [], locs: [], items: [], customers: [], cfg: { ...S.cfg, sample: false } }); UI.loc = 'all'; closeSheet(); toast('All data cleared.'); }
+  wipe: el => { if (!sure(el, 'Tap again to clear everything')) return; replaceAll({ jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...S.cfg, sample: false } }); UI.loc = 'all'; closeSheet(); toast('All data cleared.'); }
 };
 
 /* C: selects and checkboxes that save as soon as they change. */
@@ -1793,6 +1934,8 @@ const C = {
   repperiod: el => { repRange(); REP.period = el.value; refreshSheet(); },
   repdates: () => { REP.from = $('#repfrom').value; REP.to = $('#repto').value; refreshSheet(); },
   invtot: () => paintTotals(),
+  omwwho: el => { OMW.who = el.value; refreshSheet(); },
+  pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
   formtemplate: el => { const t = $('#jtitle'); if (el.value && !t.value.trim()) t.value = el.value; },
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
@@ -1806,6 +1949,11 @@ function syncJobMats(j, v) {
   (v.lines || []).forEach(l => { const m = j.mats.find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); if (!m) j.mats.push({ id: uid(), name: l.name, size: l.size, qty: num(l.qty), unit: l.unit, used: false }); else if (!m.used && num(l.qty) > num(m.qty)) m.qty = num(l.qty); });
 }
 const F = {
+  equipform: f => {
+    const base = (EQP && EQP.base) || {};
+    put('equip', { ...base, id: f.dataset.id, kind: $('#ekind').value, brand: $('#ebrand').value.trim(), model: $('#emodel').value.trim(), serial: $('#eserial').value.trim(), installed: $('#einst').value, warranty: $('#ewar').value, notes: $('#enotes').value.trim(), photo: safeImg(EQP && EQP.photo) });
+    EQP = null; back(); toast('Equipment saved.');
+  },
   custform: f => {
     const name = $('#cname').value.trim(); if (!name) { $('#cname').focus(); return; }
     const old = f.dataset.id ? custById(f.dataset.id) : null, saved = old && !old.virtual;
@@ -1832,6 +1980,7 @@ const F = {
     const j = jobById(DRAFT.jobId); if (!j) { toast('Choose the job this is for.'); $('#vjob').focus(); return; }
     const q = isQuote(DRAFT), old = invById(DRAFT.id);
     DRAFT.lines = DRAFT.lines.filter(l => num(l.qty) > 0);
+    DRAFT.options = q ? (DRAFT.options || []).filter(o => String(o.name || '').trim()).map(o => ({ id: o.id, name: String(o.name).trim(), amount: r2(o.amount) })) : [];
     DRAFT.fees = (DRAFT.fees || []).filter(f => String(f.name || '').trim() || num(f.amount)).map(f => ({ id: f.id, name: String(f.name || '').trim(), amount: r2(f.amount) }));
     if (!DRAFT.num && (!old || DRAFT.status !== 'draft')) DRAFT.num = nextNum(q);
     if (!q && DRAFT.num && S.invoices.some(x => x.id !== DRAFT.id && !isQuote(x) && String(x.num) === String(DRAFT.num))) { toast(`Invoice #${DRAFT.num} already exists. Each invoice needs its own number.`); $('#vnum').focus(); return; }
@@ -1863,7 +2012,8 @@ const F = {
     const web = $('#cwe').value.trim();
     Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
-      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim() });
+      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(),
+      payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '' });
     putCfg(); closeSheet(); toast('Settings saved.');
   }
 };
@@ -1880,6 +2030,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.type === 'file' && el.dataset.photo) return onPhotoPick(el);
+  if (el.type === 'file' && el.dataset.eqphoto) return onEquipPhoto(el);
   if (el.type === 'file' && el.dataset.restore) return readOnly ? viewOnly() : onRestorePick(el);
   if (el.dataset.pk) return pkChange(el);
   const fn = C[el.dataset.change]; if (!fn) return;
@@ -1895,6 +2046,7 @@ document.addEventListener('input', e => {
   else if (el.dataset.pkq) { const id = el.dataset.pkq; PK[id].query = el.value; document.getElementById('pkr-' + id).innerHTML = pkResults(id); }
   else if (el.dataset.pkv) PK[el.dataset.pkv][el.dataset.k] = el.value;
   else if (el.dataset.line) { const l = DRAFT.lines.find(x => x.id === el.dataset.line); if (!l) return; l[el.dataset.k] = num(el.value); $('[data-linetotal]', el.closest('.ln')).textContent = usd(num(l.qty) * num(l.price)); paintTotals(); }
+  else if (el.dataset.opt) { const o = DRAFT.options.find(x => x.id === el.dataset.opt); if (o) o[el.dataset.k] = el.dataset.k === 'amount' ? num(el.value) : el.value; }
   else if (el.dataset.fee) { const f = DRAFT.fees.find(x => x.id === el.dataset.fee); if (!f) return; f[el.dataset.k] = el.dataset.k === 'amount' ? num(el.value) : el.value; paintTotals(); }
   else if (el.id === 'vhours' || el.id === 'vrate' || el.id === 'vdisc') paintTotals();
 });
@@ -1957,6 +2109,7 @@ async function start() {
   $('#mark').src = window.RP_MARK;
   const h = location.hash.slice(1); if (TABS.includes(h)) UI.tab = h;
   const claude = window.claude;
+  if (!claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is a bonus */ });
   if (!claude || typeof claude.use !== 'function') return startLocal();
   render();
   const use = name => Promise.resolve().then(() => claude.use(name)).catch(() => null);
