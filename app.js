@@ -696,11 +696,12 @@ function invSheet(id) {
         || (v.status === 'paid' ? `<p class="hint">Marked paid ${esc(fmtDay(v.paidOn || v.date))}. <button class="link" data-act="invstatus" data-id="${e}" data-s="unpaid">Undo</button></p>` : '<p class="hint">No payments yet. Record a deposit, a part payment or the full amount.</p>')}</div>
       ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
       <div class="f"><label for="paynote">Note</label><input id="paynote" data-keep placeholder="Check number, deposit, final payment" autocomplete="off"></div>
-      <div class="acts">${v.status === 'draft' ? `<button class="btn" data-act="invstatus" data-id="${e}" data-s="unpaid">Mark sent</button>` : ''}<span class="grow"></span><button class="btn p" data-act="addpay" data-id="${e}">Record payment</button></div>
-      <p class="hint">The invoice stays open until the balance reaches zero, then it marks itself paid.</p>` : ''}
+      <div class="acts">${v.status === 'draft' ? `<button class="btn" data-act="invstatus" data-id="${e}" data-s="unpaid">Mark sent</button>` : ''}<span class="grow"></span><button class="btn" data-act="addpay" data-id="${e}">Record part payment</button><button class="btn ok" data-act="payfull" data-id="${e}">Paid in full</button></div>
+      <p class="hint">Paid in full records the whole ${usd(t.balance)} by the method and date above and stamps the invoice PAID. For a deposit or part payment, change the amount and tap Record part payment.</p>` : ''}
     </div>`;
   return sheetHead(`${q ? 'Quote' : 'Invoice'} ${esc(v.num ? '#' + v.num : '(no number yet)')}`) + `<div class="sb">
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
+    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the customer says yes, approve it. The quote becomes the invoice and its materials go on the job and the shopping list.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Approve: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Approve quote</button>`}</div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
@@ -812,6 +813,12 @@ function copyFromJob(quiet) {
 }
 
 /* ================= invoice documents: one model feeds the on-screen sheet, the PDF and the text ================= */
+function paidHow(v) {
+  const ms = [...new Set((v.payments || []).map(p => p.method).filter(Boolean))];
+  const last = [...(v.payments || [])].sort((a, b) => (a.date || '').localeCompare(b.date || '')).pop();
+  const ref = ms.length === 1 && ms[0] === 'Check' && last && /^\s*(check\s*)?(#|no\.?\s*)?\d+\s*$/i.test(last.note || '') ? ' #' + last.note.replace(/\D/g, '') : '';
+  return ms.length > 1 ? 'Multiple payments' : (ms[0] || '') + ref;
+}
 function docModel(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = S.cfg, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
   if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
@@ -824,7 +831,8 @@ function docModel(v) {
   if (!q) sums.push(['Total', usd(t.total)]);
   const pays = q ? [] : (v.payments || []).map(p => [`Payment received ${fmtLong(p.date)}${p.method ? ', ' + p.method.toLowerCase() : ''}`, '-' + usd(p.amount)]);
   const isVoid = v.status === 'void', paidFull = !q && v.status === 'paid';
-  return { j, t, q, c, rows, sums, pays, isVoid, paidFull, title: q ? 'Quote' : 'Invoice',
+  const stamp = paidFull ? { date: fmtLong(v.paidOn || v.date), how: paidHow(v), amount: usd(t.total) } : null;
+  return { j, t, q, c, rows, sums, pays, isVoid, paidFull, stamp, title: q ? 'Quote' : paidFull ? 'Paid receipt' : 'Invoice',
     meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
     party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Quote total' : isVoid ? 'Void' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
@@ -844,6 +852,7 @@ function invoicePaper(v) {
     <table><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
       ${m.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="r">${esc(r[1])}</td><td class="r">${esc(r[2])}</td><td class="r">${esc(r[3])}</td></tr>`).join('') || '<tr><td colspan="4">Nothing listed yet</td></tr>'}</table>
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
+    ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
     ${m.payLink ? `<div><div class="k">Pay online</div><a href="${esc(m.payLink)}" target="_blank" rel="noopener">${esc(m.payLink)}</a></div>` : ''}
     ${v.notes ? `<div><div class="k">Notes</div>${esc(v.notes)}</div>` : ''}
@@ -867,7 +876,7 @@ function invMessage(v) {
   const m = docModel(v), { j, t, c } = m, hi = `Hi${j.customer ? ' ' + j.customer.trim().split(/\s+/)[0] : ''},`, me = `${(c.owner || '').split(/\s+/)[0] || c.company}, ${c.company}`, n = v.num ? ' #' + v.num : '';
   const ask = `Call or text ${c.phone} with any questions.`;
   if (m.q) return `${hi} here is your quote${n} for ${j.title || 'the work we discussed'}: ${usd(t.total)}, good until ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
-  if (m.paidFull) return `${hi} thank you for your payment. Invoice${n} is paid in full, and your receipt is attached.\n\n${me}`;
+  if (m.paidFull) return `${hi} thank you for your payment of ${usd(t.total)}, received ${m.stamp.date}. Invoice${n} for ${j.title || 'your plumbing work'} is paid in full, and your receipt stamped PAID is attached. We appreciate your business.\n\nThank you,\n${me}`;
   if (invState(v) === 'overdue') return `${hi} a friendly reminder that invoice${n} for ${usd(t.balance)} was due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
   return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}.${m.payLink ? ' Pay online: ' + m.payLink : ''} ${ask}\n\nThank you,\n${me}`;
 }
@@ -880,12 +889,13 @@ function shareInvoice(id) {
   openSheet(() => {
     const v = invById(id); if (!v) return gone('Invoice');
     const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), msg = invMessage(v), body = encodeURIComponent(msg), what = q ? 'quote' : 'invoice';
-    return sheetHead(q ? 'Send quote' : 'Send invoice') + `<div class="sb">${invoicePaper(v)}
+    const paid = !q && v.status === 'paid';
+    return sheetHead(q ? 'Send quote' : paid ? 'Send paid receipt' : 'Send invoice') + `<div class="sb">${invoicePaper(v)}
     <div class="acts">${canSend() ? `<button class="btn p" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Send PDF</button>` : ''}${canDL() ? `<button class="btn${canSend() ? '' : ' p'}" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as text</button></div>
     <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : canSend() ? `Send PDF opens your phone’s share menu with the ${what} attached, ready for Messages or Mail.` : `Download the PDF, then attach it to a text or email.`}${!q && v.status === 'draft' ? ' Once it’s sent, tap Mark sent on the invoice.' : ''}</p>
     <div class="box"><h3>Message to go with it</h3>
       <div class="f"><textarea id="invmsg" rows="6" aria-label="Message to the customer">${esc(msg)}</textarea></div>
-      <div class="acts"><button class="btn" data-act="copymsg">Copy message</button>${tel ? `<a class="btn" href="sms:${esc(tel)}?&body=${body}">Text ${esc(j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer')}</a>` : ''}<a class="btn" href="mailto:${esc(cust.email || '')}?subject=${encodeURIComponent(`${S.cfg.company} ${what}${v.num ? ' #' + v.num : ''}`)}&body=${body}">Email</a></div>
+      <div class="acts"><button class="btn" data-act="copymsg">Copy message</button>${tel ? `<a class="btn" href="sms:${esc(tel)}?&body=${body}">Text ${esc(j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer')}</a>` : ''}<a class="btn" href="mailto:${esc(cust.email || '')}?subject=${encodeURIComponent(`${S.cfg.company} ${paid ? 'paid receipt, invoice' : what}${v.num ? ' #' + v.num : ''}`)}&body=${body}">Email</a></div>
       <p class="hint">Text and Email open with this message filled in. ${cust.email ? '' : 'Add the customer’s email under Customers and it fills in here. '}Attach the PDF there, or use Send PDF where your phone offers it.</p></div>
     </div>`;
   });
@@ -990,6 +1000,17 @@ async function newPdf() {
     rule(y, weight = 2, color = NAVY) { doc.setDrawColor(...color); doc.setLineWidth(weight); doc.line(M, y, R, y); } };
   return k;
 }
+function pdfStamp(doc, cx, cy, st) {
+  const G = [27, 122, 74], deg = 12, a = -deg * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const pt = (x, y) => [cx + x * cos - y * sin, cy + x * sin + y * cos];
+  const box = (w, h, lw) => { const c = [pt(-w, -h), pt(w, -h), pt(w, h), pt(-w, h)]; doc.setLineWidth(lw); doc.lines(c.slice(1).map((p, i) => [p[0] - c[i][0], p[1] - c[i][1]]), c[0][0], c[0][1], [1, 1], 'S', true); };
+  let gs = false; try { doc.saveGraphicsState(); doc.setGState(new doc.GState({ opacity: 0.88, 'stroke-opacity': 0.88 })); gs = true; } catch (e) { /* draw it solid */ }
+  doc.setDrawColor(...G); doc.setTextColor(...G);
+  const h = st.how ? 44 : 36; box(92, h, 3); box(86, h - 6, 1);
+  const line = (txt, size, dy, bold) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); const w = doc.getTextWidth(txt); const [x, y] = pt(-w / 2, dy); doc.text(txt, x, y, { angle: deg }); };
+  line('PAID', 34, st.how ? -2 : 4, true); line(pdfSafe(st.date).toUpperCase(), 11, st.how ? 19 : 25, true); if (st.how) line(pdfSafe(st.how).toUpperCase(), 9.5, 33, false);
+  if (gs) doc.restoreGraphicsState();
+}
 async function invoicePDF(v) {
   const k = await newPdf(), { doc, M, R, W } = k, m = docModel(v), { j, q } = m, mid = W / 2 + 6;
   pdfHeader(k, m.title, m.meta);
@@ -1000,7 +1021,7 @@ async function invoicePDF(v) {
   pdfTable(k, [{ t: 'Description' }, { t: 'Qty', w: 70, r: true }, { t: 'Rate', w: 76, r: true }, { t: 'Amount', w: 86, r: true }], m.rows.length ? m.rows : [['Nothing listed yet', '', '', '']]);
 
   const sums = [...m.sums, ...m.pays], tx = R - 280;
-  k.room(sums.length * 15 + 50);
+  k.room(Math.max(sums.length * 15 + 50, m.stamp ? 110 : 0)); const sumTop = k.y, sumPage = doc.getNumberOfPages();
   sums.forEach(([a, b]) => { k.font(a === 'Total' ? 'bold' : 'normal', 10); k.text(a, tx, k.y); k.text(b, R, k.y, { align: 'right' }); k.y += 15; });
   if (m.opts.length) {
     k.y += 8; k.room(40 + m.opts.length * 22); k.label('Your options, choose one', M, k.y); k.y += 8;
@@ -1010,6 +1031,7 @@ async function invoicePDF(v) {
     k.y += 2; doc.setFillColor(...(m.paidFull ? [27, 122, 74] : m.isVoid ? GREY : NAVY)); doc.roundedRect(tx - 10, k.y - 4, R - tx + 10, 30, 5, 5, 'F');
     k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 50;
   }
+  if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 112);
   if (m.payLink) { k.room(34); k.label('Pay online', M, k.y); k.y += 14; k.font('normal', 10, NAVY); doc.textWithLink(pdfSafe(m.payLink), M, k.y, { url: m.payLink }); k.y += 22; }
   if (v.notes) pdfPara(k, 'Notes', v.notes);
   if (q) {
@@ -1023,8 +1045,10 @@ async function invoicePDF(v) {
     }
     doc.setDrawColor(...INK); doc.setLineWidth(0.8);
     [[M, 220, 'Signature'], [M + 244, 170, 'Printed name'], [M + 438, R - M - 438, 'Date']].forEach(([x, w, lab]) => { doc.line(x, k.y, x + w, k.y); k.font('normal', 8.5, GREY); k.text(lab, x, k.y + 11); });
-  } else if (m.payNote) pdfPara(k, 'Payment', m.payNote);
+  } else if (m.paidFull) pdfPara(k, 'Thank you', `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.`);
+  else if (m.payNote) pdfPara(k, 'Payment', m.payNote);
   pdfFooter(k, m.foot.join('  |  '));
+  if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
   return doc.output('blob');
 }
 async function businessPDF() {
@@ -1784,7 +1808,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: shoppingSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -1817,6 +1841,13 @@ const A = {
     $('#paynote').value = ''; refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
     toast(v.status === 'paid' ? 'Paid in full.' : `Payment recorded. ${usd(invTotals(v).balance)} still due.`);
   },
+  payfull: el => {
+    const v = invById(el.dataset.id); if (!v) return; const bal = invTotals(v).balance; if (bal <= 0.005) return;
+    const method = ($('#paymethod') || {}).value || 'Check';
+    if (v.status === 'draft') { v.status = 'unpaid'; v.sentOn = v.sentOn || today(); if (!v.num) v.num = nextNum(false); }
+    v.payments = (v.payments || []).concat({ id: uid(), amount: bal, date: ($('#paydate') || {}).value || today(), method, note: (($('#paynote') || {}).value || '').trim() });
+    settle(v); logInv(v, `Paid in full, ${usd(bal)} by ${method.toLowerCase()}`); put('invoices', v); refreshSheet(); toast('Marked paid in full.');
+  },
   delpay: el => {
     const v = invById(el.dataset.id); if (!v || !sure(el, '?')) return;
     const p = (v.payments || []).find(x => x.id === el.dataset.p); v.payments = (v.payments || []).filter(x => x.id !== el.dataset.p);
@@ -1824,7 +1855,7 @@ const A = {
     logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
   },
   voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
-  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'quote' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'customer'}.pdf`, ($('#invmsg') || {}).value || invMessage(v)); },
+  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'quote' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'customer'}.pdf`, ($('#invmsg') || {}).value || invMessage(v)); },
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
@@ -1916,7 +1947,7 @@ const A = {
     refreshSheet(); toast(`Added ${plural(n, 'item')} to ${locName(loc)}.`);
   },
   delinv: el => { const v = invById(el.dataset.id); if (!v || !(isQuote(v) || v.status === 'draft')) return; if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
-  pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'quote' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'summary'}.pdf`); },
+  pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'quote' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'summary'}.pdf`); },
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   buyneed: el => { const n = toBuy().find(x => x.key === el.dataset.k); if (n) buy($('#buyloc').value, n, n.short); refreshSheet(); },
