@@ -275,12 +275,12 @@ function undoUse(job, matId) {
 }
 
 /* ================= shell: tabs, toast, render ================= */
-const UI = { tab: 'home', jobFilter: 'open', jobQuery: '', invFilter: 'all', loc: 'all', itemQuery: '', restockLoc: 'all', jobView: 'list', week: 0, calCrew: '' };
+const UI = { tab: 'home', jobFilter: 'open', jobQuery: '', invFilter: 'all', loc: 'all', itemQuery: '', restockLoc: 'all', calMonth: 0, calDay: '' };
 const OPEN = {};
-try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc', 'jobView'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
-const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc, jobView: UI.jobView })); } catch (e) { /* fine */ } };
+try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
+const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc })); } catch (e) { /* fine */ } };
 const isOpen = (key, fallback) => key in OPEN ? OPEN[key] : fallback;
-const TABS = ['home', 'jobs', 'invoices', 'inventory'];
+const TABS = ['home', 'calendar', 'jobs', 'invoices', 'inventory'];
 
 let toastTimer;
 function toast(msg) {
@@ -313,7 +313,7 @@ function restoreFocus(f) {
 }
 function render() {
   const view = $('#view'), focus = keepFocus(view);
-  view.innerHTML = mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)();
+  view.innerHTML = mode === 'loading' ? vLoading() : ({ home: vHome, calendar: vCalendar, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)();
   restoreFocus(focus);
   $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === UI.tab ? 'page' : 'false'));
   syncLabel();
@@ -426,10 +426,9 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
   return `<div class="head"><h1>Jobs</h1><div class="acts"><button class="btn" data-act="customers">Customers</button><button class="btn p" data-act="newjob">${ICON.plus}Create job</button></div></div>
-  <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${UI.jobView !== 'week'}">List</button><button data-act="jobview" data-k="week" aria-pressed="${UI.jobView === 'week'}">Week</button></div>
-  ${UI.jobView === 'week' ? vWeek() : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
+  <div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
-  <div class="jobs" id="joblist">${jobList()}</div>`}`;
+  <div class="jobs" id="joblist">${jobList()}</div>`;
 }
 
 const INV_FILTERS = { all: ['All', () => true], quote: ['Quotes', v => isQuote(v)], draft: ['Draft', v => v.status === 'draft'], unpaid: ['Unpaid', v => v.status === 'unpaid'], overdue: ['Overdue', v => invState(v) === 'overdue'], paid: ['Paid', v => v.status === 'paid'], void: ['Void', v => v.status === 'void'] };
@@ -1634,22 +1633,49 @@ async function onRestorePick(el) {
   const b = $('[data-act=restore]'); if (b) b.scrollIntoView({ block: 'center' });
 }
 
-/* ================= week calendar ================= */
-function weekStart(off) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + off * 7); return d; }
-function vWeek() {
-  const s = weekStart(UI.week), days = [...Array(7)].map((_, i) => { const d = new Date(s); d.setDate(s.getDate() + i); return ymd(d); });
-  const crew = S.cfg.crew || [], who = crew.includes(UI.calCrew) ? UI.calCrew : '';
-  const jobs = S.jobs.filter(j => j.start && (!who || (j.crew || []).includes(who)));
-  return `<div class="acts calnav"><button class="btn sm" data-act="calweek" data-d="-1" aria-label="Previous week">‹</button><b class="grow">${esc(shortLong(days[0]))} to ${esc(shortLong(days[6]))}</b><button class="btn sm" data-act="calweek" data-d="0">Today</button><button class="btn sm" data-act="calweek" data-d="1" aria-label="Next week">›</button></div>
-  ${crew.length ? `<div class="seg"><button class="chip" data-act="calcrew" data-k="" aria-pressed="${!who}">Everyone</button>${crew.map(c => `<button class="chip" data-act="calcrew" data-k="${esc(c)}" aria-pressed="${who === c}">${esc(c)}</button>`).join('')}</div>` : ''}
-  <div class="cal">${days.map(d => {
-    const list = jobs.filter(j => dayOf(j.start) <= d && dayOf(j.end || j.start) >= d).sort(byStart);
-    return `<section class="calday${d === today() ? ' now' : ''}"><div class="calh"><b>${esc(nearDay(d) ? nearDay(d) + ', ' : '')}${esc(fmtDay(d))}</b><button class="link" data-act="newjob" data-day="${d}">+ Job</button></div>
-      ${list.map(j => `<div class="calj"><button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="calt">${esc(dayOf(j.start) === d ? fmtTime(j.start) || 'Any time' : 'Continues')}</span><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? ' · ' + esc(j.crew.join(', ')) : ''}</span></span><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></button>
-        <span class="calmv"><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="-1" aria-label="Move ${esc(j.title)} a day earlier">‹</button><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="1" aria-label="Move ${esc(j.title)} a day later">›</button></span></div>`).join('') || '<div class="hint calnone">Nothing booked</div>'}</section>`;
-  }).join('')}</div>
-  <p class="hint" style="margin-top:10px">The arrows beside a job move it a day earlier or later.</p>`;
+/* ================= month calendar ================= */
+const CAL_KIND = { job: 'Jobs', due: 'Invoices due', quote: 'Quotes expiring', paid: 'Payments in' };
+function calItems(from, to) {
+  const out = {}, add = (d, k, x) => { if (d < from || d > to) return; (out[d] = out[d] || { job: [], due: [], quote: [], paid: [] })[k].push(x); };
+  S.jobs.forEach(j => { if (!j.start) return; let d = dayOf(j.start); const end = dayOf(j.end || j.start); for (let n = 0; d <= end && n < 62; n++, d = addDays(1, d)) add(d, 'job', j); });
+  S.invoices.forEach(v => {
+    const s = invState(v);
+    if (isQuote(v)) { if (v.due) add(v.due, 'quote', v); }
+    else if (['unpaid', 'partial', 'overdue'].includes(s) && v.due) add(v.due, 'due', v);
+    if (v.status !== 'void') (v.payments || []).forEach(p => p.date && add(p.date, 'paid', { v, p }));
+  });
+  return out;
 }
+function vCalendar() {
+  const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + UI.calMonth, 1);
+  const y = first.getFullYear(), m = first.getMonth(), days = new Date(y, m + 1, 0).getDate();
+  const gridStart = new Date(y, m, 1 - first.getDay()), cells = Math.ceil((first.getDay() + days) / 7) * 7;
+  const from = ymd(gridStart), to = addDays(cells - 1, from), items = calItems(from, to);
+  if (!UI.calDay || UI.calDay.slice(0, 7) !== ymd(first).slice(0, 7)) UI.calDay = UI.calMonth === 0 ? today() : ymd(first);
+  const sel = UI.calDay, it = items[sel] || { job: [], due: [], quote: [], paid: [] };
+  const grid = [...Array(cells)].map((_, i) => {
+    const d = addDays(i, from), x = items[d], out = d.slice(0, 7) !== ymd(first).slice(0, 7);
+    const dots = x ? Object.keys(CAL_KIND).filter(k => x[k].length).map(k => `<i class="dot k-${k}"></i>`).join('') : '';
+    const titles = x ? x.job.slice(0, 2).map(j => `<span class="ct">${esc(j.title)}</span>`).join('') + (x.job.length > 2 ? `<span class="ct more">+${x.job.length - 2} more</span>` : '') : '';
+    const n = x ? Object.values(x).reduce((a, l) => a + l.length, 0) : 0;
+    return `<button class="cd${out ? ' out' : ''}${d === today() ? ' now' : ''}${d === sel ? ' sel' : ''}" data-act="calday" data-day="${d}" aria-pressed="${d === sel}" aria-label="${esc(fmtLong(d))}${n ? `, ${plural(n, 'item')}` : ''}"><b>${+d.slice(8)}</b>${titles}<span class="dots">${dots}</span></button>`;
+  }).join('');
+  const jobLine = j => `<div class="calj"><button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="calt">${esc(dayOf(j.start) === sel ? fmtTime(j.start) || 'Any time' : 'Continues from ' + fmtDay(j.start))}</span><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? ' · ' + esc(j.crew.join(', ')) : ''}</span></span><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></button>
+    <span class="calmv"><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="-1" aria-label="Move ${esc(j.title)} a day earlier">‹</button><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="1" aria-label="Move ${esc(j.title)} a day later">›</button></span></div>`;
+  const group = (k, html) => html ? `<div class="calg"><div class="k"><i class="dot k-${k}"></i>${CAL_KIND[k]}</div><div class="list">${html}</div></div>` : '';
+  const agenda = group('job', it.job.sort(byStart).map(jobLine).join(''))
+    + group('due', it.due.map(v => invRow(v)).join(''))
+    + group('quote', it.quote.map(v => invRow(v)).join(''))
+    + group('paid', it.paid.map(({ v, p }) => { const j = jobById(v.jobId); return `<button class="row" data-act="inv" data-id="${esc(v.id)}"><span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')}</span><span class="s">${esc(p.method || 'Payment')} on ${esc(invLabel(v))}</span></span><b class="amt num">${usd(p.amount)}</b></button>`; }).join(''));
+  return `<div class="head"><h1>Calendar</h1><div class="acts"><button class="btn p" data-act="newjob" data-day="${sel}">${ICON.plus}Job on ${esc(shortLong(sel))}</button></div></div>
+  <div class="mhead"><button class="ib" data-act="calmonth" data-d="-1" aria-label="Previous month">‹</button><h2>${esc(first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</h2><button class="ib" data-act="calmonth" data-d="1" aria-label="Next month">›</button></div>
+  ${UI.calMonth ? '<div class="mtoday"><button class="link" data-act="calmonth" data-d="0">Back to today</button></div>' : ''}
+  <div class="month"><div class="wk">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<span>${w}</span>`).join('')}</div><div class="cells">${grid}</div></div>
+  <div class="legend">${Object.entries(CAL_KIND).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
+  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2></div>
+  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">Book a job</button></div>`}</section>`;
+}
+
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
 
 /* ================= on my way ================= */
@@ -1803,10 +1829,9 @@ const A = {
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
   taxreport: taxSheet, flatlist: flatSheet,
-  jobview: el => { UI.jobView = el.dataset.k; saveUI(); render(); },
-  calweek: el => { UI.week = num(el.dataset.d) ? UI.week + num(el.dataset.d) : 0; render(); },
-  calcrew: el => { UI.calCrew = el.dataset.k; render(); },
-  shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
+  calmonth: el => { const d = num(el.dataset.d); UI.calMonth = d ? UI.calMonth + d : 0; UI.calDay = d ? '' : today(); render(); },
+  calday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); render(); },
+  shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); if (UI.tab === 'calendar') UI.calDay = dayOf(j.start); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
   omw: el => omwSheet(el.dataset.id),
   clock: el => {
     const j = jobById(el.dataset.id), who = el.dataset.who; if (!j) return;
