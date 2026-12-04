@@ -97,6 +97,16 @@ main{max-width:1152px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-ri
 .pill.cu{background:var(--cubg);color:var(--cu)}
 .pill.big{font-size:14px;padding:6px 12px}
 .pill.quote{background:var(--cubg);color:var(--cu)}
+.pill.partial{background:var(--warnbg);color:var(--warn)}
+.ln.fee{display:block}
+.ln.fee .ctl{display:flex;gap:8px;align-items:end}
+.ln.fee .ctl label.grow input{width:100%}
+.sigpad{display:block;width:100%;height:auto;aspect-ratio:680/300;background:#fff;border:1.5px dashed var(--line);border-radius:12px;touch-action:none;cursor:crosshair}
+.paper tr.b td{font-weight:700}
+.paper .bal{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#1d417d;color:#fff;border-radius:6px;padding:9px 12px;font-weight:700;font-size:15px}
+.paper .bal.ok{background:#1b7a4a}
+.paper .sig img{display:block;height:54px;width:auto;margin-top:8px}
+.paper .sig+.sign{margin-top:2px}
 .banner.q{background:var(--cubg);color:var(--ink)}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:4px}
 .thumbs button{padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;aspect-ratio:1;background:var(--panel2)}
@@ -322,9 +332,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js"></script>
-<script src="catalog.js"></script>
-<script src="content.js"></script>
-<script src="app.js"></script>
+<script src="assets.js?v=202612042230"></script>
+<script src="catalog.js?v=202612042230"></script>
+<script src="content.js?v=202612042230"></script>
+<script src="app.js?v=202612042230"></script>
 </body>
 </html>

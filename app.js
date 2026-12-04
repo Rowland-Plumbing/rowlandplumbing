@@ -35,6 +35,7 @@ const fmtDay = s => { const d = parseDate(s); return d ? d.toLocaleDateString('e
 const fmtTime = s => { const d = parseDate(s); return d && s.length > 10 ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; };
 const nearDay = s => { const d = dayOf(s); return d === today() ? 'Today' : d === addDays(1) ? 'Tomorrow' : d === addDays(-1) ? 'Yesterday' : ''; };
 const relDay = s => nearDay(s) || fmtDay(s);
+const fmtLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
 const shortDay = s => { const d = parseDate(s); return nearDay(s) || (d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''); };
 
 const ICON = {
@@ -61,7 +62,7 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This quote covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
-const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '' };
+const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.' };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], cfg: { ...DEF_CFG } };
@@ -143,7 +144,8 @@ function replaceAll(next) {
 
 /* ================= derived data ================= */
 const JOB_STATUS = { scheduled: 'Scheduled', active: 'In progress', hold: 'On hold', done: 'Complete' };
-const INV_STATUS = { quote: 'Quote', draft: 'Draft', unpaid: 'Unpaid', overdue: 'Overdue', paid: 'Paid' };
+const INV_STATUS = { quote: 'Quote', draft: 'Draft', unpaid: 'Unpaid', partial: 'Part paid', overdue: 'Overdue', paid: 'Paid', void: 'Void' };
+const PAY_METHODS = ['Check', 'Cash', 'Card', 'Zelle', 'Venmo', 'Bank transfer', 'Other'];
 const DIFF = { e: { label: 'Easy', hrs: 0.5 }, m: { label: 'Medium', hrs: 1.5 }, h: { label: 'Hard', hrs: 4 } };
 const LOC_TYPES = { truck: 'Truck or van', garage: 'Garage or shop', storage: 'Storage or other' };
 const UNITS = ['ea', 'ft', 'stick', 'coil', 'box', 'pk', 'roll', 'can', 'kit', 'tube', 'set'];
@@ -171,15 +173,42 @@ function onHand(name, size) {
   const rows = S.items.filter(i => num(i.qty) > 0 && keyOf(i.name, i.size) === k);
   return { qty: round(rows.reduce((a, r) => a + num(r.qty), 0)), rows };
 }
+/* Every figure on an invoice comes from here. Tax is on materials only; a void invoice owes nothing. */
 function invTotals(v) {
-  const labor = num(v.hours) * num(v.rate);
-  const mats = (v.lines || []).reduce((a, l) => a + num(l.qty) * num(l.price), 0);
-  const tax = mats * num(S.cfg.tax) / 100;
-  return { labor, mats, tax, total: labor + mats + tax };
+  const c = n => Math.round(n * 100) / 100;   // every figure is rounded to the cent so reports add up exactly
+  const labor = c(num(v.hours) * num(v.rate));
+  const mats = c((v.lines || []).reduce((a, l) => a + c(num(l.qty) * num(l.price)), 0));
+  const fees = c((v.fees || []).reduce((a, f) => a + num(f.amount), 0));
+  const sub = c(labor + mats + fees);
+  const discount = c(Math.min(sub, Math.max(0, v.discType === 'pct' ? sub * num(v.discount) / 100 : num(v.discount))));
+  const tax = c(mats * num(S.cfg.tax) / 100), total = c(sub - discount + tax);
+  const pays = v.payments || [], paid = v.status === 'paid' && !pays.length ? total : c(pays.reduce((a, p) => a + num(p.amount), 0));
+  return { labor, mats, fees, sub, discount, tax, total, paid, balance: v.status === 'void' || v.status === 'quote' ? 0 : c(Math.max(0, total - paid)) };
 }
-const invState = v => v.status === 'unpaid' && v.due && v.due < today() ? 'overdue' : v.status;
+function invState(v) {
+  if (v.status !== 'unpaid') return v.status;
+  if (v.due && v.due < today()) return 'overdue';
+  return (v.payments || []).length ? 'partial' : 'unpaid';
+}
 const invLabel = v => v.num ? '#' + v.num : 'No number yet';
 const sumTotals = list => list.reduce((a, v) => a + invTotals(v).total, 0);
+const sumDue = list => list.reduce((a, v) => a + invTotals(v).balance, 0);
+/* Numbers run in order and are never reused: the next one is always one past the highest on file. */
+function nextNum(quote) {
+  const digits = x => parseInt(String(x || '').replace(/\D/g, ''), 10);
+  const nums = S.invoices.map(v => quote ? digits(isQuote(v) ? v.num : v.quoteNum) : isQuote(v) ? NaN : digits(v.num)).filter(Number.isFinite);
+  const n = Math.max((quote ? 101 : Math.max(1, Math.round(num(S.cfg.invStart)) || 1001)) - 1, ...nums) + 1;
+  return quote ? 'Q-' + n : String(n);
+}
+/* Each invoice keeps its own history, so there is a record of what happened and when. */
+function logInv(v, what) { v.log = (v.log || []).concat({ at: new Date().toISOString(), what }).slice(-60); }
+/* Payments decide paid or unpaid once any are recorded. */
+function settle(v) {
+  const pays = v.payments || []; if (!pays.length || v.status === 'quote' || v.status === 'void' || v.status === 'draft') return;
+  const t = invTotals({ ...v, status: 'unpaid' });
+  if (t.total > 0 && t.balance <= 0.005) { v.status = 'paid'; v.paidOn = pays.map(p => p.date).sort().pop() || today(); }
+  else { v.status = 'unpaid'; delete v.paidOn; }
+}
 const isLow = i => num(i.min) > 0 && num(i.qty) <= num(i.min);
 const lowStock = () => S.items.filter(isLow);
 
@@ -319,7 +348,7 @@ function vHome() {
   const unpaid = S.invoices.filter(v => v.status === 'unpaid'), overdue = unpaid.filter(v => invState(v) === 'overdue');
   const paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
   const quotes = S.invoices.filter(isQuote);
-  const openInv = S.invoices.filter(v => v.status !== 'paid' && !isQuote(v)).sort((a, b) => (a.due || '').localeCompare(b.due || '')).slice(0, 4);
+  const openInv = S.invoices.filter(v => v.status !== 'paid' && v.status !== 'void' && !isQuote(v)).sort((a, b) => (a.due || '').localeCompare(b.due || '')).slice(0, 4);
   const need = toBuy(), low = lowStock();
   const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
   const first = (S.cfg.owner || '').trim().split(/\s+/)[0];
@@ -342,7 +371,7 @@ function vHome() {
     </div>
     <div class="kpis">
       <button class="kpi" data-tab="jobs"><b>${open.length}</b><span>Open jobs</span><em>${active.length} in progress${hold.length ? `, ${hold.length} on hold` : ''}</em></button>
-      <button class="kpi" data-tab="invoices"><b>${usd0(sumTotals(unpaid))}</b><span>Unpaid</span><em>${plural(unpaid.length, 'invoice')}${overdue.length ? `, ${overdue.length} overdue` : ''}</em></button>
+      <button class="kpi" data-tab="invoices"><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span><em>${plural(unpaid.length, 'invoice')}${overdue.length ? `, ${overdue.length} overdue` : ''}</em></button>
       <button class="kpi" data-act="shopping"><b>${need.length}</b><span>Materials to buy</span><em>short for open jobs</em></button>
       <button class="kpi" data-act="lowlist"><b>${low.length}</b><span>Running low</span><em>at or under alert level</em></button>
     </div>
@@ -357,7 +386,7 @@ function vHome() {
     <section class="sec"><div class="sh"><h2>Running low</h2><button class="link" data-tab="inventory">Inventory</button></div>
       <div class="list">${low.slice(0, 5).map(lowRow).join('') || '<div class="empty">All stock is above its alert level.</div>'}${low.length > 5 ? `<button class="row" data-act="lowlist"><span class="grow s">And ${low.length - 5} more running low</span></button>` : ''}</div></section>
     <section class="sec"><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">All invoices</button></div>
-      <div class="sum"><div><b>${usd0(sumTotals(unpaid))}</b><span>Unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumTotals(overdue))}</b><span>Overdue</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
+      <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>Overdue</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
       <div class="list">${openInv.map(v => invRow(v)).join('') || '<div class="empty">No open invoices.</div>'}${quotes.length ? `<button class="row" data-act="quotes"><span class="grow"><span class="t">${plural(quotes.length, 'quote')} waiting on a yes</span><span class="s">Approve one and it becomes the invoice</span></span><span class="amt num">${usd0(sumTotals(quotes))}</span></button>` : ''}</div></section>
     <section class="sec">${bizCard()}</section>
   </div></div>`;
@@ -376,7 +405,7 @@ function bizCard() {
 
 const JOB_FILTERS = { open: ['Open', j => j.status !== 'done'], active: ['In progress', j => j.status === 'active'], scheduled: ['Scheduled', j => j.status === 'scheduled'], hold: ['On hold', j => j.status === 'hold'], done: ['Complete', j => j.status === 'done'], all: ['All', () => true] };
 function jobCard(j) {
-  const p = progress(j), invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x)) || invs[0], crew = j.crew || [];
+  const p = progress(j), invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs[0], crew = j.crew || [];
   return `<button class="card job" data-act="job" data-id="${esc(j.id)}">
     <span class="jtop"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span>${v ? `<span class="pill ${invState(v)}">${isQuote(v) ? 'Quote' : esc(v.num ? '#' + v.num : 'Invoice')} · ${usd0(invTotals(v).total)}${isQuote(v) ? '' : ' ' + INV_STATUS[invState(v)]}</span>` : '<span class="pill">No invoice</span>'}</span>
     <span class="tt">${esc(j.title)}</span>
@@ -402,12 +431,12 @@ function vJobs() {
   <div class="jobs" id="joblist">${jobList()}</div>`;
 }
 
-const INV_FILTERS = { all: ['All', () => true], quote: ['Quotes', v => isQuote(v)], draft: ['Draft', v => v.status === 'draft'], unpaid: ['Unpaid', v => v.status === 'unpaid'], overdue: ['Overdue', v => invState(v) === 'overdue'], paid: ['Paid', v => v.status === 'paid'] };
+const INV_FILTERS = { all: ['All', () => true], quote: ['Quotes', v => isQuote(v)], draft: ['Draft', v => v.status === 'draft'], unpaid: ['Unpaid', v => v.status === 'unpaid'], overdue: ['Overdue', v => invState(v) === 'overdue'], paid: ['Paid', v => v.status === 'paid'], void: ['Void', v => v.status === 'void'] };
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
   const main = `<span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')} <span class="pill ${s}">${INV_STATUS[s]}</span></span>
     <span class="s">${esc(invLabel(v))}${j ? ' · ' + esc(j.title) : ''}</span>
-    <span class="s">${v.status === 'paid' ? 'Paid ' + esc(fmtDay(v.paidOn || v.date)) : (isQuote(v) ? 'Valid until ' : 'Due ') + esc(fmtDay(v.due))}</span></span>
+    <span class="s">${v.status === 'void' ? 'Voided, kept for your records' : v.status === 'paid' ? 'Paid ' + esc(fmtDay(v.paidOn || v.date)) : (isQuote(v) ? 'Valid until ' : 'Due ') + esc(fmtDay(v.due)) + (!isQuote(v) && (v.payments || []).length ? ` · ${usd(invTotals(v).balance)} left` : '')}</span></span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
   if (!withShare) return `<button class="row" data-act="inv" data-id="${esc(v.id)}">${main}</button>`;
   return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button><button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button></div>`;
@@ -416,11 +445,11 @@ function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(INV_FILTERS.overdue[1]), draft = S.invoices.filter(INV_FILTERS.draft[1]);
-  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="newquote">${ICON.plus}Quote</button><button class="btn p" data-act="newinv">${ICON.plus}Create invoice</button></div></div>
-  <div class="sum"><div><b>${usd0(sumTotals(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumTotals(overdue))}</b><span>${overdue.length} overdue</span></div><div><b>${usd0(sumTotals(draft))}</b><span>${plural(draft.length, 'draft')}</span></div></div>
+  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="taxreport">Reports</button><button class="btn" data-act="newquote">${ICON.plus}Quote</button><button class="btn p" data-act="newinv">${ICON.plus}Create invoice</button></div></div>
+  <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} overdue</span></div><div><b>${usd0(sumTotals(draft))}</b><span>${plural(draft.length, 'draft')}</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
-  <p class="hint" style="margin-top:12px">Send a quote as a PDF the customer can sign. Approve it and it becomes the invoice. Share any invoice as a one-page PDF summary to copy into your invoicing app.</p>`;
+  <p class="hint" style="margin-top:12px">Send a quote the customer can sign, turn it into the invoice with one tap, record deposits and payments, and pull an Excel or PDF report for tax time under Reports.</p>`;
 }
 
 function itemRow(i) {
@@ -568,7 +597,7 @@ function matRow(j, m) {
 }
 function jobSheet(id) {
   const j = jobById(id); if (!j) return gone('Job');
-  const p = progress(j), invs = invoicesOf(id), tel = telHref(j.phone), pid = 'jm_' + id, mats = j.mats || [], cid = custIdOf(j), billed = invs.some(v => !isQuote(v));
+  const p = progress(j), invs = invoicesOf(id), tel = telHref(j.phone), pid = 'jm_' + id, mats = j.mats || [], cid = custIdOf(j), billed = invs.some(v => !isQuote(v) && v.status !== 'void');
   const ready = mats.filter(m => !m.used && onHand(m.name, m.size).qty >= num(m.qty)).length;
   const shortCount = mats.filter(m => !m.used).length - ready;
   return sheetHead(esc(j.title)) + `<div class="sb">
@@ -645,32 +674,48 @@ function jobForm(id, custId) {
 function lineRow(v, j, l) {
   const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size));
   const h = onHand(l.name, l.size), short = round(num(l.qty) - h.qty);
-  const state = isQuote(v) ? '' : m && m.used ? '<span class="pill paid">Used on job</span>' : short <= 0 ? '<span class="pill paid">In stock</span>'
+  const state = isQuote(v) || v.status === 'void' ? '' : m && m.used ? '<span class="pill paid">Used on job</span>' : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="btn sm cu" data-act="buyline" data-id="${esc(v.id)}" data-l="${esc(l.id)}">Bought ${short}</button>`;
   return `<div class="mline"><div class="tx"><div class="t">${esc(l.name)}</div><div class="s">${l.size ? esc(l.size) + ' · ' : ''}${esc(l.qty)} ${esc(l.unit || '')} at ${usd(l.price)} = <b class="num">${usd(num(l.qty) * num(l.price))}</b>${m && m.used ? '' : ` · have ${h.qty}`}</div></div><div class="mact">${state}</div></div>`;
 }
+function totRows(v, t) {
+  const r = (a, b, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${a}</span><span class="num">${b}</span></div>`;
+  return r(`Labor, ${esc(v.hours || 0)} h at ${usd(v.rate)}`, usd(t.labor)) + r(`Materials, ${plural((v.lines || []).length, 'line')}`, usd(t.mats))
+    + (v.fees || []).map(f => r(esc(f.name || 'Other charge'), usd(f.amount))).join('')
+    + (t.discount ? r(`Discount${v.discType === 'pct' ? `, ${esc(num(v.discount))}%` : ''}`, '−' + usd(t.discount)) : '')
+    + r(`Tax on materials, ${esc(S.cfg.tax)}%`, usd(t.tax)) + r('Total', usd(t.total), 'g');
+}
 function invSheet(id) {
   const v = invById(id); if (!v) return gone('Invoice');
-  const j = jobById(v.jobId), t = invTotals(v), s = invState(v), lines = v.lines || [], q = isQuote(v);
-  const anyShort = !q && lines.some(l => { const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); return !(m && m.used) && onHand(l.name, l.size).qty < num(l.qty); });
+  const j = jobById(v.jobId), t = invTotals(v), s = invState(v), lines = v.lines || [], q = isQuote(v), isVoid = v.status === 'void', pays = v.payments || [], e = esc(id);
+  const anyShort = !q && !isVoid && lines.some(l => { const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); return !(m && m.used) && onHand(l.name, l.size).qty < num(l.qty); });
+  const payBox = q || isVoid ? '' : `<div class="box"><h3>Payments <span class="hint">${v.status === 'paid' ? 'Paid in full' : `${usd(t.balance)} still due`}</span></h3>
+      <div>${pays.map(p => `<div class="mline"><div class="tx"><div class="t">${esc(p.method || 'Payment')}</div><div class="s">${esc(fmtDay(p.date))}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="mact"><b class="num">${usd(p.amount)}</b><button class="x" data-act="delpay" data-id="${e}" data-p="${esc(p.id)}" aria-label="Remove payment">×</button></div></div>`).join('')
+        || (v.status === 'paid' ? `<p class="hint">Marked paid ${esc(fmtDay(v.paidOn || v.date))}. <button class="link" data-act="invstatus" data-id="${e}" data-s="unpaid">Undo</button></p>` : '<p class="hint">No payments yet. Record a deposit, a part payment or the full amount.</p>')}</div>
+      ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
+      <div class="f"><label for="paynote">Note</label><input id="paynote" data-keep placeholder="Check number, deposit, final payment" autocomplete="off"></div>
+      <div class="acts">${v.status === 'draft' ? `<button class="btn" data-act="invstatus" data-id="${e}" data-s="unpaid">Mark sent</button>` : ''}<span class="grow"></span><button class="btn p" data-act="addpay" data-id="${e}">Record payment</button></div>
+      <p class="hint">The invoice stays open until the balance reaches zero, then it marks itself paid.</p>` : ''}
+    </div>`;
   return sheetHead(`${q ? 'Quote' : 'Invoice'} ${esc(v.num ? '#' + v.num : '(no number yet)')}`) + `<div class="sb">
-    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span><button class="btn p" data-act="shareinv" data-id="${esc(id)}">${ICON.share}Share PDF</button><button class="btn" data-act="editinv" data-id="${esc(id)}">Edit</button></div>
-    ${q ? `<div class="banner q"><span class="grow">When the customer says yes, approve it. The quote becomes a draft invoice and its materials go on the job and the shopping list.</span><button class="btn sm p" data-act="approvequote" data-id="${esc(id)}">Approve quote</button></div>` : ''}
+    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
+    ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the customer says yes, approve it. The quote becomes the invoice and its materials go on the job and the shopping list.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button><button class="btn sm p" data-act="approvequote" data-id="${e}">Approve quote</button></div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
       <div><div class="lab">Job</div>${j ? `<button class="link" style="padding:0" data-act="job" data-id="${esc(j.id)}">${esc(j.title)}</button>` : '<span class="hint">Removed</span>'}<div class="hint">Dated ${esc(fmtDay(v.date))}, ${q ? 'valid until' : 'due'} ${esc(fmtDay(v.due))}</div></div></div>
-      <div class="tot"><div><span>Labor, ${esc(v.hours || 0)} h at ${usd(v.rate)}</span><span class="num">${usd(t.labor)}</span></div><div><span>Materials, ${plural(lines.length, 'line')}</span><span class="num">${usd(t.mats)}</span></div><div><span>Tax on materials, ${esc(S.cfg.tax)}%</span><span class="num">${usd(t.tax)}</span></div><div class="g"><span>Total</span><span class="num">${usd(t.total)}</span></div></div>
-      ${q ? '' : `<div class="acts">${v.status === 'draft' ? `<button class="btn sm" data-act="invstatus" data-id="${esc(id)}" data-s="unpaid">Mark sent</button>` : ''}${v.status !== 'paid' ? `<button class="btn sm" data-act="invstatus" data-id="${esc(id)}" data-s="paid">Mark paid</button>` : `<span class="hint">Paid ${esc(fmtDay(v.paidOn || v.date))}</span><button class="link" data-act="invstatus" data-id="${esc(id)}" data-s="unpaid">Undo</button>`}</div>`}
-      ${v.approvedOn ? `<p class="hint">From a quote approved ${esc(fmtDay(v.approvedOn))}.</p>` : ''}
+      <div class="tot">${totRows(v, t)}</div>
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
+    ${payBox}
     <div class="box">
       <h3>${q ? 'Materials quoted' : 'Materials and shopping'}</h3>
       <p class="hint">${q ? 'These go on the job and the shopping list once the quote is approved.' : 'Shop from this list. Tap Bought as you pick items up and they go straight into inventory, ready for the job to use.'}</p>
       <div>${lines.map(l => lineRow(v, j, l)).join('') || `<p class="hint">No materials on this ${q ? 'quote' : 'invoice'}.</p>`}</div>
-      ${anyShort ? `<div class="two" style="align-items:end"><div class="f"><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${esc(id)}">Bought everything</button></div>` : ''}
+      ${anyShort ? `<div class="two" style="align-items:end"><div class="f"><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${e}">Bought everything</button></div>` : ''}
     </div>
-    <div class="acts end"><button class="btn d" data-act="delinv" data-id="${esc(id)}">${q ? 'Delete quote' : 'Delete invoice'}</button></div>
+    ${(v.log || []).length ? `<details class="more" data-k="log:${e}"${isOpen('log:' + id, false) ? ' open' : ''}><summary>History</summary><div>${[...v.log].reverse().map(l => `<div class="hint">${esc(fmtLong(ymd(new Date(l.at))))} · ${esc(l.what)}</div>`).join('')}</div></details>` : ''}
+    <div class="acts end">${q || v.status === 'draft' ? `<button class="btn d" data-act="delinv" data-id="${e}">${q ? 'Delete quote' : 'Delete draft'}</button>` : isVoid ? '<span class="hint">Voided. The number stays in your records and can’t be used again.</span>' : `<button class="btn d" data-act="voidinv" data-id="${e}">Void invoice</button>`}</div>
+    ${!q && !isVoid && v.status !== 'draft' ? '<p class="hint" style="text-align:right">A sent invoice is voided, not deleted, so your numbering has no gaps.</p>' : ''}
   </div>`;
 }
 const openInv = id => openSheet(() => invSheet(id), { live: true });
@@ -680,6 +725,7 @@ function invForm(id, jobId, kind) {
   if (!S.jobs.length) { toast('Create a job first. Every quote and invoice belongs to a job.'); return; }
   const ex = id && invById(id), q = ex ? isQuote(ex) : kind === 'quote';
   DRAFT = ex ? clone(ex) : { id: uid(), ts: Date.now(), num: '', jobId: jobId || '', date: today(), due: addDays(q ? Math.max(1, num(S.cfg.quoteDays)) || 30 : 14), status: q ? 'quote' : 'draft', hours: '', rate: S.cfg.rate, notes: '', lines: [] };
+  Object.assign(DRAFT, { fees: DRAFT.fees || [], discount: DRAFT.discount || '', discType: DRAFT.discType || 'amt', detail: DRAFT.detail || 'items', payments: DRAFT.payments || [] });
   pkInit('inv');
   PKCB.inv = val => {
     const k = keyOf(val.name, val.size), l = DRAFT.lines.find(x => keyOf(x.name, x.size) === k);
@@ -689,8 +735,8 @@ function invForm(id, jobId, kind) {
   const jobs = [...S.jobs].sort((a, b) => (a.status === 'done') - (b.status === 'done') || byStart(a, b));
   openSheet(() => sheetHead((ex ? 'Edit ' : 'Create ') + (q ? 'quote' : 'invoice')) + `<form class="sb" id="invform" data-new="${ex ? '' : '1'}">
     <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, `${j.title}${j.customer ? ' · ' + j.customer : ''}`]), DRAFT.jobId)}</select></div>
-    ${q ? `<div class="f"><label for="vnum">Quote #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Optional" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
-      : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Leave blank for now" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['draft', 'Draft'], ['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status)}</select></div></div>`}
+    ${q ? `<div class="f"><label for="vnum">Quote #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Auto: ${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
+      : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : 'Auto: ' + esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['draft', 'Draft'], ['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status)}</select></div></div>`}
     <div class="two"><div class="f"><label for="vdate">${q ? 'Quote date' : 'Invoice date'}</label><input id="vdate" type="date" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" value="${esc(DRAFT.due)}"></div></div>
     ${q ? '' : `<div class="acts"><span class="lab">Terms</span>${[['On receipt', 0], ['Net 15', 15], ['Net 30', 30]].map(([l, n]) => `<button type="button" class="chip" data-act="terms" data-n="${n}">${l}</button>`).join('')}</div>`}
     <div class="box"><h3>Labor</h3>
@@ -699,15 +745,23 @@ function invForm(id, jobId, kind) {
     <div class="box"><h3>Materials needed <button type="button" class="btn sm" data-act="copymats">Copy from job</button></h3>
       <div id="vlines"></div>
       <details class="more" data-k="invadd"${isOpen('invadd', true) ? ' open' : ''}><summary>Add from the price book</summary><div>${pkHTML('inv')}</div></details></div>
-    <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="${q ? 'Anything the customer should know. This prints on the quote.' : 'Anything to remember when you build the real invoice'}">${esc(DRAFT.notes)}</textarea></div>
+    <div class="box"><h3>Other charges <button type="button" class="btn sm" data-act="addfee">${ICON.plus}Add</button></h3>
+      <div id="vfees"></div><datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
+      <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
+    <div class="box"><h3>Discount</h3>
+      <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
+    <div class="f"><label for="vdetail">Materials on the customer’s copy</label><select id="vdetail">${options([['items', 'List every item with its price'], ['lump', 'One line: Materials and parts']], DRAFT.detail)}</select></div>
+    <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="Anything the customer should know. This prints on the ${q ? 'quote' : 'invoice'}.">${esc(DRAFT.notes)}</textarea></div>
     <div class="box"><div class="tot" id="vtotals"></div><p class="hint">Material prices are rough estimates from the price book. Change any of them on its line.</p></div>
+    ${!q && ex && ex.status !== 'draft' ? '<p class="hint">This invoice was already sent. Changes are saved in its history.</p>' : ''}
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${q ? 'Save quote' : 'Save invoice'}</button></div>
   </form>`, { form: true });
+  paintFees();
   if (!ex && DRAFT.jobId) copyFromJob(true); else { paintLines(); paintJobHint(); }
 }
 function readDraft() {
   if (!$('#invform')) return;
-  Object.assign(DRAFT, { num: $('#vnum').value.trim(), status: $('#vstat').value, jobId: $('#vjob').value, date: $('#vdate').value, due: $('#vdue').value, hours: num($('#vhours').value), rate: num($('#vrate').value), notes: $('#vnotes').value.trim() });
+  Object.assign(DRAFT, { num: $('#vnum').value.trim(), status: $('#vstat').value, jobId: $('#vjob').value, date: $('#vdate').value, due: $('#vdue').value, hours: num($('#vhours').value), rate: num($('#vrate').value), notes: $('#vnotes').value.trim(), discount: num($('#vdisc').value) || '', discType: $('#vdtype').value, detail: $('#vdetail').value });
 }
 function paintLines() {
   const el = $('#vlines'); if (!el) return;
@@ -716,10 +770,13 @@ function paintLines() {
     || '<p class="hint">No materials yet. Copy them from the job or add from the price book.</p>';
   paintTotals();
 }
+function paintFees() {
+  const el = $('#vfees'); if (!el) return;
+  el.innerHTML = (DRAFT.fees || []).map(f => `<div class="ln fee"><div class="ctl"><label class="grow">What <input value="${esc(f.name)}" list="feelist" data-fee="${esc(f.id)}" data-k="name" placeholder="Service call" aria-label="Charge name"></label><label>$ <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(f.amount)}" data-fee="${esc(f.id)}" data-k="amount" aria-label="Charge amount"></label><button type="button" class="x" data-act="delfee" data-f="${esc(f.id)}" aria-label="Remove charge">×</button></div></div>`).join('');
+}
 function paintTotals() {
   const el = $('#vtotals'); if (!el) return;
-  readDraft(); const t = invTotals(DRAFT);
-  el.innerHTML = `<div><span>Labor</span><span class="num">${usd(t.labor)}</span></div><div><span>Materials</span><span class="num">${usd(t.mats)}</span></div><div><span>Tax on materials, ${esc(S.cfg.tax)}%</span><span class="num">${usd(t.tax)}</span></div><div class="g"><span>Total</span><span class="num">${usd(t.total)}</span></div>`;
+  readDraft(); el.innerHTML = totRows(DRAFT, invTotals({ ...DRAFT, payments: [] }));
 }
 function paintJobHint() {
   const el = $('#vjobhint'); if (!el) return;
@@ -741,42 +798,82 @@ function copyFromJob(quiet) {
   if (added) toast(`Pulled ${plural(added, 'material')} from the job.`); else if (!quiet) toast('No new materials on that job.');
 }
 
-/* The printed-looking sheet shown before export. A quote is written for the customer; an invoice summary is for re-keying. */
+/* ================= invoice documents: one model feeds the on-screen sheet, the PDF and the text ================= */
+function docModel(v) {
+  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = S.cfg, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
+  if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
+  if (v.detail === 'lump') { if (t.mats) rows.push(['Materials and parts', '', '', usd(t.mats)]); }
+  else (v.lines || []).forEach(l => rows.push([l.name + (l.size ? ', ' + l.size : ''), `${l.qty} ${l.unit || ''}`.trim(), usd(l.price), usd(num(l.qty) * num(l.price))]));
+  (v.fees || []).forEach(f => rows.push([f.name || 'Other charge', '', '', usd(f.amount)]));
+  const sums = [['Subtotal', usd(t.sub)]];
+  if (t.discount) sums.push([`Discount${v.discType === 'pct' ? ` (${num(v.discount)}%)` : ''}`, '-' + usd(t.discount)]);
+  if (t.tax) sums.push([`Sales tax on materials, ${c.tax}%`, usd(t.tax)]);
+  if (!q) sums.push(['Total', usd(t.total)]);
+  const pays = q ? [] : (v.payments || []).map(p => [`Payment received ${fmtLong(p.date)}${p.method ? ', ' + p.method.toLowerCase() : ''}`, '-' + usd(p.amount)]);
+  const isVoid = v.status === 'void', paidFull = !q && v.status === 'paid';
+  return { j, t, q, c, rows, sums, pays, isVoid, paidFull, title: q ? 'Quote' : 'Invoice',
+    meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
+    party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
+    balLabel: q ? 'Quote total' : isVoid ? 'Void' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
+    terms: (c.quoteTerms || '').trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
+    foot: [c.company, c.owner ? c.owner + ', owner' : '', c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
+}
 function invoicePaper(v) {
-  const j = jobById(v.jobId) || {}, t = invTotals(v), c = S.cfg, q = isQuote(v), terms = (c.quoteTerms || '').trim();
+  const m = docModel(v), { j, q, c } = m, tr = ([a, b], cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(a)}</td><td class="r">${esc(b)}</td></tr>`;
   return `<div class="paper">
-    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc(c.phone)} · ${esc(webShort(c.web))}</div></div>
-      <div class="r"><div class="big">${q ? 'Quote' : 'Invoice summary'}</div><div>${q ? esc(v.num ? '#' + v.num : '') : `${esc(invLabel(v))} · ${INV_STATUS[invState(v)]}`}</div><div>Dated ${esc(fmtDay(v.date))}</div><div>${q ? 'Valid until' : 'Due'} ${esc(fmtDay(v.due))}</div></div></div>
-    <div class="cols"><div><div class="k">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j.customer || '')}</b><div>${esc(j.phone || '')}</div><div>${esc(j.address || '')}</div></div>
-      <div><div class="k">Job</div><b>${esc(j.title || '')}</b>${q ? '' : `<div>${esc(j.start ? fmtDay(j.start) : '')}${j.end && dayOf(j.end) !== dayOf(j.start) ? ' to ' + esc(fmtDay(j.end)) : ''}</div><div>${(j.crew || []).length ? 'Crew: ' + esc(j.crew.join(', ')) : ''}</div>`}</div></div>
-    ${j.desc ? `<div><div class="k">${q ? 'Scope of work' : 'Work'}</div>${esc(j.desc)}</div>` : ''}
+    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc(c.phone)} · ${esc(webShort(c.web))}</div>${c.license ? `<div>License ${esc(c.license)}</div>` : ''}</div>
+      <div class="r"><div class="big">${m.title}</div>${m.meta.map(s => `<div>${esc(s)}</div>`).join('')}</div></div>
+    <div class="cols"><div><div class="k">${q ? 'Prepared for' : 'Bill to'}</div>${m.party.map((s, i) => i ? `<div>${esc(s)}</div>` : `<b>${esc(s)}</b>`).join('')}</div>
+      <div><div class="k">Job</div><b>${esc(j.title || '')}</b><div>${esc(j.address || '')}</div></div></div>
+    ${j.desc ? `<div><div class="k">${q ? 'Scope of work' : 'Work performed'}</div>${esc(j.desc)}</div>` : ''}
     ${q && (j.tasks || []).length ? `<div><div class="k">What’s included</div>${j.tasks.map(x => `<div>• ${esc(x.name)}</div>`).join('')}</div>` : ''}
-    <div><div class="k">Labor</div><table><tr><td>${esc(v.hours || 0)} hours at ${usd(v.rate)} per hour</td><td class="r">${usd(t.labor)}</td></tr></table></div>
-    <div><div class="k">Materials</div><table><tr><th>Item</th><th class="r">Qty</th><th class="r">Each</th><th class="r">Total</th></tr>
-      ${(v.lines || []).map(l => `<tr><td>${esc(l.name)}${l.size ? ', ' + esc(l.size) : ''}</td><td class="r">${esc(l.qty)} ${esc(l.unit || '')}</td><td class="r">${usd(l.price)}</td><td class="r">${usd(num(l.qty) * num(l.price))}</td></tr>`).join('') || '<tr><td colspan="4">No materials</td></tr>'}</table></div>
-    <table><tr><td>Labor</td><td class="r">${usd(t.labor)}</td></tr><tr><td>Materials</td><td class="r">${usd(t.mats)}</td></tr><tr><td>Tax on materials, ${esc(c.tax)}%</td><td class="r">${usd(t.tax)}</td></tr><tr><td><b>${q ? 'Quote total' : 'Total'}</b></td><td class="r big">${usd(t.total)}</td></tr></table>
+    <table><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
+      ${m.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="r">${esc(r[1])}</td><td class="r">${esc(r[2])}</td><td class="r">${esc(r[3])}</td></tr>`).join('') || '<tr><td colspan="4">Nothing listed yet</td></tr>'}</table>
+    <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
+    <div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>
     ${v.notes ? `<div><div class="k">Notes</div>${esc(v.notes)}</div>` : ''}
-    ${q ? `${terms ? `<div><div class="k">Terms</div>${esc(terms)}</div>` : ''}<div><div class="k">Acceptance</div>I accept this quote and authorize the work described above.<div class="sign"><div>Signature</div><div>Date</div></div></div>
-    <div class="note">${esc(c.company)} · ${esc(c.owner)}, owner · Fully licensed and insured</div>` : '<div class="note">Reference summary for building the customer invoice. Material prices are estimates.</div>'}
+    ${q ? `${m.terms ? `<div><div class="k">Terms</div>${esc(m.terms)}</div>` : ''}<div><div class="k">Acceptance</div>I accept this quote and authorize the work described above.
+      ${m.sig ? `<div class="sig"><img src="${esc(m.sig.data)}" alt="Signature"></div>` : ''}<div class="sign"><div>Signature${m.sig ? ': ' + esc(m.sig.name || '') : ''}</div><div>Date${m.sig ? ': ' + esc(fmtLong(m.sig.date)) : ''}</div></div></div>`
+      : m.payNote ? `<div><div class="k">Payment</div>${esc(m.payNote)}</div>` : ''}
+    <div class="note">${esc(m.foot.join(' · '))}</div>
   </div>`;
 }
 function invoiceText(v) {
-  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), terms = (S.cfg.quoteTerms || '').trim();
-  return [q ? `${S.cfg.company} quote${v.num ? ' #' + v.num : ''}` : `${S.cfg.company} invoice summary, ${invLabel(v)} (${INV_STATUS[invState(v)]})`,
-    `${q ? 'Prepared for' : 'Bill to'}: ${[j.customer, j.phone, j.address].filter(Boolean).join(', ')}`, `Job: ${j.title || ''}`, `Dated ${fmtDay(v.date)}, ${q ? 'valid until' : 'due'} ${fmtDay(v.due)}`,
-    ...(q && j.desc ? ['', 'Scope of work: ' + j.desc] : []), '',
-    `Labor: ${v.hours || 0} h x ${usd(v.rate)} = ${usd(t.labor)}`, 'Materials:',
-    ...(v.lines || []).map(l => `  ${l.qty} ${l.unit || ''} ${l.name}${l.size ? ', ' + l.size : ''} @ ${usd(l.price)} = ${usd(num(l.qty) * num(l.price))}`),
-    `Materials total: ${usd(t.mats)}`, `Tax on materials (${S.cfg.tax}%): ${usd(t.tax)}`, `${q ? 'QUOTE TOTAL' : 'TOTAL'}: ${usd(t.total)}`, ...(v.notes ? ['', 'Notes: ' + v.notes] : []), ...(q && terms ? ['', 'Terms: ' + terms] : [])].join('\n');
+  const m = docModel(v), { j, q, c } = m;
+  return [`${c.company} ${q ? 'quote' : 'invoice'}${v.num ? ' #' + v.num : ''}`, ...m.meta.slice(v.num ? 1 : 0),
+    `${q ? 'Prepared for' : 'Bill to'}: ${m.party.join(', ')}`, `Job: ${[j.title, j.address].filter(Boolean).join(', ')}`,
+    ...(j.desc ? ['', (q ? 'Scope of work: ' : 'Work performed: ') + j.desc] : []), '',
+    ...m.rows.map(r => `  ${r[0]}${r[1] ? `, ${r[1]}` : ''}${r[2] ? ` at ${r[2]}` : ''}: ${r[3]}`), '',
+    ...m.sums.map(s => `${s[0]}: ${s[1]}`), ...m.pays.map(s => `${s[0]}: ${s[1]}`), `${m.balLabel.toUpperCase()}: ${m.balValue}`,
+    ...(v.notes ? ['', 'Notes: ' + v.notes] : []), ...(q && m.terms ? ['', 'Terms: ' + m.terms] : []), ...(!q && m.payNote ? ['', m.payNote] : []), '', m.foot.join(' | ')].join('\n');
+}
+/* The short note that goes in the text or email beside the PDF. */
+function invMessage(v) {
+  const m = docModel(v), { j, t, c } = m, hi = `Hi${j.customer ? ' ' + j.customer.trim().split(/\s+/)[0] : ''},`, me = `${(c.owner || '').split(/\s+/)[0] || c.company}, ${c.company}`, n = v.num ? ' #' + v.num : '';
+  const ask = `Call or text ${c.phone} with any questions.`;
+  if (m.q) return `${hi} here is your quote${n} for ${j.title || 'the work we discussed'}: ${usd(t.total)}, good until ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
+  if (m.paidFull) return `${hi} thank you for your payment. Invoice${n} is paid in full, and your receipt is attached.\n\n${me}`;
+  if (invState(v) === 'overdue') return `${hi} a friendly reminder that invoice${n} for ${usd(t.balance)} was due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
+  return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
+const canSend = () => NATIVE_DL && typeof navigator.canShare === 'function';
 const NO_PDF = 'PDF download isn’t available in this view. Copy it as text, or screenshot the sheet above.';
 function shareInvoice(id) {
-  openSheet(() => { const v = invById(id); if (!v) return gone('Invoice'); const q = isQuote(v);
-    return sheetHead(q ? 'Share quote' : 'Share invoice summary') + `<div class="sb">${invoicePaper(v)}
-    <div class="acts">${canDL() ? `<button class="btn p" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as text</button></div>
-    <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : q ? 'Download the PDF and text or email it to the customer. It has a line for their signature.' : 'Download the PDF, then use it to build the real invoice in your invoicing app.'}</p></div>`; });
+  if (canDL()) loadJsPDF().catch(() => {});   // have the PDF library ready so Send PDF runs inside the tap
+  openSheet(() => {
+    const v = invById(id); if (!v) return gone('Invoice');
+    const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), msg = invMessage(v), body = encodeURIComponent(msg), what = q ? 'quote' : 'invoice';
+    return sheetHead(q ? 'Send quote' : 'Send invoice') + `<div class="sb">${invoicePaper(v)}
+    <div class="acts">${canSend() ? `<button class="btn p" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Send PDF</button>` : ''}${canDL() ? `<button class="btn${canSend() ? '' : ' p'}" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as text</button></div>
+    <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : canSend() ? `Send PDF opens your phone’s share menu with the ${what} attached, ready for Messages or Mail.` : `Download the PDF, then attach it to a text or email.`}${!q && v.status === 'draft' ? ' Once it’s sent, tap Mark sent on the invoice.' : ''}</p>
+    <div class="box"><h3>Message to go with it</h3>
+      <div class="f"><textarea id="invmsg" rows="6" aria-label="Message to the customer">${esc(msg)}</textarea></div>
+      <div class="acts"><button class="btn" data-act="copymsg">Copy message</button>${tel ? `<a class="btn" href="sms:${esc(tel)}?&body=${body}">Text ${esc(j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer')}</a>` : ''}<a class="btn" href="mailto:${esc(cust.email || '')}?subject=${encodeURIComponent(`${S.cfg.company} ${what}${v.num ? ' #' + v.num : ''}`)}&body=${body}">Email</a></div>
+      <p class="hint">Text and Email open with this message filled in. ${cust.email ? '' : 'Add the customer’s email under Customers and it fills in here. '}Attach the PDF there, or use Send PDF where your phone offers it.</p></div>
+    </div>`;
+  });
 }
 
 /* ================= inventory: locations, items, lists ================= */
@@ -879,44 +976,33 @@ async function newPdf() {
   return k;
 }
 async function invoicePDF(v) {
-  const k = await newPdf(), { doc, M, R, W } = k, j = jobById(v.jobId) || {}, t = invTotals(v), c = S.cfg, mid = W / 2 + 6, q = isQuote(v);
-  pdfHeader(k, q ? 'Quote' : 'Invoice summary', q ? [v.num ? '#' + v.num : '', `Dated ${fmtDay(v.date)}`, `Valid until ${fmtDay(v.due)}`].filter(Boolean) : [`${invLabel(v)}  |  ${INV_STATUS[invState(v)]}`, `Dated ${fmtDay(v.date)}`, `Due ${fmtDay(v.due)}`]);
+  const k = await newPdf(), { doc, M, R, W } = k, m = docModel(v), { j, q } = m, mid = W / 2 + 6;
+  pdfHeader(k, m.title, m.meta);
   k.font('normal', 10);
-  pdfParties(k, q ? 'Prepared for' : 'Bill to', [j.customer || '', j.phone || '', ...k.wrap(j.address || '', mid - M - 16)], 'Job',
-    [...k.wrap(j.title || '', R - mid), ...(q ? [] : [j.start ? fmtDay(j.start) + (j.end && dayOf(j.end) !== dayOf(j.start) ? ' to ' + fmtDay(j.end) : '') : '', ...((j.crew || []).length ? k.wrap('Crew: ' + j.crew.join(', '), R - mid) : [])])]);
-  if (j.desc) pdfPara(k, q ? 'Scope of work' : 'Work', j.desc);
+  pdfParties(k, q ? 'Prepared for' : 'Bill to', m.party, 'Job', [...k.wrap(j.title || '', R - mid), ...k.wrap(j.address || '', R - mid)]);
+  if (j.desc) pdfPara(k, q ? 'Scope of work' : 'Work performed', j.desc);
   if (q && (j.tasks || []).length) pdfList(k, 'What’s included', j.tasks.map(x => x.name));
+  pdfTable(k, [{ t: 'Description' }, { t: 'Qty', w: 70, r: true }, { t: 'Rate', w: 76, r: true }, { t: 'Amount', w: 86, r: true }], m.rows.length ? m.rows : [['Nothing listed yet', '', '', '']]);
 
-  k.room(70); k.label('Labor', M, k.y); k.y += 14;
-  k.text(`${v.hours || 0} hours at ${usd(v.rate)} per hour`, M, k.y); k.text(usd(t.labor), R, k.y, { align: 'right' }); k.y += 24;
-
-  k.label('Materials', M, k.y); k.y += 8;
-  const col = { qty: R - 150, each: R - 72 };
-  const head = () => { doc.setFillColor(236, 240, 247); doc.rect(M, k.y, R - M, 18, 'F'); k.font('bold', 9, GREY); k.text('Item', M + 6, k.y + 12); k.text('Qty', col.qty, k.y + 12, { align: 'right' }); k.text('Each', col.each, k.y + 12, { align: 'right' }); k.text('Total', R - 6, k.y + 12, { align: 'right' }); k.y += 18; k.font('normal', 9.5); };
-  head();
-  (v.lines || []).forEach(l => {
-    const name = k.wrap(l.name + (l.size ? ', ' + l.size : ''), col.qty - M - 70), h = name.length * 12 + 7;
-    if (k.y + h > 740) { doc.addPage(); k.y = M; head(); }
-    doc.text(name, M + 6, k.y + 12);
-    k.text(`${l.qty} ${l.unit || ''}`, col.qty, k.y + 12, { align: 'right' }); k.text(usd(l.price), col.each, k.y + 12, { align: 'right' }); k.text(usd(num(l.qty) * num(l.price)), R - 6, k.y + 12, { align: 'right' });
-    k.y += h; k.rule(k.y, 0.5, [222, 227, 235]);
-  });
-  if (!(v.lines || []).length) { k.text('No materials', M + 6, k.y + 12); k.y += 20; }
-
-  k.y += 20; k.room(110);
-  const tx = R - 210; k.font('normal', 10);
-  [['Labor', t.labor], ['Materials', t.mats], [`Tax on materials, ${c.tax}%`, t.tax]].forEach(([a, b]) => { k.text(a, tx, k.y); k.text(usd(b), R, k.y, { align: 'right' }); k.y += 15; });
-  doc.setDrawColor(...INK); doc.setLineWidth(1.2); doc.line(tx, k.y - 5, R, k.y - 5); k.y += 12;
-  k.font('bold', 15, NAVY); k.text(q ? 'Quote total' : 'Total', tx, k.y); k.text(usd(t.total), R, k.y, { align: 'right' }); k.y += 28;
+  const sums = [...m.sums, ...m.pays], tx = R - 280;
+  k.room(sums.length * 15 + 50);
+  sums.forEach(([a, b]) => { k.font(a === 'Total' ? 'bold' : 'normal', 10); k.text(a, tx, k.y); k.text(b, R, k.y, { align: 'right' }); k.y += 15; });
+  k.y += 2; doc.setFillColor(...(m.paidFull ? [27, 122, 74] : m.isVoid ? GREY : NAVY)); doc.roundedRect(tx - 10, k.y - 4, R - tx + 10, 30, 5, 5, 'F');
+  k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 50;
   if (v.notes) pdfPara(k, 'Notes', v.notes);
   if (q) {
-    if ((c.quoteTerms || '').trim()) pdfPara(k, 'Terms', c.quoteTerms.trim());
-    if (k.y + 51 > 759) { doc.addPage(); k.y = M; }   // keep the signature lines with the quote when they still fit above the footer
-    k.label('Acceptance', M, k.y); k.y += 14; k.text('I accept this quote and authorize the work described above.', M, k.y); k.y += 26;
+    if (m.terms) pdfPara(k, 'Terms', m.terms);
+    const up = m.sig ? 40 : 0;
+    if (k.y + 51 + up > 759) { doc.addPage(); k.y = M; }   // keep the signature lines with the quote when they still fit above the footer
+    k.label('Acceptance', M, k.y); k.y += 14; k.text('I accept this quote and authorize the work described above.', M, k.y); k.y += 26 + up;
+    if (m.sig) {
+      try { doc.addImage(m.sig.data, 'PNG', M + 4, k.y - 58, 127, 56); } catch (e) { /* print the lines without the drawn signature */ }
+      k.font('normal', 10); k.text(m.sig.name || '', M + 244, k.y - 5); k.text(fmtLong(m.sig.date), M + 438, k.y - 5);
+    }
     doc.setDrawColor(...INK); doc.setLineWidth(0.8);
     [[M, 220, 'Signature'], [M + 244, 170, 'Printed name'], [M + 438, R - M - 438, 'Date']].forEach(([x, w, lab]) => { doc.line(x, k.y, x + w, k.y); k.font('normal', 8.5, GREY); k.text(lab, x, k.y + 11); });
-  }
-  pdfFooter(k, q ? `${c.company}  |  ${c.owner}, owner  |  ${c.phone}  |  Fully licensed and insured` : 'Reference summary for building the customer invoice. Material prices are estimates.');
+  } else if (m.payNote) pdfPara(k, 'Payment', m.payNote);
+  pdfFooter(k, m.foot.join('  |  '));
   return doc.output('blob');
 }
 async function businessPDF() {
@@ -939,18 +1025,29 @@ async function businessPDF() {
   return doc.output('blob');
 }
 async function download(btn, build, filename) {
-  const msg = $('#dlmsg'), say = s => { if (msg && msg.isConnected) msg.textContent = s; };
-  btn.disabled = true; say('Building the PDF…');
+  const msg = $('#dlmsg'), say = s => { if (msg && msg.isConnected) msg.textContent = s; else if (!msg && !/^Building/.test(s)) toast(s); };
+  btn.disabled = true; say('Building the file…');
   try {
     const blob = await build(), name = filename.replace(/[^\w.-]+/g, '-');
     if (DL) await DL.save({ filename: name, data: blob });
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-    say('PDF saved.');
+    say(/\.pdf$/.test(name) ? 'PDF saved.' : 'File saved.');
   }
   catch (e) {
     const code = e && e.code;
     say(code === 'declined' ? 'Download cancelled.' : code === 'host_unavailable' ? 'This app can’t save files here. Open RP Management in a browser to download, or use Copy instead.' : 'Couldn’t make the PDF here. Use Copy instead.');
   }
+  if (btn.isConnected) btn.disabled = false;
+}
+/* Hand a PDF to the phone's own share menu (Messages, Mail), falling back to a plain download. */
+async function sendFile(btn, build, filename, text) {
+  const msg = $('#dlmsg'), say = s => { if (msg && msg.isConnected) msg.textContent = s; }, name = filename.replace(/[^\w.-]+/g, '-');
+  btn.disabled = true;
+  try {
+    const blob = await build(), file = new File([blob], name, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name, text }); say('Handed to your share menu.'); }
+    else { btn.disabled = false; return download(btn, async () => blob, name); }
+  } catch (e) { say(e && e.name === 'AbortError' ? 'Cancelled.' : 'Couldn’t open the share menu here. Use Download PDF instead.'); }
   if (btn.isConnected) btn.disabled = false;
 }
 async function copyText(text, done) {
@@ -978,8 +1075,8 @@ function custJobs(c) {
   return S.jobs.filter(j => (!c.virtual && j.customerId === c.id) || (!linked(j) && nameKey(j.customer) === k)).sort((a, b) => byStart(b, a));
 }
 function custStats(c) {
-  const jobs = custJobs(c), invs = jobs.flatMap(j => invoicesOf(j.id)).filter(v => !isQuote(v));
-  return { jobs, billed: sumTotals(invs), unpaid: sumTotals(invs.filter(v => v.status === 'unpaid')) };
+  const jobs = custJobs(c), invs = jobs.flatMap(j => invoicesOf(j.id)).filter(v => !isQuote(v) && v.status !== 'void');
+  return { jobs, billed: sumTotals(invs), unpaid: sumDue(invs.filter(v => v.status === 'unpaid')) };
 }
 function custIdOf(j) {
   if (linked(j)) return j.customerId;
@@ -1146,8 +1243,8 @@ function photoSheet(jobId, pid) {
 
 /* ================= receipts and what the job made ================= */
 function jobMoney(j) {
-  const invs = invoicesOf(j.id), bills = invs.filter(v => !isQuote(v)), quotes = invs.filter(isQuote);
-  const beforeTax = list => list.reduce((a, v) => { const t = invTotals(v); return a + t.labor + t.mats; }, 0);
+  const invs = invoicesOf(j.id).filter(v => v.status !== 'void'), bills = invs.filter(v => !isQuote(v)), quotes = invs.filter(isQuote);
+  const beforeTax = list => list.reduce((a, v) => { const t = invTotals(v); return a + t.total - t.tax; }, 0);
   const quoted = !bills.length && quotes.length > 0, billed = beforeTax(quoted ? quotes : bills);
   const receipts = (j.receipts || []).reduce((a, r) => a + num(r.amount), 0);
   const est = (j.mats || []).reduce((a, m) => a + num(m.qty) * priceOf(m.name, m.size), 0);
@@ -1233,7 +1330,7 @@ function pdfHeader(k, title, lines) {
   doc.addImage(LOGO, 'PNG', M, k.y, 190, 48.7);
   k.font('bold', 20, NAVY); k.text(title, R, k.y + 16, { align: 'right' });
   k.font('normal', 10); lines.forEach((s, i) => k.text(s, R, k.y + 32 + i * 13, { align: 'right' }));
-  k.y += 68; k.font('normal', 9.5, GREY); k.text(`${c.phone}  |  ${webShort(c.web)}`, M, k.y);
+  k.y += 68; k.font('normal', 9.5, GREY); k.text(`${c.phone}  |  ${webShort(c.web)}${c.license ? '  |  License ' + c.license : ''}`, M, k.y);
   k.y += 10; k.rule(k.y); k.y += 24;
 }
 function pdfParties(k, la, left, lb, right) {
@@ -1321,6 +1418,195 @@ async function restockPDF() {
   return doc.output('blob');
 }
 
+/* ================= customer signature on a quote ================= */
+const SIG = { on: false, drawn: false };
+function sigCtx() { const cv = $('#sigpad'); if (!cv) return null; const cx = cv.getContext('2d'); cx.lineWidth = 4; cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = '#141a2b'; return cx; }
+function sigPoint(e) { const cv = $('#sigpad'), r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
+function signSheet(id) {
+  SIG.on = false; SIG.drawn = false;
+  openSheet(() => {
+    const v = invById(id); if (!v || !isQuote(v)) return gone('Quote');
+    const j = jobById(v.jobId) || {};
+    return sheetHead('Sign to accept') + `<div class="sb">
+      <div class="box"><div><b style="font-size:17px">${esc(j.title || 'Quote')}</b><div class="hint">${esc(S.cfg.company)} quote${v.num ? ' #' + esc(v.num) : ''} · good until ${esc(fmtLong(v.due))}</div></div>
+        <div class="tot"><div class="g"><span>Quote total</span><span class="num">${usd(invTotals(v).total)}</span></div></div>
+        <p>I accept this quote and authorize the work described.</p></div>
+      <div class="f"><label for="signame">Printed name</label><input id="signame" value="${esc((v.sig && v.sig.name) || j.customer || '')}" autocomplete="off"></div>
+      <div class="f"><span class="lab">Sign with a finger in the box</span><canvas id="sigpad" class="sigpad" width="680" height="300" aria-label="Signature box"></canvas></div>
+      <div class="acts"><button class="btn" data-act="sigclear">Clear</button><span class="grow"></span><button class="btn" data-act="sigsave" data-id="${esc(id)}">Save signature</button><button class="btn p" data-act="sigsave" data-id="${esc(id)}" data-approve="1">Sign and approve</button></div>
+      <p class="hint">The signature prints on the quote PDF with the name and today’s date. Sign and approve also turns the quote into the invoice.</p>
+    </div>`;
+  }, { form: true });
+}
+function approveQuote(v) {
+  const j = jobById(v.jobId), was = v.num;
+  Object.assign(v, { status: 'draft', approvedOn: today(), quoteNum: was || '', date: today(), due: addDays(14), num: nextNum(false) });
+  logInv(v, `Quote${was ? ' #' + was : ''} approved, became invoice #${v.num}`); put('invoices', v);
+  if (j) { syncJobMats(j, v); put('jobs', j); }
+}
+
+/* ================= tax and income report ================= */
+const PERIODS = { month: 'This month', lastmonth: 'Last month', quarter: 'This quarter', lastquarter: 'Last quarter', year: 'This year', lastyear: 'Last year', all: 'All time', custom: 'Custom dates' };
+function periodRange(k) {
+  const d = new Date(), y = d.getFullYear(), m = d.getMonth(), q = Math.floor(m / 3) * 3, r = (a, b) => [ymd(a), ymd(b)];
+  if (k === 'month') return r(new Date(y, m, 1), new Date(y, m + 1, 0));
+  if (k === 'lastmonth') return r(new Date(y, m - 1, 1), new Date(y, m, 0));
+  if (k === 'quarter') return r(new Date(y, q, 1), new Date(y, q + 3, 0));
+  if (k === 'lastquarter') return r(new Date(y, q - 3, 1), new Date(y, q, 0));
+  if (k === 'year') return r(new Date(y, 0, 1), new Date(y, 11, 31));
+  if (k === 'lastyear') return r(new Date(y - 1, 0, 1), new Date(y - 1, 11, 31));
+  return ['0000-01-01', '9999-12-31'];
+}
+const REP = { period: 'year', from: '', to: '' };
+function repRange() { if (REP.period !== 'custom') [REP.from, REP.to] = periodRange(REP.period); return [REP.from || '0000-01-01', REP.to || '9999-12-31']; }
+const repLabel = () => REP.period === 'all' ? 'All time' : `${fmtLong(repRange()[0])} to ${fmtLong(repRange()[1])}`;
+const r2 = n => Math.round(num(n) * 100) / 100;
+function taxData() {
+  const [a, b] = repRange(), inR = s => !!s && dayOf(s) >= a && dayOf(s) <= b, cName = v => (jobById(v.jobId) || {}).customer || 'No customer';
+  const real = S.invoices.filter(v => !isQuote(v) && v.status !== 'draft');
+  const invs = real.filter(v => inR(v.date)).sort((x, y) => (x.date || '').localeCompare(y.date || '') || String(x.num).localeCompare(String(y.num), 'en', { numeric: true }));
+  const live = invs.filter(v => v.status !== 'void');
+  const payments = [];
+  real.filter(v => v.status !== 'void').forEach(v => {
+    (v.payments || []).forEach(p => { if (inR(p.date)) payments.push({ date: p.date, num: v.num || '', customer: cName(v), method: p.method || 'Other', note: p.note || '', amount: num(p.amount) }); });
+    if (v.status === 'paid' && !(v.payments || []).length && inR(v.paidOn || v.date)) payments.push({ date: v.paidOn || v.date, num: v.num || '', customer: cName(v), method: 'Not recorded', note: '', amount: invTotals(v).total });
+  });
+  payments.sort((x, y) => x.date.localeCompare(y.date));
+  const expenses = [];
+  S.jobs.forEach(j => (j.receipts || []).forEach(r => { if (inR(r.date)) expenses.push({ date: r.date, vendor: r.vendor || '', job: j.title, customer: j.customer || '', note: r.note || '', amount: num(r.amount) }); }));
+  expenses.sort((x, y) => x.date.localeCompare(y.date));
+  const tot = { invoiced: 0, labor: 0, mats: 0, fees: 0, discount: 0, tax: 0, outstanding: 0 };
+  const months = new Map(), custs = new Map(), methods = new Map();
+  const mo = k => { if (!months.has(k)) months.set(k, { ym: k, invoiced: 0, tax: 0, collected: 0, expenses: 0 }); return months.get(k); };
+  live.forEach(v => {
+    const t = invTotals(v); tot.invoiced += t.total; tot.labor += t.labor; tot.mats += t.mats; tot.fees += t.fees; tot.discount += t.discount; tot.tax += t.tax; tot.outstanding += t.balance;
+    const m = mo((v.date || '').slice(0, 7)); m.invoiced += t.total; m.tax += t.tax;
+    const n = cName(v), c = custs.get(n) || { name: n, count: 0, invoiced: 0, balance: 0 }; c.count++; c.invoiced += t.total; c.balance += t.balance; custs.set(n, c);
+  });
+  payments.forEach(p => { mo(p.date.slice(0, 7)).collected += p.amount; methods.set(p.method, (methods.get(p.method) || 0) + p.amount); });
+  expenses.forEach(e => { mo(e.date.slice(0, 7)).expenses += e.amount; });
+  tot.collected = payments.reduce((s, p) => s + p.amount, 0); tot.expenses = expenses.reduce((s, e) => s + e.amount, 0);
+  return { invs, live, voided: invs.length - live.length, payments, expenses, tot, months: [...months.values()].sort((x, y) => x.ym.localeCompare(y.ym)),
+    custs: [...custs.values()].sort((x, y) => y.invoiced - x.invoiced), methods: [...methods.entries()].sort((x, y) => y[1] - x[1]) };
+}
+const monthName = ym => { const d = parseDate(ym + '-01'); return d ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : ym; };
+function taxSheet() {
+  openSheet(() => {
+    const d = taxData(), t = d.tot;
+    return sheetHead('Income and tax report') + `<div class="sb">
+    <div class="f"><label for="repperiod">Period</label><select id="repperiod" data-change="repperiod">${options(Object.entries(PERIODS), REP.period)}</select></div>
+    ${REP.period === 'custom' ? `<div class="two"><div class="f"><label for="repfrom">From</label><input id="repfrom" type="date" data-change="repdates" value="${esc(REP.from)}"></div><div class="f"><label for="repto">To</label><input id="repto" type="date" data-change="repdates" value="${esc(REP.to)}"></div></div>` : `<p class="hint">${esc(repLabel())}</p>`}
+    <div class="sum" style="margin:0"><div><b>${usd0(t.invoiced)}</b><span>Invoiced</span></div><div><b>${usd0(t.collected)}</b><span>Collected</span></div><div><b${t.outstanding > 0 ? ' class="lowdot"' : ''}>${usd0(t.outstanding)}</b><span>Still owed</span></div></div>
+    <div class="box"><h3>For your tax records</h3><div class="tot">
+      <div><span>Labor billed</span><span class="num">${usd(t.labor)}</span></div><div><span>Materials billed (taxable sales)</span><span class="num">${usd(t.mats)}</span></div><div><span>Other charges</span><span class="num">${usd(t.fees)}</span></div>
+      ${t.discount ? `<div><span>Discounts given</span><span class="num">−${usd(t.discount)}</span></div>` : ''}<div><span>Sales tax charged</span><span class="num">${usd(t.tax)}</span></div>
+      <div class="g"><span>Invoiced</span><span class="num">${usd(t.invoiced)}</span></div>
+      <div><span>Material receipts (expenses)</span><span class="num">${usd(t.expenses)}</span></div></div>
+      <p class="hint">${plural(d.live.length, 'invoice')}${d.voided ? `, plus ${d.voided} voided` : ''}, ${plural(d.payments.length, 'payment')}, ${plural(d.expenses.length, 'receipt')}. Drafts and quotes are left out. Invoiced counts by invoice date, collected by the date money came in.</p></div>
+    ${d.months.length ? `<div class="box"><h3>By month</h3><div class="paper" style="padding:10px"><table><tr><th>Month</th><th class="r">Invoiced</th><th class="r">Collected</th><th class="r">Tax</th></tr>${d.months.map(m => `<tr><td>${esc(monthName(m.ym))}</td><td class="r">${usd0(m.invoiced)}</td><td class="r">${usd0(m.collected)}</td><td class="r">${usd(m.tax)}</td></tr>`).join('')}</table></div></div>` : ''}
+    ${d.custs.length ? `<div class="box"><h3>By customer</h3><div class="list">${d.custs.slice(0, 12).map(c => `<div class="row"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${plural(c.count, 'invoice')}</span></span><span class="rt num"><b>${usd0(c.invoiced)}</b><span class="s">${c.balance > 0.005 ? `<span class="lowdot">${usd0(c.balance)} owed</span>` : 'paid up'}</span></span></div>`).join('')}</div></div>` : ''}
+    <div class="acts">${canDL() ? '<button class="btn p" data-act="xlsxtax">Download Excel</button><button class="btn" data-act="pdftax">Download PDF</button>' : ''}</div>
+    <p class="hint" id="dlmsg">${canDL() ? 'The Excel file has a tab each for the summary, invoices, payments, receipts and months, ready for your accountant. The PDF is the same report to print or file.' : NO_PDF}</p>
+    </div>`;
+  }, { live: true });
+}
+function taxSheets() {
+  const d = taxData(), t = d.tot, c = S.cfg, B = v => ({ v, b: true }), stat = v => INV_STATUS[invState(v)] || v.status;
+  return [
+    { name: 'Summary', widths: [34, 16], rows: [[B(`${c.company} income and tax report`)], [`Period: ${repLabel()}`], [`Prepared ${fmtLong(today())}`], [],
+      [B('Income'), B('Amount')], ['Labor billed', r2(t.labor)], ['Materials billed (taxable sales)', r2(t.mats)], ['Other charges', r2(t.fees)], ['Discounts given', -r2(t.discount)], ['Sales tax charged', r2(t.tax)], [B('Total invoiced'), { v: r2(t.invoiced), b: true }], [],
+      [B('Cash'), B('Amount')], ['Payments collected', r2(t.collected)], ['Still owed on these invoices', r2(t.outstanding)], [],
+      [B('Expenses'), B('Amount')], ['Material receipts', r2(t.expenses)], [],
+      [B('Payments by method'), B('Amount')], ...d.methods.map(([m, a]) => [m, r2(a)]), [],
+      [`Invoices: ${d.live.length}. Voided: ${d.voided}. Drafts and quotes are not included.`], ['Invoiced counts by invoice date. Collected counts by the date the payment was recorded.']] },
+    { name: 'Invoices', widths: [10, 12, 12, 24, 28, 10, 11, 11, 11, 11, 11, 11, 11, 11], rows: [['Number', 'Date', 'Due', 'Customer', 'Job', 'Status', 'Labor', 'Materials', 'Other', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'].map(B),
+      ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [String(v.num || ''), v.date || '', v.due || '', j.customer || '', j.title || '', stat(v), ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
+      [B('Total'), '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(n => ({ v: r2(n), b: true }))]] },
+    { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(p => [p.date, String(p.num), p.customer, p.method, p.note, r2(p.amount)]), [B('Total'), '', '', '', '', { v: r2(t.collected), b: true }]] },
+    { name: 'Receipts', widths: [12, 20, 28, 24, 30, 12], rows: [['Date', 'Store', 'Job', 'Customer', 'Note', 'Amount'].map(B), ...d.expenses.map(e => [e.date, e.vendor, e.job, e.customer, e.note, r2(e.amount)]), [B('Total'), '', '', '', '', { v: r2(t.expenses), b: true }]] },
+    { name: 'By month', widths: [14, 13, 13, 13, 13], rows: [['Month', 'Invoiced', 'Collected', 'Sales tax', 'Receipts'].map(B), ...d.months.map(m => [monthName(m.ym), r2(m.invoiced), r2(m.collected), r2(m.tax), r2(m.expenses)])] }
+  ];
+}
+/* A real .xlsx with no library: a handful of small XML files in an uncompressed zip. */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  files.forEach(([name, text]) => {
+    const nm = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const head = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nm.length), ...u16(0)];
+    parts.push(new Uint8Array([0x50, 0x4B, 3, 4, ...head]), nm, data);
+    central.push(new Uint8Array([0x50, 0x4B, 1, 2, ...u16(20), ...head, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
+    off += 30 + nm.length + data.length;
+  });
+  const cSize = central.reduce((a, p) => a + p.length, 0);
+  return new Blob([...parts, ...central, new Uint8Array([0x50, 0x4B, 5, 6, ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cSize), ...u32(off), ...u16(0)])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function xlsxBlob(sheets) {
+  const x = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[^\x09\x0A\x0D\x20-퟿-�]/g, '');
+  const col = i => { let s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+  const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', RL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', PK = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const sheetXml = sh => `${H}<worksheet xmlns="${NS}"><cols>${(sh.widths || []).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sh.rows.map((row, r) => `<row r="${r + 1}">${row.map((cell, c) => {
+    const o = cell !== null && typeof cell === 'object' ? cell : { v: cell }, ref = col(c) + (r + 1);
+    if (o.v === '' || o.v == null) return '';
+    return typeof o.v === 'number' ? `<c r="${ref}" s="${o.b ? 3 : 2}"><v>${Number.isFinite(o.v) ? o.v : 0}</v></c>` : `<c r="${ref}" t="inlineStr" s="${o.b ? 1 : 0}"><is><t xml:space="preserve">${x(o.v)}</t></is></c>`;
+  }).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  return zipStore([
+    ['[Content_Types].xml', `${H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `${H}<Relationships xmlns="${PK}"><Relationship Id="rId1" Type="${RL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `${H}<workbook xmlns="${NS}" xmlns:r="${RL}"><sheets>${sheets.map((s, i) => `<sheet name="${x(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${H}<Relationships xmlns="${PK}">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="${RL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${RL}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `${H}<styleSheet xmlns="${NS}"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>`],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)])
+  ]);
+}
+/* A plain table for PDFs: cols are { t: heading, w: width in points, r: right-aligned }. The first column takes the leftover width. */
+function pdfTable(k, cols, rows, lastBold) {
+  const { doc, M, R } = k, fixed = cols.slice(1).reduce((a, c) => a + c.w, 0), w0 = R - M - fixed;
+  const xs = []; let x = M; cols.forEach((c, i) => { const w = i ? c.w : w0; xs.push(c.r ? x + w - 5 : x + 5); x += w; });
+  const head = () => { doc.setFillColor(236, 240, 247); doc.rect(M, k.y, R - M, 17, 'F'); k.font('bold', 8.5, GREY); cols.forEach((c, i) => k.text(c.t, xs[i], k.y + 11.5, c.r ? { align: 'right' } : undefined)); k.y += 17; };
+  k.room(40); head();
+  rows.forEach((row, n) => {
+    const bold = lastBold && n === rows.length - 1; k.font(bold ? 'bold' : 'normal', 9);
+    const first = k.wrap(row[0], w0 - 10), h = first.length * 11 + 6;
+    if (k.y + h > 740) { doc.addPage(); k.y = M; head(); k.font(bold ? 'bold' : 'normal', 9); }
+    doc.text(first, xs[0], k.y + 11);
+    row.slice(1).forEach((cell, i) => { const c = cols[i + 1]; k.text(c.r ? cell : k.wrap(cell, c.w - 8)[0] || '', xs[i + 1], k.y + 11, c.r ? { align: 'right' } : undefined); });
+    k.y += h; k.rule(k.y, 0.5, [222, 227, 235]);
+  });
+  k.y += 16;
+}
+async function taxPDF() {
+  const k = await newPdf(), { M, R } = k, d = taxData(), t = d.tot, c = S.cfg, sec = s => { k.room(60); k.font('bold', 12, NAVY); k.text(s, M, k.y); k.y += 8; };
+  pdfHeader(k, 'Income and tax report', [repLabel(), `Prepared ${fmtLong(today())}`]);
+  sec('Summary');
+  pdfTable(k, [{ t: 'Item' }, { t: 'Amount', w: 110, r: true }], [['Labor billed', usd(t.labor)], ['Materials billed (taxable sales)', usd(t.mats)], ['Other charges', usd(t.fees)], ['Discounts given', (t.discount ? '-' : '') + usd(t.discount)], ['Sales tax charged', usd(t.tax)], ['Total invoiced', usd(t.invoiced)],
+    ['Payments collected', usd(t.collected)], ['Still owed on these invoices', usd(t.outstanding)], ['Material receipts (expenses)', usd(t.expenses)]]);
+  if (d.months.length) { sec('By month'); pdfTable(k, [{ t: 'Month' }, { t: 'Invoiced', w: 90, r: true }, { t: 'Collected', w: 90, r: true }, { t: 'Sales tax', w: 80, r: true }, { t: 'Receipts', w: 80, r: true }], d.months.map(m => [monthName(m.ym), usd(m.invoiced), usd(m.collected), usd(m.tax), usd(m.expenses)])); }
+  sec('Invoices');
+  pdfTable(k, [{ t: 'Customer' }, { t: 'Number', w: 54 }, { t: 'Date', w: 70 }, { t: 'Status', w: 56 }, { t: 'Tax', w: 54, r: true }, { t: 'Total', w: 70, r: true }, { t: 'Balance', w: 66, r: true }],
+    [...d.invs.map(v => { const x = invTotals(v), z = v.status === 'void'; return [(jobById(v.jobId) || {}).customer || 'No customer', String(v.num || ''), fmtLong(v.date), INV_STATUS[invState(v)] || '', z ? '' : usd(x.tax), z ? '' : usd(x.total), z ? '' : usd(x.balance)]; }), ['Total', '', '', '', usd(t.tax), usd(t.invoiced), usd(t.outstanding)]], true);
+  if (d.payments.length) { sec('Payments received'); pdfTable(k, [{ t: 'Customer' }, { t: 'Invoice', w: 60 }, { t: 'Date', w: 76 }, { t: 'Method', w: 90 }, { t: 'Amount', w: 80, r: true }], [...d.payments.map(p => [p.customer, String(p.num), fmtLong(p.date), p.method, usd(p.amount)]), ['Total', '', '', '', usd(t.collected)]], true); }
+  if (d.expenses.length) { sec('Material receipts'); pdfTable(k, [{ t: 'Store and job' }, { t: 'Date', w: 76 }, { t: 'Amount', w: 80, r: true }], [...d.expenses.map(e => [[e.vendor || 'Receipt', e.job].filter(Boolean).join(', '), fmtLong(e.date), usd(e.amount)]), ['Total', '', usd(t.expenses)]], true); }
+  pdfFooter(k, `${c.company}  |  Drafts and quotes are not included. Invoiced counts by invoice date, collected by payment date.`);
+  return k.doc.output('blob');
+}
+
+/* ================= backup ================= */
+let RESTORE = null;
+const backupBlob = () => new Blob([JSON.stringify({ app: 'rp-management', version: 1, exported: new Date().toISOString(), ...Object.fromEntries(COLS.map(c => [c, S[c]])), cfg: S.cfg }, null, 1)], { type: 'application/json' });
+async function onRestorePick(el) {
+  const f = el.files[0]; el.value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text());
+    if (!o || o.app !== 'rp-management' || !Array.isArray(o.jobs) || !Array.isArray(o.invoices)) throw new Error('shape');
+    RESTORE = { ...Object.fromEntries(COLS.map(c => [c, Array.isArray(o[c]) ? o[c].filter(x => x && typeof x.id === 'string') : []])), cfg: { ...DEF_CFG, ...(o.cfg || {}) }, when: o.exported || '' };
+  } catch (e) { RESTORE = null; toast('That file isn’t an RP Management backup.'); return; }
+  const top = STACK[STACK.length - 1]; if (top) $('#sheet').innerHTML = top.render();
+  const b = $('[data-act=restore]'); if (b) b.scrollIntoView({ block: 'center' });
+}
+
 /* ================= settings ================= */
 function settings() {
   const c = S.cfg, where = mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
@@ -1331,7 +1617,10 @@ function settings() {
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
     <div class="box"><h3>Invoicing</h3>
       <div class="two"><div class="f"><label for="cra">Labor rate, $ per hour</label><input id="cra" type="number" inputmode="decimal" min="0" value="${esc(c.rate)}"></div><div class="f"><label for="ctx">Tax on materials, %</label><input id="ctx" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.tax)}"></div></div>
-      <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate, or set 0 to leave tax off.</p></div>
+      <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
+      <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on quotes and invoices" autocomplete="off"></div></div>
+      <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
+      <div class="f"><label for="cpn">How to pay, printed on every invoice</label><textarea id="cpn" rows="3" placeholder="Who to make checks out to, Zelle or card details, late fee terms">${esc(c.payNote)}</textarea></div></div>
     <div class="box"><h3>Quotes and reports</h3>
       <div class="f"><label for="cqd">Quotes are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every quote</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
@@ -1339,13 +1628,16 @@ function settings() {
     <div class="box"><h3>Crew</h3><div class="f"><label for="ccr">One name per line</label><textarea id="ccr" rows="4">${esc((c.crew || []).join('\n'))}</textarea></div></div>
     <div class="acts end"><button class="btn p" type="submit">Save settings</button></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
+      <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
+      ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
+      <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
       <div class="acts"><button type="button" class="btn" data-act="loadsample">Reset to sample data</button><button type="button" class="btn d" data-act="wipe">Clear all data</button></div></div>
   </form>`, { form: true });
 }
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: shoppingSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -1355,11 +1647,44 @@ const A = {
   newquote: el => invForm(null, el.dataset.job, 'quote'),
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
-    const j = jobById(v.jobId);
-    Object.assign(v, { status: 'draft', approvedOn: today(), date: today(), due: addDays(14) }); put('invoices', v);
-    if (j) { syncJobMats(j, v); put('jobs', j); }
-    refreshSheet(); toast('Quote approved. It’s now a draft invoice and its materials are on the job.');
+    approveQuote(v); refreshSheet(); toast(`Quote approved. It’s now invoice #${v.num} and its materials are on the job.`);
   },
+  signquote: el => signSheet(el.dataset.id),
+  sigclear: () => { const cv = $('#sigpad'); if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); SIG.drawn = false; },
+  sigsave: el => {
+    const v = invById(el.dataset.id), cv = $('#sigpad'); if (!v || !cv) return;
+    if (!SIG.drawn) { toast('Sign in the box first.'); return; }
+    v.sig = { data: cv.toDataURL('image/png'), name: $('#signame').value.trim(), date: today() };
+    logInv(v, `Signed by ${v.sig.name || 'the customer'}`);
+    if (el.dataset.approve) approveQuote(v); else put('invoices', v);
+    back(); toast(el.dataset.approve ? `Signed and approved. It’s now invoice #${v.num}.` : 'Signature saved on the quote.');
+  },
+  addpay: el => {
+    const v = invById(el.dataset.id), amt = r2($('#payamt').value); if (!v) return;
+    if (amt <= 0) { toast('Enter the amount paid.'); $('#payamt').focus(); return; }
+    const method = $('#paymethod').value;
+    if (v.status === 'draft') { v.status = 'unpaid'; v.sentOn = v.sentOn || today(); if (!v.num) v.num = nextNum(false); }
+    v.payments = (v.payments || []).concat({ id: uid(), amount: amt, date: $('#paydate').value || today(), method, note: $('#paynote').value.trim() });
+    settle(v); logInv(v, `Payment of ${usd(amt)} by ${method.toLowerCase()}`); put('invoices', v);
+    $('#paynote').value = ''; refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
+    toast(v.status === 'paid' ? 'Paid in full.' : `Payment recorded. ${usd(invTotals(v).balance)} still due.`);
+  },
+  delpay: el => {
+    const v = invById(el.dataset.id); if (!v || !sure(el, '?')) return;
+    const p = (v.payments || []).find(x => x.id === el.dataset.p); v.payments = (v.payments || []).filter(x => x.id !== el.dataset.p);
+    if (!v.payments.length && v.status === 'paid') { v.status = 'unpaid'; delete v.paidOn; } else settle(v);
+    logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
+  },
+  voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
+  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'quote' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'customer'}.pdf`, ($('#invmsg') || {}).value || invMessage(v)); },
+  copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
+  addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
+  delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
+  taxreport: taxSheet,
+  xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
+  pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
+  backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
+  restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportSheet(el.dataset.id),
   pdfreport: el => { const j = jobById(el.dataset.id); if (j) download(el, () => reportPDF(j), `Rowland-Plumbing-report-${j.customer || j.title}.pdf`); },
   copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j), 'Report copied.'); },
@@ -1410,7 +1735,13 @@ const A = {
   terms: el => { $('#vdue').value = addDays(num(el.dataset.n), $('#vdate').value || today()); },
   copymats: () => copyFromJob(false),
   delline: el => { DRAFT.lines = DRAFT.lines.filter(l => l.id !== el.dataset.l); paintLines(); },
-  invstatus: el => { const v = invById(el.dataset.id); if (!v) return; v.status = el.dataset.s; if (v.status === 'paid') v.paidOn = today(); else delete v.paidOn; put('invoices', v); refreshSheet(); toast(v.status === 'paid' ? 'Marked paid.' : 'Marked unpaid.'); },
+  invstatus: el => {
+    const v = invById(el.dataset.id); if (!v) return;
+    v.status = el.dataset.s; delete v.paidOn;
+    if (!v.num) v.num = nextNum(false);
+    if (!v.sentOn) { v.sentOn = today(); logInv(v, 'Marked sent'); } else logInv(v, 'Marked unpaid');
+    put('invoices', v); refreshSheet(); toast(`Invoice #${v.num} marked sent.`);
+  },
   buyline: el => { const v = invById(el.dataset.id), l = v && v.lines.find(x => x.id === el.dataset.l); if (!l) return; const short = round(num(l.qty) - onHand(l.name, l.size).qty); if (short > 0) buy($('#buyloc').value, l, short); refreshSheet(); },
   buyall: el => {
     const v = invById(el.dataset.id), loc = $('#buyloc').value; if (!v || !locById(loc)) return;
@@ -1418,7 +1749,7 @@ const A = {
     v.lines.forEach(l => { const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); if (m && m.used) return; const short = round(num(l.qty) - onHand(l.name, l.size).qty); if (short > 0) { addStock(loc, l, short); n++; } });
     refreshSheet(); toast(`Added ${plural(n, 'item')} to ${locName(loc)}.`);
   },
-  delinv: el => { if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
+  delinv: el => { const v = invById(el.dataset.id); if (!v || !(isQuote(v) || v.status === 'draft')) return; if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
   pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'quote' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'summary'}.pdf`); },
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
@@ -1459,6 +1790,9 @@ const C = {
   jobtemplate: el => { const j = jobById(el.dataset.id); if (!j || !el.value) return; applyTemplate(j, el.value); put('jobs', j); toast(`Added the ${el.value} template.`); refreshSheet(); },
   jobcust: el => { const c = custById(el.value); if (!c) return; $('#jcust').value = c.name; $('#jphone').value = c.phone || ''; if (c.address && !$('#jaddr').value.trim()) $('#jaddr').value = c.address; },
   restockloc: el => { UI.restockLoc = el.value; refreshSheet(); },
+  repperiod: el => { repRange(); REP.period = el.value; refreshSheet(); },
+  repdates: () => { REP.from = $('#repfrom').value; REP.to = $('#repto').value; refreshSheet(); },
+  invtot: () => paintTotals(),
   formtemplate: el => { const t = $('#jtitle'); if (el.value && !t.value.trim()) t.value = el.value; },
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
@@ -1495,13 +1829,20 @@ const F = {
   },
   invform: () => {
     readDraft();
-    const j = jobById(DRAFT.jobId); if (!j) { toast('Choose the job this invoice is for.'); $('#vjob').focus(); return; }
+    const j = jobById(DRAFT.jobId); if (!j) { toast('Choose the job this is for.'); $('#vjob').focus(); return; }
+    const q = isQuote(DRAFT), old = invById(DRAFT.id);
     DRAFT.lines = DRAFT.lines.filter(l => num(l.qty) > 0);
+    DRAFT.fees = (DRAFT.fees || []).filter(f => String(f.name || '').trim() || num(f.amount)).map(f => ({ id: f.id, name: String(f.name || '').trim(), amount: r2(f.amount) }));
+    if (!DRAFT.num && (!old || DRAFT.status !== 'draft')) DRAFT.num = nextNum(q);
+    if (!q && DRAFT.num && S.invoices.some(x => x.id !== DRAFT.id && !isQuote(x) && String(x.num) === String(DRAFT.num))) { toast(`Invoice #${DRAFT.num} already exists. Each invoice needs its own number.`); $('#vnum').focus(); return; }
     if (DRAFT.status === 'paid') DRAFT.paidOn = DRAFT.paidOn || today(); else delete DRAFT.paidOn;
+    settle(DRAFT);
+    if (!q && DRAFT.status !== 'draft' && !DRAFT.sentOn) DRAFT.sentOn = today();
+    logInv(DRAFT, !old ? (q ? 'Quote created' : 'Invoice created') : old.status !== 'draft' && !q ? `Edited after sending, total ${usd(invTotals(old).total)} to ${usd(invTotals(DRAFT).total)}` : 'Edited');
     const v = clone(DRAFT); put('invoices', v);
-    if (isQuote(v)) { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Quote saved. Share it as a PDF, then approve it when the customer says yes.'); return; }
+    if (q) { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Quote saved. Send it, then approve it when the customer says yes.'); return; }
     syncJobMats(j, v);
-    put('jobs', j); closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Invoice saved. Its materials are on the job too.');
+    put('jobs', j); closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast(`Invoice${v.num ? ' #' + v.num : ''} saved. Its materials are on the job too.`);
   },
   locform: f => {
     const name = $('#lname').value.trim(); if (!name) { $('#lname').focus(); return; }
@@ -1521,7 +1862,8 @@ const F = {
   cfgform: () => {
     const web = $('#cwe').value.trim();
     Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
-      quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim() });
+      quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
+      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim() });
     putCfg(); closeSheet(); toast('Settings saved.');
   }
 };
@@ -1538,6 +1880,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.type === 'file' && el.dataset.photo) return onPhotoPick(el);
+  if (el.type === 'file' && el.dataset.restore) return readOnly ? viewOnly() : onRestorePick(el);
   if (el.dataset.pk) return pkChange(el);
   const fn = C[el.dataset.change]; if (!fn) return;
   if (readOnly && CHANGE_SAVES.has(el.dataset.change)) { viewOnly(); refreshSheet(); return; }
@@ -1552,7 +1895,8 @@ document.addEventListener('input', e => {
   else if (el.dataset.pkq) { const id = el.dataset.pkq; PK[id].query = el.value; document.getElementById('pkr-' + id).innerHTML = pkResults(id); }
   else if (el.dataset.pkv) PK[el.dataset.pkv][el.dataset.k] = el.value;
   else if (el.dataset.line) { const l = DRAFT.lines.find(x => x.id === el.dataset.line); if (!l) return; l[el.dataset.k] = num(el.value); $('[data-linetotal]', el.closest('.ln')).textContent = usd(num(l.qty) * num(l.price)); paintTotals(); }
-  else if (el.id === 'vhours' || el.id === 'vrate') paintTotals();
+  else if (el.dataset.fee) { const f = DRAFT.fees.find(x => x.id === el.dataset.fee); if (!f) return; f[el.dataset.k] = el.dataset.k === 'amount' ? num(el.value) : el.value; paintTotals(); }
+  else if (el.id === 'vhours' || el.id === 'vrate' || el.id === 'vdisc') paintTotals();
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
@@ -1566,6 +1910,10 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && e.target.id === 'taskname') { e.preventDefault(); const b = $('[data-act=addtask]'); if (b) b.click(); }
   else if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.pkq || e.target.dataset.pkv) && !PK[e.target.dataset.pkq || e.target.dataset.pkv].inline) e.preventDefault();
 });
+/* Drawing in the signature box. */
+document.addEventListener('pointerdown', e => { if (e.target.id !== 'sigpad') return; e.preventDefault(); const cx = sigCtx(), [x, y] = sigPoint(e); SIG.on = true; SIG.drawn = true; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + 0.1, y + 0.1); cx.stroke(); try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } });
+document.addEventListener('pointermove', e => { if (!SIG.on || e.target.id !== 'sigpad') return; e.preventDefault(); const cx = sigCtx(), [x, y] = sigPoint(e); cx.lineTo(x, y); cx.stroke(); cx.beginPath(); cx.moveTo(x, y); });
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { SIG.on = false; }));
 $('#scrim').addEventListener('click', e => { const top = STACK[STACK.length - 1]; if (e.target.id === 'scrim' && top && !top.form) closeSheet(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== UI.tab) { UI.tab = h; render(); } });
 

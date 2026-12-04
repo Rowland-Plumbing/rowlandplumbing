@@ -183,6 +183,8 @@ window.RP_CONTENT = {
       { id: 'inv-1040', ts: 1, num: '1040', jobId: 'job-bibs', date: h.addDays(-8), due: h.addDays(-8), status: 'paid', paidOn: h.addDays(-6), hours: 2.75, rate: 125, notes: '', lines: lines(bibMats) }
     ];
 
+    invoices[0].payments = [{ id: 'p1', amount: 500, date: h.today(), method: 'Check', note: 'Deposit, check 2217' }];
+    invoices[0].fees = [{ id: 'f1', name: 'Haul-away and disposal', amount: 45 }];
     invoices.push({ id: 'inv-quote', ts: 5, num: 'Q-104', jobId: 'job-drain', date: h.addDays(-2), due: h.addDays(28), status: 'quote', hours: 5, rate: 125,
       notes: 'Spot repair of the main line at 42 ft: dig down, cut out the root-damaged section, replace it with new PVC and add a cleanout.',
       lines: lines([['PVC Sch 40 DWV foam core, 10 ft', '3', 1], ['DWV wye', '3', 1], ['PVC primer, purple', '16 oz', 1], ['PVC cement, medium-body clear', '16 oz', 1]]) });

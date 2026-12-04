@@ -7,7 +7,9 @@ A plain static web app: no build step, no server. Open `index.html` or host the 
 
 - **Home**: today's jobs, materials to buy, stock running low, unpaid invoices, quotes waiting on a yes, and a business card to share by text or email.
 - **Jobs**: a card per job with customer, address, crew, start and end time. Progress is weighted by each task's estimated hours. Service templates fill in the usual tasks and materials. Before and after photos, receipts, and a completion report PDF.
-- **Quotes and invoices**: a quote PDF the customer can sign. Approve it and it becomes the invoice, and its materials go on the job and the shopping list. Invoices export as a one-page PDF summary to re-key into the real invoicing app.
+- **Quotes and invoices**: a full invoice generator. Automatic numbering that never reuses a number, flat fees, discounts, deposits and part payments, a customer-ready PDF with the balance due, on-phone signatures for quotes, one-tap quote to invoice, a history on every invoice, and void instead of delete.
+- **Reports**: income, sales tax, payments and material receipts for any date range, as an Excel file or a PDF.
+- **Backup**: one file with everything, downloaded and restored from Settings.
 - **Customers**: everyone a job was done for, with history grouped by address.
 - **Inventory**: stock per location (Main Truck, John's Truck, Home Garage), low alerts, a restock list per truck with a tick-box PDF, and a price book of about 385 common plumbing materials.
 
