@@ -251,12 +251,12 @@ function buy(locId, it, qty) {
   return true;
 }
 /* Take a job's unused materials out of inventory, from the job's own location first. */
-function useMaterials(job) {
+function useMaterials(job, ids, partial) {
   let used = 0, short = 0;
   (job.mats || []).forEach(m => {
-    if (m.used) return;
+    if (m.used || (ids && !ids.includes(m.id))) return;
     const h = onHand(m.name, m.size);
-    if (h.qty < num(m.qty)) { short++; return; }
+    if (h.qty < num(m.qty)) { short++; if (!partial) return; }
     let need = num(m.qty); const from = [];
     h.rows.sort((a, b) => (b.loc === job.loc) - (a.loc === job.loc)).forEach(r => {
       if (need <= 0) return;
@@ -264,10 +264,22 @@ function useMaterials(job) {
       r.qty = round(num(r.qty) - take); need = round(need - take);
       from.push({ loc: r.loc, qty: take }); put('items', r);
     });
-    m.used = true; m.from = from; used++;
+    m.used = true; m.from = from; delete m.skip; used++;
   });
   if (used) put('jobs', job);
   return { used, short };
+}
+/* Shown right after a job is marked Completed: confirm what was actually used. */
+function verifyMatsSheet(id) {
+  const j = jobById(id); if (!j) return '';
+  const list = (j.mats || []).filter(m => !m.used);
+  return sheetHead('Verify Materials Used') + `<div class="sb">
+    <p class="hint">Here is what this job was expected to use. Everything is selected. Unselect anything you did not use, then tap Use Selected to take it out of inventory.</p>
+    <div class="clist">${list.map(m => { const h = onHand(m.name, m.size), sh = round(num(m.qty) - h.qty);
+      return `<div class="crow"><label><input type="checkbox" class="vmat" value="${esc(m.id)}" checked><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${m.size ? esc(m.size) + ' · ' : ''}${esc(m.qty)} ${esc(m.unit || '')}${sh > 0 ? (h.qty ? ` · only ${h.qty} in inventory, takes those` : ' · not in inventory, nothing to take out') : ''}</span></span></label></div>`; }).join('')}</div>
+    <div class="acts"><button class="btn link" type="button" data-act="vmatall">Select All</button><button class="btn link" type="button" data-act="vmatnone">Select None</button></div>
+    <div class="acts"><button class="btn p big" data-act="vmatuse" data-id="${esc(id)}">Use Selected</button><button class="btn" data-act="vmatskip" data-id="${esc(id)}">Skip For Now</button></div>
+  </div>`;
 }
 function undoUse(job, matId) {
   const m = (job.mats || []).find(x => x.id === matId);
@@ -318,7 +330,29 @@ function restoreFocus(f) {
   el.focus({ preventScroll: true });
   if (f.sel) try { el.setSelectionRange(f.sel[0], f.sel[1]); } catch (e) { /* not a text field */ }
 }
+/* There is one inventory. Older data with several locations is merged into it once. */
+let ONE_INV_BUSY = false;
+function oneInventory() {
+  if (ONE_INV_BUSY || mode === 'loading' || readOnly) return;
+  const locs = sortedLocs(), main = locs[0];
+  if (!main && !S.items.length) return;
+  if (main && locs.length === 1 && main.name === 'Inventory' && S.items.every(i => i.loc === main.id) && S.jobs.every(j => !j.loc || j.loc === main.id)) return;
+  ONE_INV_BUSY = true;
+  setTimeout(() => {
+    const M = sortedLocs()[0] || { id: 'loc-main', ts: 1 };
+    M.name = 'Inventory'; M.type = 'storage'; M.note = ''; put('locs', M);
+    S.items.filter(i => i.loc !== M.id).forEach(i => {
+      const same = S.items.find(x => x.loc === M.id && x.id !== i.id && keyOf(x.name, x.size) === keyOf(i.name, i.size));
+      if (same) { same.qty = round(num(same.qty) + num(i.qty)); same.min = Math.max(num(same.min), num(i.min)); same.cost = same.cost || i.cost; same.bin = same.bin || i.bin; put('items', same); drop('items', i.id); }
+      else { i.loc = M.id; put('items', i); }
+    });
+    S.jobs.filter(j => j.loc && j.loc !== M.id).forEach(j => { j.loc = M.id; (j.mats || []).forEach(m => (m.from || []).forEach(f => { f.loc = M.id; })); put('jobs', j); });
+    sortedLocs().filter(l => l.id !== M.id).forEach(l => drop('locs', l.id));
+    UI.loc = 'all'; ONE_INV_BUSY = false; render();
+  }, 0);
+}
 function render() {
+  oneInventory();
   if (AUTH.show && !$('#authform')) paintAuth();
   S.jobs.forEach(jobAuto);
   const drafts = S.invoices.filter(v => v.status === 'draft');
@@ -466,7 +500,7 @@ function vInvoices() {
 }
 
 function itemRow(i) {
-  const where = UI.loc === 'all' ? locName(i.loc) + (i.bin ? ', ' + i.bin : '') : (i.bin || 'No bin set');
+  const where = i.bin || 'No bin set';
   return `<div class="irow"><button class="nmb" data-act="item" data-id="${esc(i.id)}"><span class="t">${esc(i.name)}</span>
     <span class="s">${i.size ? esc(i.size) + ' · ' : ''}${esc(where)}${num(i.len) ? ` · ${esc(i.len)} ft each` : ''}${num(i.cost) ? ` · ${usd(i.cost)} each` : ''}${isLow(i) ? ' · <span class="lowdot">Low</span>' : ''}</span></button>
     <div class="step"><button data-act="qty" data-id="${esc(i.id)}" data-d="-1" aria-label="Remove one">−</button><span>${esc(i.qty)}<small>${esc(i.unit || 'ea')}</small></span><button data-act="qty" data-id="${esc(i.id)}" data-d="1" aria-label="Add one">+</button></div></div>`;
@@ -476,14 +510,13 @@ function visibleItems() {
   return S.items.filter(i => (UI.loc === 'all' || i.loc === UI.loc) && (!q || [i.name, i.size, i.bin, i.cat, i.sub].join(' ').toLowerCase().includes(q)));
 }
 function itemGroups() {
-  if (!S.locs.length) return '<div class="card empty">Create an inventory first, like Main Truck or Home Garage.</div>';
   const items = visibleItems(), groups = {};
   items.forEach(i => { (groups[i.cat || 'Other'] = groups[i.cat || 'Other'] || []).push(i); });
   const order = [...CATALOG.filter(c => catKind(c) === 'material').map(c => c[1]), ...Object.keys(groups).filter(g => !CATALOG.some(c => c[1] === g)), ...CATALOG.filter(c => catKind(c) !== 'material').map(c => c[1])];
   const searching = !!UI.itemQuery.trim();
   return order.filter(c => groups[c]).map(c => `<details class="grp" data-k="cat:${esc(c)}"${searching || isOpen('cat:' + c, true) ? ' open' : ''}><summary>${esc(c)}<span>${plural(groups[c].length, 'item')}</span></summary>
     <div class="list">${groups[c].sort((a, b) => a.name.localeCompare(b.name) || String(a.size).localeCompare(String(b.size), 'en', { numeric: true })).map(itemRow).join('')}</div></details>`).join('')
-    || `<div class="card empty">${searching ? 'No items match that search.' : 'Nothing stocked here yet. Tap Add item.'}</div>`;
+    || `<div class="card empty">${searching ? 'No items match that search.' : 'Nothing in inventory yet. Tap + Add New to add a material, tool or anything else.'}</div>`;
 }
 function locSummary() {
   const L = locById(UI.loc), items = visibleItems();
@@ -498,7 +531,7 @@ function vInventory() {
   const acts = {
     customers: `<button class="btn p" data-act="newcust">${ICON.plus}Customer</button>`,
     services: `<button class="btn p" data-act="newsvc">${ICON.plus}Service</button>`,
-    inventory: `<button class="btn" data-act="pricebook">Price book</button><button class="btn" data-act="newloc">${ICON.plus}Location</button>`
+    inventory: `<button class="btn" data-act="pricebook">Price book</button><button class="btn p" data-act="newitem">${ICON.plus}Add New</button>`
   }[d];
   return `<div class="head"><h1>Directory</h1><div class="acts">${acts}</div></div>
   <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l} <span class="c">${k === 'customers' ? allCustomers().length : k === 'services' ? S.flat.length : S.items.length}</span></button>`).join('')}</div>
@@ -510,10 +543,10 @@ function dirCustomers() {
   <p class="hint" style="margin-top:10px">Everyone you’ve done a job for shows up here. Tap a customer for their contact info, notes, job history and equipment on file.</p>`;
 }
 function dirInventory() {
-  if (UI.loc !== 'all' && !locById(UI.loc)) UI.loc = 'all';
-  const count = id => S.items.filter(i => i.loc === id).length;
-  return `<div class="seg"><button class="chip" data-act="locfilter" data-k="all" aria-pressed="${UI.loc === 'all'}">All locations <span class="c">${S.items.length}</span></button>${sortedLocs().map(l => `<button class="chip" data-act="locfilter" data-k="${esc(l.id)}" aria-pressed="${UI.loc === l.id}">${esc(l.name)} <span class="c">${count(l.id)}</span></button>`).join('')}</div>
-  <div class="card loc" id="locsum">${locSummary()}</div>
+  UI.loc = 'all';
+  const items = S.items, value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
+  return `<div class="card loc" id="locsum"><span class="ic">${ICON.storage}</span><div class="tx"><h3>Inventory</h3><div class="hint">${plural(items.length, 'item')} · about ${usd0(value)}${low ? ` · <span class="lowdot">${low} low</span>` : ''}</div></div>
+    <div class="acts">${low ? `<button class="btn sm" data-act="restocklist" data-id="all">Restock list</button>` : ''}</div></div>
   <div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
   <div id="itemlist">${itemGroups()}</div>`;
 }
@@ -657,7 +690,7 @@ function pkHTML(id) {
     ${p.i === 'x' ? `<div class="f"><label for="${e}-custom">Item name</label><input id="${e}-custom" data-pkv="${e}" data-k="custom" value="${esc(p.custom)}" placeholder="What is it?"></div>
     <div class="three"><div class="f"><label for="${e}-z">Size</label><input id="${e}-z" data-pkv="${e}" data-k="z" value="${esc(p.z)}" placeholder="3/4"></div><div class="f"><label for="${e}-unit">Unit</label><select id="${e}-unit" data-pkv="${e}" data-k="unit">${options(UNITS.map(u => [u, u]), p.unit)}</select></div><div class="f"><label for="${e}-q">Quantity</label><input id="${e}-q" data-pkv="${e}" data-k="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.q)}"></div></div>` : ''}
     ${it ? `<div class="three"><div class="f span2"><label for="${e}-z">Size</label><select id="${e}-z" data-pk="${e}" data-k="z">${options(it.sizes.map(s => [s.z, `${s.z || 'One size'} · about ${usd(s.p)}`]), p.z)}</select></div><div class="f"><label for="${e}-q">Quantity (${esc(it.u)})</label><input id="${e}-q" data-pkv="${e}" data-k="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.q)}"></div></div>
-    <p class="hint">${stock.qty ? `On hand now: ${stock.qty} ${esc(it.u)} (${stock.rows.map(r => `${esc(locName(r.loc))} ${r.qty}`).join(', ')})` : 'None on hand in any inventory.'}</p>` : ''}
+    <p class="hint">${stock.qty >= num(p.q) && stock.qty ? `<span class="pill paid">In stock</span> ${stock.qty} ${esc(it.u)} on hand` : p.inline ? (stock.qty ? `On hand now: ${stock.qty} ${esc(it.u)}` : 'None on hand in any inventory.') : `<span class="pill overdue">${stock.qty ? 'Short' : 'Out of stock'}</span> ${stock.qty ? `only ${stock.qty} on hand. ` : ''}It goes on the shopping cart when you add it.`}</p>` : ''}
     ${p.inline ? '' : `<div class="acts"><button type="button" class="btn cu" data-act="pkadd" data-pid="${e}"${it || p.i === 'x' ? '' : ' disabled'}>${ICON.plus}Add material</button></div>`}
   </div>`;
 }
@@ -687,10 +720,10 @@ function pkChange(el) {
 /* ================= job: detail and form ================= */
 function matRow(j, m) {
   const h = onHand(m.name, m.size), short = round(num(m.qty) - h.qty);
-  const have = h.qty ? `have ${h.qty} (${h.rows.map(r => esc(locName(r.loc))).join(', ')})` : 'none in stock';
-  const state = m.used ? `<span class="pill paid">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
+  const have = h.qty ? `have ${h.qty} in inventory` : 'none in stock';
+  const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill paid">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
     : short <= 0 ? '<span class="pill paid">In stock</span>'
-    : `<button class="btn sm cu" data-act="buymat" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Bought ${short}</button>`;
+    : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty ? `Short ${short}` : 'Out of stock'} · in cart</button>`;
   return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${m.size ? esc(m.size) + ' · ' : ''}Need ${esc(m.qty)} ${esc(m.unit || '')}${m.used ? '' : ' · ' + have}</div></div>
     <div class="mact">${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
 }
@@ -718,9 +751,9 @@ function jobSheet(id) {
       <div class="f"><label for="jobtpl">Add a service template</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a template to add its tasks and materials…</option>${options(Object.keys(TEMPLATES).map(k => [k, k]), '')}</select></div>
     </div>
     <div class="box">
-      <h3>Materials <span class="hint">${mats.length ? `${ready} ready, ${shortCount} to buy` : ''}</span></h3>
+      <h3>Materials <span class="hint">${mats.length ? `${ready} in stock, ${shortCount} in the cart` : ''}</span></h3>
       <div>${mats.map(m => matRow(j, m)).join('') || '<p class="hint">No materials yet. Add them here, from a template, or from this job’s invoice.</p>'}</div>
-      ${ready ? `<div class="acts"><button class="btn p" data-act="usemats" data-id="${esc(id)}">Mark ${ready} used</button></div><p class="hint">Takes them out of inventory, ${esc(locName(j.loc))} first. Setting the job to Complete does this for you.</p>` : ''}
+      ${ready ? `<div class="acts"><button class="btn p" data-act="usemats" data-id="${esc(id)}">Mark ${ready} used</button></div><p class="hint">Takes them out of inventory now. Or mark the job Completed and you can check off what was used.</p>` : ''}
       <details class="more" data-k="addmat:${esc(id)}"${isOpen('addmat:' + id, false) ? ' open' : ''}><summary>Add material</summary><div>${pkHTML(pid)}</div></details>
     </div>
     ${timeBox(j)}
@@ -764,7 +797,7 @@ function jobForm(id, custId, day) {
     <div class="two stack"><div class="f"><label for="jcust">Customer name</label><input id="jcust" value="${esc(j.customer)}" autocomplete="off"></div><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" value="${esc(j.phone)}" autocomplete="off"></div></div>
     <div class="f"><label for="jaddr">Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
     <div class="f"><label for="jdesc">Job description</label><textarea id="jdesc" placeholder="What’s wrong and what are we doing about it?">${esc(j.desc)}</textarea></div>
-    <div class="two"><div class="f"><label for="jstat">Status</label><select id="jstat">${options(Object.entries(JOB_STATUS), jobAuto({ ...j }).status)}</select></div><div class="f"><label for="jloc">Pull materials from</label><select id="jloc">${locOptions(j.loc) || '<option value="">No inventory yet</option>'}</select></div></div>
+    <div class="two"><div class="f"><label for="jstat">Status</label><select id="jstat">${options(Object.entries(JOB_STATUS), jobAuto({ ...j }).status)}</select></div><div class="f" hidden><label for="jloc">Pull materials from</label><select id="jloc">${locOptions(j.loc) || '<option value="">No inventory yet</option>'}</select></div></div>
     <p class="hint">Leave the dates blank and the job stays Open. Pick a start date and it becomes Scheduled.</p>
     <div class="two stack"><div class="f"><label for="jstart">Start</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"></div><div class="f"><label for="jend">End</label><input id="jend" type="datetime-local" value="${esc(j.end)}"></div></div>
     <div class="f"><span class="lab">Who’s working it</span><div class="acts">${(S.cfg.crew || []).concat((j.crew || []).filter(c => !(S.cfg.crew || []).includes(c))).map(c => `<button type="button" class="chip" data-act="toggle" data-crew="${esc(c)}" aria-pressed="${(j.crew || []).includes(c)}">${esc(c)}</button>`).join('') || '<span class="hint">Add your crew in Settings.</span>'}</div></div>
@@ -816,7 +849,7 @@ function invSheet(id) {
       <h3>${q ? 'Materials quoted' : 'Materials and shopping'}</h3>
       <p class="hint">${q ? 'These go on the job and the shopping list once the estimate is approved.' : 'Shop from this list. Tap Bought as you pick items up and they go straight into inventory, ready for the job to use.'}</p>
       <div>${lines.map(l => lineRow(v, j, l)).join('') || `<p class="hint">No materials on this ${q ? 'quote' : 'invoice'}.</p>`}</div>
-      ${anyShort ? `<div class="two" style="align-items:end"><div class="f"><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${e}">Bought everything</button></div>` : ''}
+      ${anyShort ? `<div class="two" style="align-items:end"><div class="f" hidden><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${e}">Bought everything</button></div>` : ''}
     </div>
     ${(v.log || []).length ? `<details class="more" data-k="log:${e}"${isOpen('log:' + id, false) ? ' open' : ''}><summary>History</summary><div>${[...v.log].reverse().map(l => `<div class="hint">${esc(fmtLong(ymd(new Date(l.at))))} · ${esc(l.what)}</div>`).join('')}</div></details>` : ''}
     <div class="acts end">${q ? `<button class="btn d" data-act="delinv" data-id="${e}">Delete estimate</button>` : isVoid ? '<span class="hint">Voided. The number stays in your records and can’t be used again.</span>' : `<button class="btn d" data-act="voidinv" data-id="${e}">Void invoice</button>`}</div>
@@ -858,7 +891,7 @@ function invForm(id, jobId, kind) {
       <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
     <div class="box"><h3>Discount</h3>
       <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
-    <div class="f"><label for="vdetail">Materials on the customer’s copy</label><select id="vdetail">${options([['items', 'List every item with its price'], ['lump', 'One line: Materials and parts']], DRAFT.detail)}</select></div>
+    <div class="f"><span class="lab">Show materials to the customer as</span><div class="authseg"><button type="button" data-act="vdetail" data-k="items" aria-pressed="${DRAFT.detail !== 'lump'}">Each item</button><button type="button" data-act="vdetail" data-k="lump" aria-pressed="${DRAFT.detail === 'lump'}">One line: Materials</button></div><input type="hidden" id="vdetail" value="${DRAFT.detail === 'lump' ? 'lump' : 'items'}"><span class="hint">One line shows a single Materials and parts total instead of every item.</span></div>
     <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="Anything the customer should know. This prints on the ${q ? 'quote' : 'invoice'}.">${esc(DRAFT.notes)}</textarea></div>
     <div class="box"><div class="tot" id="vtotals"></div><p class="hint">Material prices are rough estimates from the price book. Change any of them on its line.</p></div>
     ${!q && ex ? '<p class="hint">Changes to an invoice are saved in its history.</p>' : ''}
@@ -1023,7 +1056,7 @@ function locForm(id) {
   </form>`, { form: true });
 }
 function itemForm(id) {
-  if (!S.locs.length) { toast('Create an inventory first, like Main Truck.'); locForm(); return; }
+  if (!S.locs.length) put('locs', { id: 'loc-main', name: 'Inventory', type: 'storage', note: '', ts: 1 });
   const ex = id && itemById(id), known = ex && catalogItem(ex.name), locs = sortedLocs(), kind = ex && KINDS[ex.kind] ? ex.kind : 'material';
   pkInit('item', { inline: true, kind });
   if (known) Object.assign(PK.item, { c: known.ci, s: known.si, i: known.fi, z: ex.size, q: ex.qty });
@@ -1035,8 +1068,8 @@ function itemForm(id) {
     if (len) len.value = feet && /stick|coil/.test(it.u) ? feet[1] : '';
   };
   const startLoc = ex ? ex.loc : (UI.loc !== 'all' && locById(UI.loc) ? UI.loc : locs[0].id);
-  openSheet(() => sheetHead(ex ? 'Edit item' : 'Add item') + `<form class="sb" id="itemform" data-id="${esc(id || '')}">
-    <div class="f"><label for="iloc">Location <b>*</b></label><select id="iloc">${locOptions(startLoc)}</select></div>
+  openSheet(() => sheetHead(ex ? 'Edit item' : 'Add New') + `<form class="sb" id="itemform" data-id="${esc(id || '')}">
+    <div class="f" hidden><label for="iloc">Location <b>*</b></label><select id="iloc">${locOptions(startLoc)}</select></div>
     <div class="f"><label for="ikind">Kind</label><select id="ikind" data-change="itemkind">${options(Object.entries(KINDS), kind)}</select></div>
     ${pkHTML('item')}
     <div class="f" id="iserialf"${kind === 'material' ? ' hidden' : ''}><label for="iserial">Serial number</label><input id="iserial" value="${esc(ex ? ex.serial || '' : '')}" autocomplete="off"></div>
@@ -1063,7 +1096,7 @@ function priceBook() {
 function shoppingSheet() {
   openSheet(() => { const need = toBuy(); return sheetHead('Shopping list') + `<div class="sb">
     <p class="hint">Everything open jobs need that isn’t covered by stock in any inventory. Tap Bought as you shop and items land in the inventory you choose.</p>
-    ${need.length ? `<div class="two" style="align-items:end"><div class="f"><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div><button class="btn" data-act="copyshop">Copy list</button></div>` : ''}
+    ${need.length ? `<div class="two" style="align-items:end"><div class="f" hidden><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div><button class="btn" data-act="copyshop">Copy list</button></div>` : ''}
     <div class="list">${need.map(n => `<div class="row"><span class="grow"><span class="t">${esc(n.name)}</span><span class="s">${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}</span></span><button class="btn sm cu" data-act="buyneed" data-k="${esc(n.key)}">Bought ${n.short}</button></div>`).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}</div></div>`; }, { live: true });
 }
 /* ================= shopping cart ================= */
@@ -1079,15 +1112,16 @@ const cartId = k => 'cq-' + k.replace(/[^a-z0-9]/gi, '_');
 function cartSheet() {
   openSheet(() => {
     const { need, low } = cartLists(), any = need.length || low.length;
-    const row = (k, name, sub, qty, unit) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
-      <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span></div>`;
+    const row = (k, name, sub, qty, unit, cost) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
+      <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span>
+      <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="0.01" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
     return sheetHead('Shopping cart') + `<div class="sb">
     <p class="hint">Check items off as you pick them up. Change the amount first if you bought more or less, and it goes straight into inventory.</p>
     ${need.length ? `<div class="box"><h3>Needed for jobs <span class="hint">${need.length}</span></h3>
-      <div class="f"><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
-      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit)).join('')}</div></div>` : ''}
+      <div class="f" hidden><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
+      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}. Buy more and the extra goes to stock.`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
     ${low.length ? `<div class="box"><h3>Running low <span class="hint">${low.length}</span></h3>
-      <div class="clist">${low.map(i => row('low:' + i.id, i.name, `${i.size ? esc(i.size) + ' · ' : ''}${esc(locName(i.loc))}${i.bin ? ', ' + esc(i.bin) : ''} · have ${esc(i.qty)}, alert at ${esc(i.min)}`, restockQty(i), i.unit)).join('')}</div></div>` : ''}
+      <div class="clist">${low.map(i => row('low:' + i.id, i.name, `${i.size ? esc(i.size) + ' · ' : ''}${esc(locName(i.loc))}${i.bin ? ', ' + esc(i.bin) : ''} · have ${esc(i.qty)}, alert at ${esc(i.min)}`, restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
     ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
     ${CART.got.length ? `<div class="box"><h3>Picked up</h3>${CART.got.map((g, i) => `<div class="mline"><div class="tx"><div class="t">✓ ${esc(g.name)}</div><div class="s">${esc(g.qty)} ${esc(g.unit || 'ea')} into ${esc(locName(g.loc))}</div></div><div class="mact"><button class="btn sm" data-act="cartundo" data-i="${i}">Undo</button></div></div>`).join('')}</div>` : ''}
     ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
@@ -1517,7 +1551,7 @@ function restockSheet(loc) {
     const all = restockAll(), rows = restockRows(), low = lowStock(), count = id => low.filter(i => i.loc === id).length;
     return sheetHead('Restock list') + `<div class="sb">
     <p class="hint">Everything at or under its alert level. The suggested amount brings each item back to twice that level. Tap Bought as you restock and the count goes up.</p>
-    <div class="f"><label for="restockloc">Inventory</label><select id="restockloc" data-change="restockloc">${options([['all', `All inventory (${low.length} low)`], ...sortedLocs().map(l => [l.id, `${l.name} (${count(l.id)} low)`])], all ? 'all' : UI.restockLoc)}</select></div>
+    <div class="f" hidden><label for="restockloc">Inventory</label><select id="restockloc" data-change="restockloc">${options([['all', `All inventory (${low.length} low)`], ...sortedLocs().map(l => [l.id, `${l.name} (${count(l.id)} low)`])], all ? 'all' : UI.restockLoc)}</select></div>
     <div class="list">${rows.map(i => `<div class="row"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${i.size ? esc(i.size) + ' · ' : ''}${all ? esc(locName(i.loc)) + ' · ' : ''}${i.bin ? esc(i.bin) + ' · ' : ''}have ${esc(i.qty)}, alert at ${esc(i.min)}</span></span><button class="btn sm cu" data-act="restock" data-id="${esc(i.id)}" data-n="${restockQty(i)}">Bought ${restockQty(i)}</button></div>`).join('') || `<div class="empty">Nothing is running low${all ? '' : ' in ' + esc(locName(UI.restockLoc))}.</div>`}</div>
     ${rows.length ? `<div class="acts">${canDL() ? '<button class="btn p" data-act="pdfrestock">Download PDF</button>' : ''}<button class="btn" data-act="copyrestock">Copy list</button></div><p class="hint" id="dlmsg">${canDL() ? 'The PDF is a checklist with tick boxes, sorted by bin, to print or pull up at the supply house.' : NO_PDF}</p>` : ''}
   </div>`; }, { live: true });
@@ -2042,7 +2076,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2204,6 +2238,18 @@ const A = {
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
+  vmatall: () => $$('.vmat').forEach(c => { c.checked = true; }),
+  vmatnone: () => $$('.vmat').forEach(c => { c.checked = false; }),
+  vmatuse: el => {
+    const j = jobById(el.dataset.id); if (!j) return;
+    const ids = $$('.vmat').filter(c => c.checked).map(c => c.value);
+    const r = useMaterials(j, ids, true);
+    (j.mats || []).forEach(m => { if (!m.used) m.skip = true; }); put('jobs', j);
+    back(); refreshSheet();
+    toast('Job complete.' + (r.used ? ` Took ${plural(r.used, 'material')} out of inventory.` : ' Nothing taken out of inventory.'));
+  },
+  vmatskip: () => { back(); refreshSheet(); toast('Job complete. Materials left as they were.'); },
+  vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   cartundo: el => {
     const g = CART.got[+el.dataset.i]; if (!g) return;
     const row = S.items.find(x => x.loc === g.loc && keyOf(x.name, x.size) === keyOf(g.name, g.size));
@@ -2235,8 +2281,9 @@ const C = {
     const j = jobById(el.dataset.id); if (!j) return;
     j.status = el.value; jobAuto(j); let msg = j.status !== el.value ? (el.value === 'scheduled' ? 'Add a start date to schedule this job. It stays Open for now.' : 'This job has a date, so it stays Scheduled. Clear the date to make it Open.') : `Status set to ${JOB_STATUS[j.status]}.`;
     if (j.status === 'done') j.doneOn = j.doneOn || today(); else delete j.doneOn;
-    if (j.status === 'done') { const r = useMaterials(j); msg = 'Job complete.' + (r.used ? ` Took ${plural(r.used, 'material')} out of inventory.` : '') + (r.short ? ` ${r.short} not in stock, left unused.` : ''); }
-    put('jobs', j); refreshSheet(); toast(msg);
+    put('jobs', j); refreshSheet();
+    if (j.status === 'done' && (j.mats || []).some(m => !m.used)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
+    toast(j.status === 'done' ? 'Job complete.' : msg);
   },
   tasktoggle: el => {
     const j = jobById(el.dataset.id), t = j && j.tasks.find(x => x.id === el.dataset.t); if (!t) return;
@@ -2253,15 +2300,18 @@ const C = {
   itemkind: el => { const p = PK.item; if (!p) return; Object.assign(p, { kind: el.value, c: '', s: '', i: '', z: '', query: '', custom: '' }); pkPaint('item'); const f = $('#iserialf'); if (f) f.hidden = el.value === 'material'; const l = $('#ilenf'); if (l) l.hidden = el.value !== 'material'; },
   cartcheck: el => {
     if (!el.checked) return;
-    const k = el.dataset.k, q = num(($('#' + cartId(k)) || {}).value);
+    const k = el.dataset.k, q = num(($('#' + cartId(k)) || {}).value), val = sfx => (($('#' + cartId(k) + sfx) || {}).value || '').trim();
+    const extra = row => { if (!row) return; if (num(val('-c'))) row.cost = r2(val('-c')); if (num(val('-l'))) row.len = num(val('-l')); if (val('-b')) row.bin = val('-b'); put('items', row); };
     if (q <= 0) { el.checked = false; toast('Enter how many you picked up.'); return; }
     if (k.startsWith('job:')) {
       const n = toBuy().find(x => x.key === k.slice(4)), loc = $('#buyloc').value; if (!n) return;
       if (!buy(loc, n, q)) { el.checked = false; return; }
+      extra(S.items.find(x => x.loc === loc && keyOf(x.name, x.size) === n.key));
+      if (q > n.short) toast(`Added ${q} to ${locName(loc)}: ${n.short} for the job, ${round(q - n.short)} extra in stock.`);
       CART.got.unshift({ name: n.name, size: n.size, unit: n.unit, qty: q, loc });
     } else {
       const i = itemById(k.slice(4)); if (!i) return;
-      i.qty = round(num(i.qty) + q); put('items', i); toast(`Added ${q} ${i.unit || ''} to ${locName(i.loc)}.`);
+      i.qty = round(num(i.qty) + q); extra(i); put('items', i); toast(`Added ${q} ${i.unit || ''} to ${locName(i.loc)}.`);
       CART.got.unshift({ name: i.name, size: i.size, unit: i.unit, qty: q, loc: i.loc });
     }
     setTimeout(() => { refreshSheet(); render(); }, 250);
@@ -2399,7 +2449,7 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'jobq') { UI.jobQuery = el.value; $('#joblist').innerHTML = jobList(); }
-  else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups(); $('#locsum').innerHTML = locSummary(); }
+  else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups();  }
   else if (el.id === 'pbq') $('#pblist').innerHTML = priceBookList(el.value);
   else if (el.id === 'custq') { custQuery = el.value; $('#custlist').innerHTML = custList(); }
   else if (el.dataset.pkq) { const id = el.dataset.pkq; PK[id].query = el.value; document.getElementById('pkr-' + id).innerHTML = pkResults(id); }

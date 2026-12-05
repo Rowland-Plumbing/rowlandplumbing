@@ -97,18 +97,14 @@ window.RP_CONTENT = {
   /* Sample data so the app opens mid-use. h supplies helpers from app.js. */
   sample(h) {
     const T = this.templates;
-    const MAIN = 'loc-main', JOHN = 'loc-john', GARAGE = 'loc-garage';
-    const locs = [
-      { id: MAIN, name: 'Main Truck', type: 'truck', note: 'Mike’s service truck', ts: 1 },
-      { id: JOHN, name: 'John’s Truck', type: 'truck', note: 'John’s van', ts: 2 },
-      { id: GARAGE, name: 'Home Garage', type: 'garage', note: 'Overflow stock and large items', ts: 3 }
-    ];
+    const MAIN = 'loc-main', JOHN = MAIN, GARAGE = MAIN;
+    const locs = [{ id: MAIN, name: 'Inventory', type: 'storage', note: '', ts: 1 }];
     let n = 0;
     const stock = (loc, name, size, qty, min, bin, len) => {
       const c = h.catalogItem(name) || {};
       return { id: 'itm-' + (++n), loc, name, size, qty, min: min || 0, bin: bin || '', len: len || 0, unit: c.u || 'ea', cat: c.cat || 'Other', sub: c.sub || '', cost: h.priceOf(name, size) };
     };
-    const items = [
+    let items = [
       stock(MAIN, 'PEX-B tubing, red (hot)', '1/2', 85, 25, 'Roof rack'),
       stock(MAIN, 'PEX-B tubing, blue (cold)', '1/2', 40, 25, 'Roof rack'),
       stock(MAIN, 'PEX crimp 90° elbow', '1/2', 22, 10, 'Bin A1'),
@@ -195,6 +191,8 @@ window.RP_CONTENT = {
 
     const flat = [['Service call and diagnosis', 89, 'Credited toward the repair'], ['Replace toilet, customer supplied', 185, 'Includes wax ring, supply line and haul-away'], ['Clear a main line through the cleanout', 225, 'Up to 100 ft']].map(([name, price, note], i) => ({ id: 'flat-' + (i + 1), ts: i + 1, name, price, note }));
     const equip = [{ id: 'eq-1', ts: 1, custKey: 'walt jennings', customer: 'Walt Jennings', address: jobs[4].address, kind: 'Water heater', brand: 'Rheem', model: 'XG50T06EC38U1', serial: 'Q472312345', installed: h.addDays(-700), warranty: h.addDays(1490), notes: 'Garage, natural gas. Expansion tank added on our last visit.', photo: '' }];
+    const seen = {};
+    items = items.filter(i => { const k = (i.name + '|' + i.size).toLowerCase(), o = seen[k]; if (!o) { seen[k] = i; return true; } o.qty += i.qty; o.min = Math.max(o.min, i.min); return false; });
     return { jobs, invoices, locs, items, customers, flat, equip };
   }
 };
