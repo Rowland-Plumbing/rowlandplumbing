@@ -3065,7 +3065,7 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 /* ================= Supabase: shared data and sign-in on the website =================
    Everything is stored in one table of documents, addressed by path, so the rest of the app reads and writes the same way
    it does in the other modes. Security lives in the database (see supabase-setup.sql in the repository). */
-const SUPA = { url: 'https://nocsbsddrpklglxpuqjc.supabase.co', key: window.RP_SUPA_KEY || '' };
+const SUPA = { url: 'https://nocsbsddrpklglxpuqjc.supabase.co', key: window.RP_SUPA_KEY || 'sb_publishable_6Lf0LdyB8hAmwApPlAJ9XQ_ldLTg9ku' };   // publishable: safe in the page, the database rules do the protecting
 const SB = { client: null, me: null, session: null };
 const TEAM_DOC = { list: [] };
 const INVITE_KEY = 'rp-invite';
@@ -3142,7 +3142,7 @@ async function enterSupabase() {
     let inv = null; try { inv = JSON.parse(localStorage.getItem(INVITE_KEY) || 'null'); } catch (e) { /* none */ }
     const name = (user.user_metadata && user.user_metadata.name) || '';
     const r = inv ? await sb.rpc('accept_invite', { p_code: inv.code, p_name: name }) : await sb.rpc('claim_owner', { p_name: name || S.cfg.owner || '' });
-    if (r.error) { AUTH.mode = 'in'; AUTH.err = r.error.message; AUTH.msg = ''; showAuth(true); return; }
+    if (r.error) { AUTH.mode = 'in'; AUTH.err = /function|relation|schema cache|does not exist/i.test(r.error.message) ? 'The database setup isn’t finished yet. Run supabase-setup.sql in Supabase, then sign in again.' : r.error.message; AUTH.msg = ''; showAuth(true); return; }
     row = r.data; try { localStorage.removeItem(INVITE_KEY); } catch (e) { /* ok */ }
   }
   SB.me = row; showAuth(false);
@@ -3219,7 +3219,7 @@ async function start() {
   const h = location.hash.slice(1); if (TABS.includes(h)) UI.tab = h;
   const claude = window.claude;
   if (!claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is a bonus */ });
-  if (!claude && SUPA.key && /^https?:$/.test(location.protocol)) return startSupabase();
+  if (!claude && SUPA.key && !window.RP_LOCAL_ONLY && /^https?:$/.test(location.protocol)) return startSupabase();
   if (!claude || typeof claude.use !== 'function') return startLocal();
   render();
   const use = name => Promise.resolve().then(() => claude.use(name)).catch(() => null);
