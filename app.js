@@ -471,14 +471,14 @@ function vHome() {
   </div></section>
   ${S.cfg.sample ? '<p class="sample">Sample jobs, invoices and stock are loaded so you can try everything. Clear them in Settings when you’re ready for real data.</p>' : ''}
   <div class="grid2"><div>
-    <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">All jobs</button></div>
+    <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">View All</button></div>
       <div class="list">${upcoming.map(jobRow).join('') || '<div class="empty">No upcoming jobs. Book one from the Calendar or Jobs tab.</div>'}</div></section>
-    <section class="sec"><div class="sh"><h2>Materials to buy</h2>${need.length ? '<button class="link" data-act="shopping">Shopping list</button>' : ''}</div>
+    <section class="sec"><div class="sh"><h2>Materials to buy</h2>${need.length ? '<button class="link" data-act="shopping">Open Cart</button>' : ''}</div>
       <div class="list">${need.slice(0, 5).map(needRow).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}${need.length > 5 ? `<button class="row" data-act="shopping"><span class="grow s">And ${need.length - 5} more on the shopping list</span></button>` : ''}</div></section>
   </div><div>
-    <section class="sec"><div class="sh"><h2>Running low</h2><button class="link" data-tab="inventory" data-dir="inventory">Inventory</button></div>
+    <section class="sec"><div class="sh"><h2>Running low</h2><button class="link" data-tab="inventory" data-dir="inventory">View All</button></div>
       <div class="list">${low.slice(0, 5).map(lowRow).join('') || '<div class="empty">All stock is above its alert level.</div>'}${low.length > 5 ? `<button class="row" data-act="lowlist"><span class="grow s">And ${low.length - 5} more running low</span></button>` : ''}</div></section>
-    <section class="sec"><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">All invoices</button></div>
+    <section class="sec"><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">View All</button></div>
       <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>Overdue</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
       <div class="list">${openInv.map(v => invRow(v)).join('') || '<div class="empty">No open invoices.</div>'}${quotes.length ? `<button class="row" data-act="quotes"><span class="grow"><span class="t">${plural(quotes.length, 'estimate')} waiting on a yes</span><span class="s">Approve one and it becomes the invoice</span></span><span class="amt num">${usd0(sumTotals(quotes))}</span></button>` : ''}</div></section>
     <section class="sec">${bizCard()}</section>
@@ -496,7 +496,7 @@ function bizCard() {
   </div>`;
 }
 
-const JOB_FILTERS = { open: ['Open and scheduled', isLive], unsched: ['Open', j => j.status === 'open'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'], all: ['All', () => true] };
+const JOB_FILTERS = { all: ['All', () => true], open: ['Active', isLive], unsched: ['Open', j => j.status === 'open'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'] };
 function jobCard(j) {
   const p = progress(j), invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs[0], crew = j.crew || [];
   return `<button class="card job" data-act="job" data-id="${esc(j.id)}">
@@ -519,14 +519,14 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
   const cal = UI.jobView === 'calendar', calHtml = cal ? vCalendar() : '';
-  return `<div class="head"><h1>Jobs</h1><div class="acts">${cal ? `<button class="btn p" data-act="newjob" data-day="${esc(UI.calDay || today())}">${ICON.plus}New Job on ${esc(shortLong(UI.calDay || today()))}</button>` : `<button class="btn p" data-act="newjob">${ICON.plus}New Job</button>`}</div></div>
+  return `${pageHead('Jobs', `<button class="btn p" data-act="newjob"${cal ? ` data-day="${esc(UI.calDay || today())}"` : ''}>${ICON.plus}New Job</button>`)}
   <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${!cal}">List</button><button data-act="jobview" data-k="calendar" aria-pressed="${cal}">Calendar</button></div>
   ${cal ? calHtml : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
   <div class="jobs" id="joblist">${jobList()}</div>`}`;
 }
 
-const INV_FILTERS = { all: ['All', () => true], quote: ['Estimates', v => isQuote(v)], unpaid: ['Unpaid', v => invState(v) === 'unpaid'], paid: ['Paid', v => v.status === 'paid'], void: ['Voided', v => v.status === 'void'] };
+const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState(v) === 'unpaid'], quote: ['Estimates', v => isQuote(v)], paid: ['Paid', v => v.status === 'paid'], void: ['Voided', v => v.status === 'void'] };
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
   const main = `<span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')} <span class="pill ${s}">${INV_STATUS[s]}</span></span>
@@ -540,7 +540,7 @@ function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="taxreport">Reports</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button></div></div>
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button>`, `<button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
@@ -573,15 +573,17 @@ function locSummary() {
     <div class="tx"><h3>${L ? esc(L.name) : 'All inventory'}</h3><div class="hint">${L ? (L.note ? esc(L.note) + ' · ' : '') : plural(S.locs.length, 'location') + ' · '}${plural(items.length, 'item')} · about ${usd0(value)}${low ? ` · <span class="lowdot">${low} low</span>` : ''}</div></div>
     <div class="acts">${low ? `<button class="btn sm" data-act="restocklist" data-id="${esc(L ? L.id : 'all')}">Restock list</button>` : ''}${L ? `<button class="btn sm" data-act="editloc" data-id="${esc(L.id)}">Edit</button>` : ''}<button class="btn sm cu" data-act="newitem">${ICON.plus}New Item</button></div>`;
 }
+/* Page header: title with one main button, then a row of small tool buttons. */
+const pageHead = (title, main, tools) => `<div class="head"><h1>${title}</h1><div class="acts">${main}</div></div>${tools ? `<div class="tools">${tools}</div>` : ''}`;
 const DIRS = [['customers', 'Customers'], ['services', 'Services'], ['inventory', 'Inventory']];
 function vInventory() {
   const d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : 'customers';
-  const acts = {
+  const main = {
     customers: `<button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
     services: `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>`,
-    inventory: `<button class="btn" data-act="pricebook">Price book</button><button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
+    inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
-  return `<div class="head"><h1>Directory</h1><div class="acts">${acts}</div></div>
+  return `${pageHead('Directory', main)}
   <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l} <span class="c">${k === 'customers' ? allCustomers().length : k === 'services' ? S.flat.length : S.items.length}</span></button>`).join('')}</div>
   ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
 }
@@ -593,8 +595,8 @@ function dirCustomers() {
 function dirInventory() {
   UI.loc = 'all';
   const items = S.items, value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
-  return `<div class="card loc" id="locsum"><span class="ic">${ICON.storage}</span><div class="tx"><h3>Inventory</h3><div class="hint">${plural(items.length, 'item')} · about ${usd0(value)}${low ? ` · <span class="lowdot">${low} low</span>` : ''}</div></div>
-    <div class="acts">${low ? `<button class="btn sm" data-act="restocklist" data-id="all">Restock list</button>` : ''}</div></div>
+  return `<div class="tools"><button class="btn" data-act="pricebook">Price Book</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
+  <div class="sum"><div><b>${items.length}</b><span>${items.length === 1 ? 'item' : 'items'}</span></div><div><b>${usd0(value)}</b><span>stock value</span></div><div><b${low ? ' class="lowdot"' : ''}>${low}</b><span>running low</span></div></div>
   <div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
   <div id="itemlist">${itemGroups()}</div>`;
 }
@@ -793,8 +795,8 @@ function jobSheet(id) {
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
     <div class="box">
       <div>${cid ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : '<b style="font-size:17px">No customer yet</b>'}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
-      ${tel || j.address ? `<div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
-      <div><b>${esc(jobSpan(j))}</b><div class="hint">${j.status === 'done' && j.doneOn ? `Completed ${esc(fmtDay(j.doneOn))} · ` : ''}Stock comes from ${esc(locName(j.loc))}</div></div>
+      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
+      <div><b>${esc(jobSpan(j))}</b>${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts">${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc ? `<p>${esc(j.desc)}</p>` : ''}
     </div>
