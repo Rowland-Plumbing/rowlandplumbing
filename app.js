@@ -1155,12 +1155,23 @@ function priceBookList(query) {
   }).join('') || '<div class="empty">Nothing in the price book matches that.</div>';
 }
 /* The pay-option fields, shared by Settings and the Ways to Pay sheet on the Invoices tab. */
-const payFieldsHTML = c => `      <div class="f"><label for="cpl">Card or bank, pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">Make a payment link in Stripe (or Square) and paste it here.</span></div>
-      <div class="f"><label for="czl">Zelle, phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div><div class="f"><label for="czn">Name customers see on Zelle (optional)</label><input id="czn" value="${esc(c.zelleName || '')}" placeholder="Michael Rowland" autocomplete="off"></div>
-      <div class="two"><div class="f"><label for="cvm">Venmo username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div><div class="f"><label for="cca">Cash App $cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div></div>
-      <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
-      <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
-      <label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>`;
+/* The pay options as numbered slots, in the same order as the tiles on invoices. */
+const slot = (n, title, on, body) => `<div class="payslot${on ? ' on' : ''}"><div class="psh"><span class="psn">${n}</span><b>${title}</b><span class="pill${on ? ' paid' : ''}">${on ? 'On invoices' : 'Hidden'}</span></div>${body}</div>`;
+const payFieldsHTML = c => `<div class="payslots">
+      ${slot(1, 'Card or Bank', /^https:\/\//.test(c.payLink || ''), `<div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">Make a payment link in Stripe (or Square) and paste it here.</span></div>`)}
+      ${slot(2, 'Check', !!(c.checkTo || c.company || '').trim(), `<div class="f"><label for="cck">Made payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div><div class="f"><label for="ccm">Mail to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>`)}
+      ${slot(3, 'Cash', c.cash !== false, `<label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>`)}
+      ${slot(4, 'Cash App', !!(c.cashapp || '').trim(), `<div class="f"><label for="cca">$Cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div>`)}
+      ${slot(5, 'Venmo', !!(c.venmo || '').trim(), `<div class="f"><label for="cvm">Username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div>`)}
+      ${slot(6, 'Zelle', !!(c.zelle || '').trim(), `<div class="f"><label for="czl">Phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div><div class="f"><label for="czn">Name customers see (optional)</label><input id="czn" value="${esc(c.zelleName || '')}" placeholder="Michael Rowland" autocomplete="off"></div>`)}
+    </div>`;
+/* Keep a slot's On invoices / Hidden tag current while typing. */
+function paintSlot(el) {
+  const sl = el.closest && el.closest('.payslot'); if (!sl) return;
+  const on = [...sl.querySelectorAll('input')].some(i => i.type === 'checkbox' ? i.checked && i.id === 'ccash' : i.id === 'cpl' ? /^https:\/\//.test(i.value.trim()) : i.id !== 'ccm' && i.id !== 'czn' && i.value.trim()) || (!!sl.querySelector('#cck') && !!S.cfg.company);
+  sl.classList.toggle('on', on); const pl = sl.querySelector('.pill'); pl.textContent = on ? 'On invoices' : 'Hidden'; pl.classList.toggle('paid', on);
+}
+document.addEventListener('input', e => paintSlot(e.target)); document.addEventListener('change', e => paintSlot(e.target));
 const readPayFields = () => ({ payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
 function waysSheet() {
   openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Leave a line blank to hide it.</p>
