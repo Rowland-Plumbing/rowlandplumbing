@@ -28,8 +28,53 @@ async function locationId() {
   return loc.id;
 }
 
+// One Square checkout per invoice and balance. The same invoice and amount always give the same link.
+async function createLink(invoiceId: string, cents: number, num?: string) {
+  const label = num ? `Invoice #${num}` : 'Plumbing invoice';
+  const { payment_link: link } = await square('/v2/online-checkout/payment-links', {
+    method: 'POST',
+    body: JSON.stringify({
+      idempotency_key: `rp-${invoiceId}-${cents}`.slice(0, 190),
+      description: label,
+      order: {
+        location_id: await locationId(),
+        reference_id: String(invoiceId).slice(0, 40),
+        line_items: [{ name: `${label}, Rowland Plumbing`, quantity: '1', base_price_money: { amount: cents, currency: 'USD' } }],
+      },
+      payment_note: `${label} (RP Management)`,
+      checkout_options: { allow_tipping: false, ask_for_shipping_address: false },
+    }),
+  });
+  return link;
+}
+const text = (t: string, status = 200) => new Response(t, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+const admin = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('RP_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+
+// The permanent "Pay by card" link printed on every invoice: ?i=<invoice id>.
+// It looks up the invoice's current balance and sends the customer straight to Square checkout.
+async function payRedirect(id: string) {
+  const db = admin();
+  const { data: row, error } = await db.from('docs').select('data').eq('path', `invoices/${id}`).maybeSingle();
+  if (error) return text('Card payment is not available right now. Please call or text Rowland Plumbing at (717) 577-6929.', 500);
+  if (!row) return text('We could not find this invoice. Please call or text Rowland Plumbing at (717) 577-6929.', 404);
+  const v = row.data || {};
+  if (v.status === 'paid') return text(`Invoice #${v.num || ''} is paid in full. Thank you for your business!`);
+  if (v.status === 'void') return text('This invoice was cancelled. Please call or text Rowland Plumbing at (717) 577-6929.');
+  const cents = Math.round(Number(v.bal) * 100);
+  if (!(cents >= 100)) return text('Nothing is due on this invoice right now. Please call or text Rowland Plumbing at (717) 577-6929 with any questions.');
+  if (v.sq && v.sq.url && Math.round(Number(v.sq.amount) * 100) === cents) return Response.redirect(v.sq.url, 302);
+  const link = await createLink(id, cents, v.num);
+  v.sq = { url: link.url, id: link.id, orderId: link.order_id, amount: cents / 100, made: new Date().toISOString() };
+  await db.from('docs').update({ data: v, updated_at: new Date().toISOString() }).eq('path', `invoices/${id}`);
+  return Response.redirect(link.url, 302);
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...CORS, 'Access-Control-Allow-Headers': req.headers.get('Access-Control-Request-Headers') || CORS['Access-Control-Allow-Headers'], 'Access-Control-Max-Age': '86400' } });
+  const pay = new URL(req.url).searchParams.get('i');
+  if (req.method === 'GET' && pay) {
+    try { return await payRedirect(pay); } catch (e) { console.log('pay link failed:', (e as Error).message); return text('Card payment is not available right now. Please call or text Rowland Plumbing at (717) 577-6929.', 502); }
+  }
   if (req.method === 'GET') {
     // Open this URL in a browser to check the Square side without showing any keys.
     let sq = 'not checked';
@@ -54,28 +99,14 @@ Deno.serve(async req => {
       const loc = locations.find((l: { status: string }) => l.status === 'ACTIVE') || locations[0];
       return json({ ok: true, location: loc ? loc.name : '' });
     }
-    const { invoiceId, amount, num, customer } = body;
+    const { invoiceId, amount, num } = body;
     const cents = Math.round(Number(amount) * 100);
     if (!invoiceId || !(cents >= 100)) return json({ error: 'The invoice needs a balance of at least $1.00.' }, 400);
     const { data: row, error: rErr } = await db.from('docs').select('path').eq('path', `invoices/${invoiceId}`).maybeSingle();
     if (rErr) return json({ error: `Couldn't read the invoice (${rErr.message}).` }, 500);
     if (!row) return json({ error: 'Invoice not found. Wait a moment for it to save, then tap Try Again.' }, 404);
 
-    const label = num ? `Invoice #${num}` : 'Plumbing invoice';
-    const { payment_link: link } = await square('/v2/online-checkout/payment-links', {
-      method: 'POST',
-      body: JSON.stringify({
-        idempotency_key: `${invoiceId}-${cents}`.slice(0, 190),
-        description: label,
-        order: {
-          location_id: await locationId(),
-          reference_id: String(invoiceId).slice(0, 40),
-          line_items: [{ name: `${label}${customer ? ' for ' + customer : ''}`.slice(0, 500), quantity: '1', base_price_money: { amount: cents, currency: 'USD' } }],
-        },
-        payment_note: `${label} (RP Management)`,
-        checkout_options: { allow_tipping: false, ask_for_shipping_address: false },
-      }),
-    });
+    const link = await createLink(invoiceId, cents, num);
     return json({ url: link.url, id: link.id, orderId: link.order_id, amount: cents / 100, made: new Date().toISOString() });
   } catch (e) {
     return json({ error: (e as Error).message || 'Could not reach Square.' }, 502);

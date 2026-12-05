@@ -162,6 +162,7 @@ function applySnap(col, docs) {
 }
 
 function put(col, obj) {
+  if (col === 'invoices') obj.bal = Math.round(invTotals(obj).balance * 100) / 100;   // the card pay link reads this
   const list = S[col], i = list.findIndex(x => x.id === obj.id);
   if (i < 0) list.push(obj); else list[i] = obj;
   write(`${col}/${obj.id}`, obj); saveLocal();
@@ -449,6 +450,8 @@ function render() {
   const drafts = S.invoices.filter(v => v.status === 'draft');
   if (drafts.length && mode !== 'loading' && !readOnly) setTimeout(() => drafts.forEach(v => { v.status = 'unpaid'; if (!v.num) v.num = nextNum(false); v.sentOn = v.sentOn || today(); put('invoices', v); }), 0);
   drafts.forEach(v => { v.status = 'unpaid'; });
+  const staleBal = SB.client && mode === 'cloud' && !readOnly ? S.invoices.filter(v => !isQuote(v) && v.status !== 'void' && Math.abs(num(v.bal) - invTotals(v).balance) > 0.004) : [];
+  if (staleBal.length) setTimeout(() => staleBal.forEach(v => put('invoices', v)), 0);
   const sqPaid = S.invoices.filter(v => v.sqSettle);
   if (sqPaid.length && mode !== 'loading' && !readOnly) setTimeout(() => sqPaid.forEach(v => { if (!v.sqSettle) return; delete v.sqSettle; settle(v); put('invoices', v); toast(`Card payment received${v.num ? ' for invoice #' + v.num : ''}.`); }), 0);
   const view = $('#view'), focus = keepFocus(view);
@@ -1120,7 +1123,7 @@ function paidHow(v) {
 }
 function payWays(c, num, tiles) {
   const off = c.payOff || {}, out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
-  if (!off.card) { const has = /^https:\/\//.test(c.payLink || ''); out.push(has ? { k: 'Card', v: (tiles ? 'Secure Square checkout' : 'Pay securely with Square.') + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') + (tiles ? '' : ' Link:'), link: c.payLink }
+  if (!off.card) { const has = /^https:\/\//.test(c.payLink || ''); out.push(has ? { k: 'Card', label: 'Pay by card with Square', v: (tiles ? 'Secure Square checkout' : 'Pay securely with Square.') + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') + (tiles ? '' : ' Link:'), link: c.payLink }
     : { k: 'Card', v: (tiles ? `Secure Square checkout. Call or text ${c.phone || 'us'} for your card link` : `Call or text ${c.phone || 'us'} and we’ll send a secure Square card link.`) + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') }); }
   if (!off.zelle && (c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
   const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh && !off.venmo) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
@@ -1149,6 +1152,9 @@ async function sqCheck() {
     say(msg ? 'Not working yet: ' + msg : `Connected to Square${data.location ? ': ' + data.location : ''}. Card links will be made on each invoice.`);
   } catch (e) { say('Not working yet: ' + e.message); }
 }
+/* The permanent card link printed on every invoice. It always opens Square checkout for the current balance. */
+const payUrl = v => `${SUPA.url}/functions/v1/square-link?i=${encodeURIComponent(v.id)}`;
+const cardLinkFor = v => SB.client && !isQuote(v) ? payUrl(v) : sqLinkFor(v);
 function sqLinkFor(v) { const b = invTotals(v).balance; return v.sq && /^https:\/\//.test(v.sq.url || '') && Math.abs(num(v.sq.amount) - b) < 0.005 ? v.sq.url : ''; }
 const sqWanted = v => !!(SB.client && !isQuote(v) && v.status !== 'void' && v.status !== 'paid' && invTotals(v).balance >= 1);
 async function makeSqLink(id) {
@@ -1168,7 +1174,7 @@ function sqStatus(v) {
   if (isQuote(v) || v.status === 'void' || v.status === 'paid') return '';
   const e = esc(v.id), link = sqLinkFor(v);
   const say = !SB.client ? 'Square card links are made on the website version after you sign in. This preview leaves the Card tile off.'
-    : link ? `<span class="pill paid">Square</span> Card link ready for ${usd(v.sq.amount)}. It’s in the Card tile on the invoice, and the invoice marks itself paid when the customer pays.`
+    : link ? `<span class="pill paid">Square</span> Card link ready for ${usd(v.sq.amount)}. The Pay by card button on the invoice opens it, and the invoice marks itself paid when the customer pays.`
     : SQ.busy.has(v.id) ? 'Making the Square card link for this balance…'
     : SQ.err.has(v.id) ? `<b>Square link didn’t work:</b> ${esc(SQ.err.get(v.id))} <button class="link" data-act="sqretry" data-id="${e}">Try Again</button>`
     : invTotals(v).balance < 1 ? `No Square card link yet: the balance is ${usd(invTotals(v).balance)}, and Square needs at least $1.00 due. Add the work or parts to this invoice first.`
@@ -1176,7 +1182,7 @@ function sqStatus(v) {
   return say ? `<p class="hint sqline" id="sqmsg">${say}</p>` : '';
 }
 function docModel(v) {
-  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = { ...S.cfg, payLink: sqLinkFor(v) }, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
+  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = { ...S.cfg, payLink: cardLinkFor(v) }, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
   if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
   if (v.detail === 'lump' || t.adjusted) { if (t.mats) rows.push(['Materials and parts', '', '', usd(t.mats)]); }
   else (v.lines || []).forEach(l => rows.push([l.name + (l.size ? ', ' + l.size : ''), `${l.qty} ${l.unit || ''}`.trim(), usd(l.price), usd(num(l.qty) * num(l.price))]));
@@ -1210,7 +1216,7 @@ function invoicePaper(v) {
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
-    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span>${w.link ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${esc(w.link.replace(/^https:\/\//, ''))}</a>` : ''}</div>`).join('')}</div></div>` : ''}
+    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span>${w.link ? `<a href="${esc(w.link)}" target="_blank" rel="noopener"${w.label ? ' class="paybtn"' : ''}>${esc(w.label || w.link.replace(/^https:\/\//, ''))}</a>` : ''}</div>`).join('')}</div></div>` : ''}
     ${(() => { const pt = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : ''; const rows = [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', pt], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]].filter(r => r[1]);
       return rows.length ? `<div class="defs">${rows.map(([l, t]) => `<div class="def"><b>${l}</b><span>${esc(t)}</span></div>`).join('')}</div>` : ''; })()}
     ${q ? `<div><div class="k">Acceptance</div>I accept this estimate and authorize the work described above.
@@ -1235,7 +1241,8 @@ function invMessage(v) {
   if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
   if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
-  const pay = m.ways.length ? '\n\nTo pay, see Ways to Pay at the bottom of the invoice. It has a link for each option.' : '';
+  const card = m.ways.find(w => w.k === 'Card' && w.link);
+  const pay = (card ? `\n\nPay by card here: ${card.link}` : '') + (m.ways.length > (card ? 1 : 0) ? `\n\n${card ? 'Other ways to pay are at the bottom of the invoice.' : 'To pay, see Ways to Pay at the bottom of the invoice.'}` : '');
   return `${hi}\n\nPlease find invoice${n}${work} attached.\n\n${due}${pay}${end}`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
@@ -1505,7 +1512,7 @@ async function invoicePDF(v) {
   if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 112);
   if (m.ways.length) {
     const pad = 12, gap = 8, cols = 3, tw = (R - M - pad * 2 - gap * (cols - 1)) / cols;
-    const tiles = m.tiles.map(w => { k.font('normal', 8.5); const lines = k.wrap(w.v, tw - 16); const link = w.link ? k.wrap(pdfSafe(w.link.replace(/^https:\/\//, '')), tw - 16) : []; return { w, lines, link, h: 26 + lines.length * 11 + link.length * 11 }; });
+    const tiles = m.tiles.map(w => { k.font('normal', 8.5); const lines = k.wrap(w.v, tw - 16); const link = w.link ? k.wrap(pdfSafe(w.label || w.link.replace(/^https:\/\//, '')), tw - 16) : []; return { w, lines, link, h: 26 + lines.length * 11 + link.length * 11 }; });
     const rowsH = []; for (let i = 0; i < tiles.length; i += cols) rowsH.push(Math.max(...tiles.slice(i, i + cols).map(t => t.h)));
     const cardH = pad + 34 + rowsH.reduce((a, h) => a + h + gap, 0) - gap + pad;
     k.room(cardH + 12); const top = k.y;
