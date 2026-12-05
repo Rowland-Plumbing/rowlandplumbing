@@ -32,19 +32,21 @@ Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     if (!Deno.env.get('SQUARE_ACCESS_TOKEN')) return json({ error: 'Square is not connected yet. Add SQUARE_ACCESS_TOKEN in Supabase Edge Function secrets.' }, 400);
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-    // Only signed-in team members may make links.
-    const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-    const { data: u } = await admin.auth.getUser(token);
-    if (!u?.user) return json({ error: 'Please sign in again.' }, 401);
-    const { data: member } = await admin.from('members').select('member_id').eq('user_id', u.user.id).eq('status', 'active').maybeSingle();
-    if (!member) return json({ error: 'Only team members can make payment links.' }, 403);
+    // Check the caller with their own sign-in, so the database rules decide (no admin key needed).
+    const auth = req.headers.get('Authorization') || '';
+    const apikey = req.headers.get('apikey') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+    if (!/^Bearer\s+\S+/i.test(auth)) return json({ error: 'Please sign in again.' }, 401);
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, apikey, { auth: { persistSession: false }, global: { headers: { Authorization: auth } } });
+    const { data: isMember, error: mErr } = await db.rpc('is_member');
+    if (mErr) return json({ error: `Couldn't check your account (${mErr.message}). Sign out and back in, then try again.` }, 401);
+    if (!isMember) return json({ error: 'Only team members can make payment links.' }, 403);
 
     const { invoiceId, amount, num, customer } = await req.json();
     const cents = Math.round(Number(amount) * 100);
     if (!invoiceId || !(cents >= 100)) return json({ error: 'The invoice needs a balance of at least $1.00.' }, 400);
-    const { data: row } = await admin.from('docs').select('data').eq('path', `invoices/${invoiceId}`).maybeSingle();
-    if (!row) return json({ error: 'Invoice not found. Wait for it to save, then try again.' }, 404);
+    const { data: row, error: rErr } = await db.from('docs').select('path').eq('path', `invoices/${invoiceId}`).maybeSingle();
+    if (rErr) return json({ error: `Couldn't read the invoice (${rErr.message}).` }, 500);
+    if (!row) return json({ error: 'Invoice not found. Wait a moment for it to save, then tap Try Again.' }, 404);
 
     const label = num ? `Invoice #${num}` : 'Plumbing invoice';
     const { payment_link: link } = await square('/v2/online-checkout/payment-links', {

@@ -28,8 +28,17 @@ async function validSignature(body: string, sig: string, reqUrl: string) {
   return 'signature does not match. Re-copy the Signature key from the Square webhook into SQUARE_WEBHOOK_SIGNATURE_KEY';
 }
 
+// The webhook has no signed-in person, so it uses the project's secret key.
+// RP_SECRET_KEY (an sb_secret_ key from Project Settings, API Keys) wins if set; otherwise the built-in service key.
+const admin = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('RP_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+
 Deno.serve(async req => {
-  if (req.method !== 'POST') return ok('RP Management Square webhook is running.');
+  if (req.method !== 'POST') {
+    // Open this URL in a browser to check the setup without showing any keys.
+    const { error } = await admin().from('docs').select('path').limit(1);
+    const has = (k: string) => (Deno.env.get(k) ? 'set' : 'MISSING');
+    return ok(`RP Management Square webhook is running.\nDatabase: ${error ? 'NOT reachable: ' + error.message : 'ok'}\nSQUARE_ACCESS_TOKEN: ${has('SQUARE_ACCESS_TOKEN')}\nSQUARE_WEBHOOK_SIGNATURE_KEY: ${has('SQUARE_WEBHOOK_SIGNATURE_KEY')}\nRP_SECRET_KEY: ${Deno.env.get('RP_SECRET_KEY') ? 'set' : 'not set (using the built-in key)'}`);
+  }
   const body = await req.text();
   const bad = await validSignature(body, req.headers.get('x-square-hmacsha256-signature') || '', req.url);
   if (bad) { console.log('square-webhook rejected:', bad); return new Response('RP Management: ' + bad, { status: 401 }); }
@@ -43,7 +52,7 @@ Deno.serve(async req => {
   const invoiceId = res.ok ? (await res.json())?.order?.reference_id : '';
   if (!invoiceId) return ok('not an RP Management invoice');
 
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+  const db = admin();
   const path = `invoices/${invoiceId}`;
   const { data: row } = await db.from('docs').select('data').eq('path', path).maybeSingle();
   if (!row) return ok('invoice not found');
@@ -58,6 +67,6 @@ Deno.serve(async req => {
   v.sqSettle = true; // the app double-checks the balance next time it opens
   v.log = (v.log || []).concat({ at: new Date().toISOString(), what: `Paid ${amount.toFixed(2)} by card through Square` }).slice(-60);
   const { error } = await db.from('docs').update({ data: v, updated_at: new Date().toISOString() }).eq('path', path);
-  if (error) return new Response('save failed', { status: 500 }); // Square retries
+  if (error) { console.log('square-webhook save failed:', error.message); return new Response('save failed: ' + error.message, { status: 500 }); } // Square retries
   return ok('recorded');
 });
