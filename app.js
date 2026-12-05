@@ -84,7 +84,7 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
 const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 card fee applies.', STRIPE_PLACEHOLDER = 'https://buy.stripe.com/test_rowlandplumbing';
-const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
+const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], cfg: { ...DEF_CFG } };
@@ -104,7 +104,7 @@ function tplServices() {
     return { id: 'svc-tpl-' + i, ts: 100 + i, name, price: Math.round((hrs * num(S.cfg.rate || DEF_CFG.rate) + matCost) / 5) * 5, hrs, note: '', tasks, mats };
   });
 }
-const sampleData = () => { const d = { ...window.RP_CONTENT.sample({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true } }; d.flat = d.flat.concat(tplServices()); return d; };
+const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true } }; d.flat = d.flat.concat(tplServices()); return d; };
 /* Existing data gets the templates once, as services. */
 let TPL_BUSY = false;
 function seedServices() {
@@ -408,6 +408,12 @@ function oneInventory() {
 }
 function payHandles() {
   if (mode === 'loading' || readOnly || cloudEmpty) return;
+  if (!S.cfg.checks1) {   // where checks are mailed
+    S.cfg.checks1 = true;
+    if (!(S.cfg.checkTo || '').trim()) S.cfg.checkTo = 'Rowland Plumbing';
+    if (!(S.cfg.checkMail || '').trim()) S.cfg.checkMail = '234 Cambridge Dr, Longwood, FL 32779';
+    setTimeout(putCfg, 0);
+  }
   if (!S.cfg.squareOnly) {   // card payments go through Square only
     S.cfg.squareOnly = true; S.cfg.payLink = '';
     if (S.cfg.cardFee == null || S.cfg.cardFee === OLD_CARD_FEE) S.cfg.cardFee = CARD_FEE;
@@ -510,7 +516,6 @@ function vHome() {
   </div></section>
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
-  ${S.cfg.sample ? '<p class="sample">Sample jobs, invoices and stock are loaded so you can try everything. Clear them in Settings when you’re ready for real data.</p>' : ''}
   <div class="grid2"><div>
     <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">View All</button></div>
       <div class="list">${upcoming.map(jobRow).join('') || '<div class="empty">No upcoming jobs. Book one from the Calendar or Jobs tab.</div>'}</div></section>
@@ -2341,6 +2346,8 @@ async function onEquipPhoto(el) {
    invite link or from Settings, and Continue goes straight into the app on this phone. */
 const AUTH = { show: false, mode: 'in', email: '', err: '', msg: '', invite: null, preview: false };
 const ROLES = ['Owner', 'Office', 'Crew lead', 'Crew', 'Apprentice', 'Other'];
+const EMP_TYPES = ['Full-time employee (W-2)', 'Part-time employee (W-2)', 'Contractor (1099)'];
+const phoneOf = m => (m.phone || (!/@/.test(m.contact || '') ? m.contact : '') || '').trim(), emailOf = m => (m.email || (/@/.test(m.contact || '') ? m.contact : '') || '').trim();
 function readInvite() {
   try {
     const q = new URLSearchParams(location.search), code = q.get('invite'); if (!code) return null;
@@ -2386,35 +2393,39 @@ const inviteMsg = m => `Hi ${m.name.split(/\s+/)[0]}, ${(S.cfg.owner || '').spli
 function teamBox() {
   const list = team();
   const live = list.filter(m => m.status !== 'removed'), gone = list.filter(m => m.status === 'removed');
-  return `<div class="box"><h3>Users and Time Cards <button type="button" class="btn sm" data-act="timecards">Time Cards</button></h3>
-    <p class="hint">Only you, the owner, can see Settings, invite people, view everyone’s hours and remove access. Crew clock in and out from their Home screen.</p>
+  return `<div class="box"><h3>Crew and Time Cards <button type="button" class="btn sm" data-act="timecards">Time Cards</button></h3>
+    <p class="hint">Add each crew member with their contact details and hourly rate, then send them an invite. Their account links to their record. Only you see Settings, everyone’s hours and pay.</p>
     <div class="list"><button type="button" class="row" data-act="person" data-id="owner"><span class="grow"><span class="t">${esc(S.cfg.owner || 'Owner')}</span><span class="s">You · ${esc(clockState('owner'))}</span></span><span class="rt"><span class="pill paid">Owner</span><span class="s">${fmtHM(cardHrs('owner').day)} today</span></span></button>
-    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc(m.contact || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
+    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       }</div>
     ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
     <div class="f"><label for="cpayday">Next payday</label><input id="cpayday" type="date" value="${esc(ymd(payPeriod(0).payday))}"><span class="hint">Payroll runs every other Wednesday. Each pay period is the two weeks that end the Tuesday before payday.</span></div>
-    <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Invite User</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
+    <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Add Crew Member</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
 }
 let INV = null;
 function inviteForm(id) {
   const ex = id && team().find(m => m.id === id);
   INV = ex ? clone(ex) : { id: uid(), code: Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), name: '', contact: '', role: 'Crew', status: 'invited', invitedOn: today() };
   const roleSel = ROLES.includes(INV.role) ? INV.role : 'Other';
-  openSheet(() => sheetHead(ex ? 'Team member' : 'Invite user') + `<form class="sb" id="inviteform">
+  openSheet(() => sheetHead(ex ? 'Crew Member' : 'Add Crew Member') + `<form class="sb" id="inviteform">
     <div class="f"><label for="tmname">Name <b>*</b></label><input id="tmname" data-keep value="${esc(INV.name)}" placeholder="First and last name" autocomplete="off"></div>
-    <div class="f"><label for="tmcontact">Phone or email <b>*</b></label><input id="tmcontact" data-keep value="${esc(INV.contact)}" placeholder="(407) 555-0100 or name@email.com" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="tmphone">Phone</label><input id="tmphone" data-keep type="tel" inputmode="tel" value="${esc(phoneOf(INV))}" autocomplete="off"></div>
+      <div class="f"><label for="tmemail">Email</label><input id="tmemail" data-keep type="email" inputmode="email" value="${esc(emailOf(INV))}" autocomplete="off"></div></div>
+    <div class="f"><label for="tmaddr">Address</label><input id="tmaddr" data-keep value="${esc(INV.address || '')}" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="tmrole">Position</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select></div>
-      <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div></div>
-    <div class="f"><label for="tmpay">Pay rate, $ per hour</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(INV.pay || '')}" placeholder="Used for payroll totals"><span class="hint">Only you see this.</span></div>
+      <div class="f"><label for="tmemp">Employment type</label><select id="tmemp" data-keep>${options([['', 'Choose…'], ...EMP_TYPES.map(r => [r, r])], INV.empType || '')}</select></div></div>
+    <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div>
+    <div class="f"><label for="tmpay">Hourly rate, $</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(INV.pay || '')}"><span class="hint">Used for payroll totals. Only you see this record.</span></div>
+    <div class="f"><label for="tmnotes">Notes</label><textarea id="tmnotes" data-keep rows="3">${esc(INV.notes || '')}</textarea></div>
     <p class="hint">Everyone can use jobs, invoices and inventory. Only the owner sees Settings, everyone’s time cards and who has access. Pick Owner to give someone the same control.</p>
-    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove User</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create Invite'}</button></div>
-    ${ex ? `<div class="box"><h3>Invite link</h3>${inviteSendHTML(ex)}</div>` : ''}
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove User</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Save and Invite'}</button></div>
+    ${ex && ex.status !== 'removed' ? `<div class="box"><h3>${ex.status === 'joined' ? 'Signed in' : 'Invite to sign in'}</h3>${ex.status === 'joined' ? `<p class="hint">${esc(firstName(ex.name))} has an account, and their hours and rate are linked to this record.</p>` : `<p class="hint">Send this link. When ${esc(firstName(ex.name))} makes an account with it, the account is linked to this record and hourly rate.</p>${inviteSendHTML(ex)}`}</div>` : ''}
   </form>`, { form: true });
 }
 function inviteSendHTML(m) {
-  const email = /@/.test(m.contact), tel = email ? '' : telHref(m.contact), body = encodeURIComponent(inviteMsg(m));
+  const em = emailOf(m), email = !!em, tel = telHref(phoneOf(m)), body = encodeURIComponent(inviteMsg(m));
   return `<p class="hint" style="word-break:break-all">${esc(inviteLink(m))}</p>
-    <div class="acts">${tel ? `<a class="btn p" href="sms:${esc(tel)}?&body=${body}">Text invite</a>` : `<a class="btn" href="sms:?&body=${body}">Text invite</a>`}<a class="btn${email ? ' p' : ''}" href="mailto:${email ? esc(m.contact) : ''}?subject=${encodeURIComponent('Join ' + S.cfg.company + ' on RP Management')}&body=${body}">Email invite</a><button type="button" class="btn" data-act="copyinvite" data-id="${esc(m.id)}">Copy link</button></div>`;
+    <div class="acts">${tel ? `<a class="btn${email ? '' : ' p'}" href="sms:${esc(tel)}?&body=${body}">Text Invite</a>` : `<a class="btn" href="sms:?&body=${body}">Text Invite</a>`}<a class="btn${email ? ' p' : ''}" href="mailto:${esc(em)}?subject=${encodeURIComponent('Join ' + S.cfg.company + ' on RP Management')}&body=${body}">Email Invite</a><button type="button" class="btn" data-act="copyinvite" data-id="${esc(m.id)}">Copy link</button></div>`;
 }
 function saveTeam(list) {
   const before = new Map(team().map(m => [m.id, JSON.stringify(m)]));
@@ -2553,7 +2564,7 @@ function timeCards() {
     <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
     ${people().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
     ${payrollBox(-1)}
-    <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Invite User</button></div></div>`, { live: true });
+    <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Add Crew Member</button></div></div>`, { live: true });
 }
 function personSheet(id) {
   openSheet(() => {
@@ -2567,6 +2578,10 @@ function personSheet(id) {
       <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(pp.hrs)}</b><span>Pay period</span></div></div>
       ${owner && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
       ${p.status === 'removed' ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}
+      ${owner && id !== 'owner' ? (m => m ? `<div class="box"><h3>Record <button class="btn sm" data-act="teammate" data-id="${esc(id)}">Edit</button></h3><dl class="rec">${[
+        ['Phone', phoneOf(m) ? `<a href="tel:${esc(telHref(phoneOf(m)))}">${esc(phoneOf(m))}</a>` : ''], ['Email', emailOf(m) ? `<a href="mailto:${esc(emailOf(m))}">${esc(emailOf(m))}</a>` : ''], ['Address', esc(m.address || '')],
+        ['Position', esc(m.role || '')], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
+      ].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl></div>` : '')(team().find(x => x.id === id)) : ''}
       <div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
         ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + dur(x), 0))}</span></div>
           ${list.map(x => { const bm = breakMins(x); return `<div class="tent"><span>${esc(clockTime(x.in))} to ${x.out ? esc(clockTime(x.out)) : '<b>now</b>'}${bm ? `<small> · ${bm} min break</small>` : ''}${x.edited ? '<small class="edited"> · edited</small>' : ''}</span><span class="num">${fmtHM(dur(x))}</span>${owner ? `<button class="link" data-act="punchedit" data-who="${esc(id)}" data-id="${esc(x.id)}">Edit</button>` : ''}</div>`; }).join('')}</div>`).join('') || '<p class="hint">No time yet.</p>'}
@@ -2624,7 +2639,7 @@ function settings() {
       <div class="f"><label for="cwa">Warranty note printed on completion reports</label><textarea id="cwa" rows="3" placeholder="Your own warranty wording. Left blank, reports print without one.">${esc(c.warranty)}</textarea></div></div>
     <div class="box"><h3>Services</h3><p class="hint">${plural(S.flat.length, 'service')} with typical prices. They live in the Directory tab now.</p><div class="acts"><button type="button" class="btn" data-act="flatlist">Open services</button></div></div>
     ${teamBox()}
-    <div class="box"><h3>Crew</h3><div class="f"><label for="cwg">Crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div><div class="f"><label for="ccr">One name per line</label><textarea id="ccr" rows="4">${esc((c.crew || []).join('\n'))}</textarea></div></div>
+    <div class="box"><h3>Job Costs</h3><div class="f"><label for="cwg">Average crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div></div>
     <div class="acts end"><button class="btn p" type="submit">Save settings</button></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
@@ -2973,14 +2988,16 @@ const F = {
     put('punches', rec); back(); repaintTop(); render(); toast(ex ? 'Time updated.' : 'Time added.');
   },
   inviteform: () => {
-    const name = $('#tmname').value.trim(), contact = $('#tmcontact').value.trim();
+    const v = id => (($('#' + id) || {}).value || '').trim();
+    const name = v('tmname'), phone = v('tmphone'), email = v('tmemail');
     if (!name) { $('#tmname').focus(); return; }
-    if (!contact) { toast('Add a phone number or email so you can send the invite.'); $('#tmcontact').focus(); return; }
-    const sel = $('#tmrole').value, role = sel === 'Other' ? ($('#tmother').value.trim() || 'Other') : sel;
-    const was = team().some(m => m.id === INV.id), m = { ...INV, name, contact, role, pay: num(($('#tmpay') || {}).value) || '' };
+    if (!phone && !email) { toast('Add a phone number or email so you can send the invite.'); $('#tmemail').focus(); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('That email doesn’t look right.'); $('#tmemail').focus(); return; }
+    const sel = $('#tmrole').value, role = sel === 'Other' ? (v('tmother') || 'Other') : sel;
+    const was = team().some(m => m.id === INV.id), m = { ...INV, name, phone, email, contact: email || phone, address: v('tmaddr'), empType: v('tmemp'), notes: v('tmnotes'), role, pay: num(v('tmpay')) || '' };
     saveTeam(was ? team().map(x => x.id === m.id ? m : x) : [...team(), m]);
     if (was) { back(); toast('Saved.'); return; }
-    back(); inviteForm(m.id); toast('Invite ready. Send it by text or email.');
+    back(); inviteForm(m.id); toast('Crew member added. Send the invite by email or text.');
   },
   authform: () => {
     const em = ($('#authemail') || { value: '' }).value.trim(), pw = $('#authpass').value; AUTH.email = em; AUTH.msg = ''; AUTH.err = '';
@@ -3059,7 +3076,7 @@ const F = {
   },
   cfgform: () => {
     const web = $('#cwe').value.trim();
-    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: ($('#cem') || {}).value ? $('#cem').value.trim() : '', web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
+    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: ($('#cem') || {}).value ? $('#cem').value.trim() : '', web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
       invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
       wage: num($('#cwg').value) || '',

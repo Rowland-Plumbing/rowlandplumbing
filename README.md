@@ -18,7 +18,7 @@ A plain static web app: no build step, no server. Open `index.html` or host the 
 Hosted as a website (GitHub Pages), everything is saved **in the browser on that device**. Nothing is uploaded, and two phones do not share data yet. Clearing the browser's site data erases it.
 Sharing one set of data between phones needs a small database (Supabase is the plan). The app already keeps all saving in one place (`put`, `drop`, `write` in `app.js`) so that can be added without touching the screens.
 
-The first time it opens it shows sample jobs and stock. Settings > Clear all data starts fresh.
+The app starts empty, ready for real jobs. Settings > Clear all data wipes jobs, invoices, customers and stock, and keeps settings and services.
 
 ## Files
 
@@ -27,7 +27,7 @@ The first time it opens it shows sample jobs and stock. Settings > Clear all dat
 | `index.html` | Page shell and all styles |
 | `app.js` | Everything the app does. Sections are listed in the comment at the top |
 | `catalog.js` | The materials price book: category, type, item, sizes and rough prices |
-| `content.js` | Business details, the ten services, job templates, sample data |
+| `content.js` | Business details, the services and job templates |
 | `assets.js` | The Rowland Plumbing logo and RP mark, embedded |
 | `jspdf.umd.min.js` | jsPDF 2.5.1, used to make the PDFs |
 | `manifest.webmanifest`, `icons/` | App name and RP icon for Add to Home Screen |
