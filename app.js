@@ -82,7 +82,8 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
-const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: '', cashapp: '', checkTo: '', checkMail: '', team: [] };
+const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
+const DEF_CFG = { privacy: PRIVACY, company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: '', cashapp: '', checkTo: '', checkMail: '', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
@@ -1028,7 +1029,7 @@ function docModel(v) {
     meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
     party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
-    terms: (c.quoteTerms || '').trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
+    terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
     foot: [c.company, c.owner ? c.owner + ', owner' : '', c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
@@ -1052,6 +1053,7 @@ function invoicePaper(v) {
       ${m.sig ? `<div class="sig"><img src="${esc(m.sig.data)}" alt="Signature"></div>` : ''}<div class="sign"><div>Signature${m.sig ? ': ' + esc(m.sig.name || '') : ''}</div><div>Date${m.sig ? ': ' + esc(fmtLong(m.sig.date)) : ''}</div></div></div>`
       : m.payNote && !m.paidFull ? `<div><div class="k">Payment terms</div>${esc(m.payNote)}</div>` : ''}
     <div class="note">${esc(m.foot.join(' · '))}</div>
+    ${m.privacy ? `<div class="fine"><b>Privacy.</b> ${esc(m.privacy)}</div>` : ''}
   </div>`;
 }
 function invoiceText(v) {
@@ -1319,6 +1321,11 @@ async function invoicePDF(v) {
     [[M, 220, 'Signature'], [M + 244, 170, 'Printed name'], [M + 438, R - M - 438, 'Date']].forEach(([x, w, lab]) => { doc.line(x, k.y, x + w, k.y); k.font('normal', 8.5, GREY); k.text(lab, x, k.y + 11); });
   } else if (m.paidFull) pdfPara(k, 'Thank you', `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.`);
   else if (m.payNote) pdfPara(k, 'Payment terms', m.payNote);
+  if (m.privacy) {   // small print, always on the second page or later
+    if (doc.getNumberOfPages() < 2) { doc.addPage(); k.y = M + 8; } else { k.room(46); k.y += 10; }
+    k.font('bold', 7.5, GREY); k.text('PRIVACY', M, k.y); k.y += 10;
+    k.font('normal', 7.5, GREY); const pl = k.wrap(m.privacy, R - M); doc.text(pl, M, k.y, { lineHeightFactor: 1.3 }); k.y += pl.length * 10;
+  }
   pdfFooter(k, m.foot.join('  |  '));
   if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
   return doc.output('blob');
@@ -2141,7 +2148,8 @@ function settings() {
       <div class="two"><div class="f"><label for="cvm">Venmo username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div><div class="f"><label for="cca">Cash App $cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div></div>
       <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
       <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
-      <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div></div>
+      <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
+      <div class="f"><label for="cpv">Privacy note, small print on page 2</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
       <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every estimate</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
@@ -2526,7 +2534,7 @@ const F = {
     const web = $('#cwe').value.trim();
     Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
-      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(),
+      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), privacy: $('#cpv').value.trim(),
       payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
       zelle: $('#czl').value.trim(), venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     putCfg(); closeSheet(); toast('Settings saved.');
