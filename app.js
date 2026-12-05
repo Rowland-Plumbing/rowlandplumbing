@@ -174,6 +174,9 @@ function putCfg() {
   if (SB.client) { if (!isOwner()) return; const { team: t, punches: _p, ...rest } = S.cfg; write('meta/settings', rest); write('meta/team', { list: t || [] }); return; }
   write('meta/settings', S.cfg); saveLocal();
 }
+function freshData(flat, cfg) {
+  return { jobs: [], invoices: [], locs: [{ id: 'loc-main', ts: 1, name: 'Inventory', type: 'storage', note: '' }], items: [], customers: [], flat, equip: [], punches: [], cfg: { ...cfg, sample: false, tplSeeded: true } };
+}
 function replaceAll(next) {
   S.jobs.forEach(j => dropJobPhotos(j.id));
   COLS.forEach(c => {
@@ -421,6 +424,7 @@ function payHandles() {
   setTimeout(putCfg, 0);
 }
 const SIMPLE = () => S.cfg.simple !== false;
+const viewHint = () => (SIMPLE() ? 'Simple hides the extras most days don’t need: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.' : 'Detailed shows everything: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.') + ' Nothing is deleted when you switch.';
 function render() {
   document.body.classList.toggle('simple', SIMPLE());
   document.body.classList.toggle('crewview', !isOwner());
@@ -485,7 +489,7 @@ function vHome() {
   const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${esc([i.size, whereOf(i)].filter(Boolean).join(' · '))}</span></span>
     <span class="rt num">${trackOf(i) === 'level' ? `<b class="lowdot">${LEVELS[levelOf(i)]}</b>` : `<b class="lowdot">${esc(i.qty)} ${esc(i.unit || '')}</b><span class="s">alert at ${esc(i.min)}</span>`}</span></button>`;
 
-  return `${cloudEmpty ? `<div class="banner"><span class="grow">Nothing is saved here yet. Load the sample jobs, invoices and stock to try things out, or start adding your own.</span><button class="btn sm" data-act="loadsample">Load sample data</button></div>` : ''}
+  return `${cloudEmpty ? `<div class="banner q"><span class="grow"><b>Welcome to RP Management.</b> Start fresh for real jobs and invoices. Your services, payment options and business details are already filled in. Or load sample data to try things out first.</span><span class="rowbtns"><button class="btn sm p" data-act="startfresh">Start Fresh</button><button class="btn sm" data-act="loadsample">Try Sample Data</button></span></div>` : ''}
   <section class="hero"><div class="hero-in">
     <div class="hero-l">
       <div class="logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
@@ -924,7 +928,7 @@ const plusHrs = (start, hrs) => { const d = new Date(start); if (isNaN(d)) retur
 function jobForm(id, custId, day) {
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
   const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'open', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
-  const crew = (S.cfg.crew || []).concat((j.crew || []).filter(c => !(S.cfg.crew || []).includes(c)));
+  const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     <div class="f"><label for="jcust">Customer</label><input id="jcust" list="jcustdl" value="${esc(j.customer)}" placeholder="Type a name" autocomplete="off"><datalist id="jcustdl">${allCustomers().map(c => `<option value="${esc(c.name)}">`).join('')}</datalist><span class="hint" id="jcusthint">${pre ? 'Phone and address filled in from their last job.' : 'Past customers fill in their phone and address.'}</span><input type="hidden" id="jcid" value="${esc(ex ? custIdOf(ex) || '' : pre ? pre.id : '')}"></div>
     ${ex ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select><span class="hint">Fills in the title, tasks, materials and price.</span></div>`}
@@ -2211,7 +2215,7 @@ function omwSheet(id) {
   const j0 = jobById(id); OMW.who = (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '';
   openSheet(() => {
     const j = jobById(id); if (!j) return gone('Job');
-    const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...(S.cfg.crew || [])])], first = (j.customer || '').trim().split(/\s+/)[0];
+    const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...crewNames()])], first = (j.customer || '').trim().split(/\s+/)[0];
     const msg = n => `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I'm on my way and should be there in about ${n} minutes.`;
     return sheetHead('On my way') + `<div class="sb">
       <div class="f"><label for="omwwho">Who’s heading over</label><select id="omwwho" data-change="omwwho">${options(names.map(n => [n, n]), OMW.who)}</select></div>
@@ -2238,7 +2242,7 @@ const hrsOf = t => Math.max(0, ((t.out ? new Date(t.out) : new Date()) - new Dat
 const clockedHrs = (j, who) => (j.time || []).filter(t => !who || t.who === who).reduce((a, t) => a + hrsOf(t), 0);
 const h1 = n => (Math.round(n * 10) / 10).toFixed(1);
 function timeBox(j) {
-  const id = j.id, names = (j.crew || []).length ? j.crew : (S.cfg.crew || []), total = clockedHrs(j), est = progress(j).hrs, log = j.time || [];
+  const id = j.id, names = (j.crew || []).length ? j.crew : crewNames(), total = clockedHrs(j), est = progress(j).hrs, log = j.time || [];
   return `<div class="box"><h3>Time on the job <span class="big num">${h1(total)} h</span></h3>
     <div>${names.map(n => { const open = log.find(t => t.who === n && !t.out); return `<div class="mline"><div class="tx"><div class="t">${esc(n)}</div><div class="s">${open ? `On the clock since ${esc(new Date(open.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}` : `${h1(clockedHrs(j, n))} h so far`}</div></div><div class="mact"><button class="btn sm${open ? ' d' : ' p'}" data-act="clock" data-id="${esc(id)}" data-who="${esc(n)}">${open ? 'Clock out' : 'Clock in'}</button></div></div>`; }).join('') || '<p class="hint">Assign crew to this job to clock them in.</p>'}</div>
     <p class="hint">${est ? `Tasks were estimated at ${est} h. ` : ''}Clocked hours fill in the invoice’s labor${num(S.cfg.wage) ? ' and count as a cost in what the job made' : ''}.</p>
@@ -2378,6 +2382,7 @@ const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === i
 const me = () => personById(meId()) || (SB.me ? { id: SB.me.member_id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : ownerP());
 const removedMe = () => { if (SB.me) return SB.me.status === 'removed'; if (meId() === 'owner' || mode === 'loading' || !team().length) return false; const m = team().find(x => x.id === meId()); return !m || m.status === 'removed'; };
 const isOwner = () => { if (SB.me) return !!SB.me.is_owner && SB.me.status === 'active'; if (meId() === 'owner') return true; const m = team().find(x => x.id === meId()); return !!(m && m.status !== 'removed' && m.role === 'Owner'); };
+const crewNames = () => S.cfg.sample ? (S.cfg.crew || []) : people().map(p => firstName(p.name));
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'them';
 const punches = () => S.punches || [];
 /* Older versions kept time cards inside settings. Move them to their own records once. */
@@ -2539,9 +2544,9 @@ const previewBar = () => previewing() ? `<div class="banner q"><span class="grow
 function settings() {
   const c = S.cfg, where = SB.client ? 'Saved to Rowland Plumbing’s secure online database. Everyone signed in sees the same jobs, invoices and stock on any device, and changes show up live.' : mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
   openSheet(() => sheetHead('Settings') + `<form class="sb" id="cfgform">
-    <div class="box"><h3>Simple Mode</h3>
-      <label class="chk"><input type="checkbox" id="csimple"${c.simple !== false ? ' checked' : ''}> Keep the app simple</label>
-      <p class="hint">Hides the extras most days don’t need: task difficulty and progress bars, the time clock, crew tags, receipts and equipment records. Turn it off to see everything.</p></div>
+    <div class="box"><h3>View</h3>
+      <div class="authseg viewseg" role="group" aria-label="App view"><button type="button" data-act="viewmode" data-v="simple" aria-pressed="${c.simple !== false}">Simple</button><button type="button" data-act="viewmode" data-v="detailed" aria-pressed="${c.simple === false}">Detailed</button></div>
+      <p class="hint" id="viewhint">${viewHint()}</p></div>
     <div class="box"><h3>Business</h3>
       <div class="two stack"><div class="f"><label for="cco">Company</label><input id="cco" value="${esc(c.company)}"></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" value="${esc(c.phone)}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
@@ -2579,7 +2584,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2760,6 +2765,7 @@ const A = {
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
+  viewmode: el => { S.cfg.simple = el.dataset.v === 'simple'; putCfg(); $$('[data-act=viewmode]').forEach(b => b.setAttribute('aria-pressed', b === el)); const h = $('#viewhint'); if (h) h.textContent = viewHint(); render(); toast(SIMPLE() ? 'Simple view on.' : 'Detailed view on.'); },
   matsave: el => { const v = invById(el.dataset.id), n = r2(Math.max(0, num($('#mattot').value))); if (!v) return; const was = invTotals(v);
     if ($('#mattot').value.trim() === '' || n === was.mats) return toast('Materials total is unchanged.');
     if (n === was.matsAuto) delete v.matsTotal; else v.matsTotal = n;
@@ -2812,7 +2818,8 @@ const A = {
   pdfbiz: el => download(el, businessPDF, 'Rowland-Plumbing-services.pdf'),
   copybiz: () => copyText($('#bizmsg').value, 'Message copied. Paste it into a text or email.'),
   loadsample: el => { if ((S.jobs.length || S.items.length) && !sure(el, 'Tap again to replace everything')) return; replaceAll(sampleData()); cloudEmpty = false; closeSheet(); toast('Sample data loaded.'); },
-  wipe: el => { if (!sure(el, 'Tap again to clear everything')) return; replaceAll({ jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...S.cfg, sample: false } }); UI.loc = 'all'; closeSheet(); toast('All data cleared.'); }
+  wipe: el => { if (!sure(el, 'Tap again to clear everything')) return; replaceAll(freshData(S.flat.length ? S.flat : tplServices(), { ...S.cfg })); UI.loc = 'all'; closeSheet(); toast('Jobs, invoices, customers, stock and time cards cleared. Services and settings kept.'); },
+  startfresh: () => { replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); cloudEmpty = false; UI.loc = 'all'; render(); toast('Ready for your first real job.'); }
 };
 
 /* C: selects and checkboxes that save as soon as they change. */
@@ -3003,7 +3010,6 @@ const F = {
       payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
       zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     if ($('#cpl')) Object.assign(S.cfg, readPayFields());
-    if ($('#csimple')) S.cfg.simple = $('#csimple').checked;
     if ($('#cpayday') && /^\d{4}-\d{2}-\d{2}$/.test($('#cpayday').value)) S.cfg.payday = $('#cpayday').value;
     putCfg(); closeSheet(); toast('Settings saved.');
   }
