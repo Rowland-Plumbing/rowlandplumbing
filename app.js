@@ -439,6 +439,8 @@ function render() {
   const drafts = S.invoices.filter(v => v.status === 'draft');
   if (drafts.length && mode !== 'loading' && !readOnly) setTimeout(() => drafts.forEach(v => { v.status = 'unpaid'; if (!v.num) v.num = nextNum(false); v.sentOn = v.sentOn || today(); put('invoices', v); }), 0);
   drafts.forEach(v => { v.status = 'unpaid'; });
+  const sqPaid = S.invoices.filter(v => v.sqSettle);
+  if (sqPaid.length && mode !== 'loading' && !readOnly) setTimeout(() => sqPaid.forEach(v => { if (!v.sqSettle) return; delete v.sqSettle; settle(v); put('invoices', v); toast(`Card payment received${v.num ? ' for invoice #' + v.num : ''}.`); }), 0);
   const view = $('#view'), focus = keepFocus(view);
   setTimeout(paintCartBadge, 0);
   view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)());
@@ -1119,8 +1121,36 @@ function payWays(c, num, tiles) {
   out.sort((x, y) => order.indexOf(x.k) - order.indexOf(y.k));
   return tiles ? out.map(w => ({ ...w, v: w.v.replace(/\.$/, '') })) : out;
 }
+/* Square: each unpaid invoice can get its own card link for the exact balance. Square tells the app when it is paid. */
+const SQ = { busy: new Set(), err: new Map() };
+function sqLinkFor(v) { const b = invTotals(v).balance; return S.cfg.square && v.sq && /^https:\/\//.test(v.sq.url || '') && Math.abs(num(v.sq.amount) - b) < 0.005 ? v.sq.url : ''; }
+const sqWanted = v => !!(S.cfg.square && SB.client && !isQuote(v) && v.status !== 'void' && v.status !== 'paid' && invTotals(v).balance >= 1);
+async function makeSqLink(id) {
+  const v0 = invById(id); if (!v0 || SQ.busy.has(id) || !sqWanted(v0) || sqLinkFor(v0)) return;
+  SQ.busy.add(id); SQ.err.delete(id); repaintTop();
+  try {
+    const j = jobById(v0.jobId) || {};
+    const { data, error } = await SB.client.functions.invoke('square-link', { body: { invoiceId: id, amount: invTotals(v0).balance, num: v0.num || '', customer: (j.customer || '').trim() } });
+    let msg = data && data.error;
+    if (error) { msg = error.message; try { const b = await error.context.json(); if (b && b.error) msg = b.error; } catch (e) {} }
+    if (msg || !data || !data.url) throw new Error(msg || 'Square did not send a link back.');
+    const v = invById(id); if (!v) return;
+    v.sq = { url: data.url, id: data.id, orderId: data.orderId, amount: data.amount, made: data.made }; logInv(v, `Square card link made for ${usd(data.amount)}`); put('invoices', v);
+  } catch (e) { SQ.err.set(id, /Failed to send|fetch|network/i.test(e.message || '') ? 'The Square connection isn’t set up on Supabase yet, or the internet is down.' : e.message); }
+  finally { SQ.busy.delete(id); repaintTop(); }
+}
+function sqStatus(v) {
+  if (!S.cfg.square || isQuote(v) || v.status === 'void' || v.status === 'paid') return '';
+  const e = esc(v.id), link = sqLinkFor(v);
+  const say = !SB.client ? 'Square card links are made on the website version after you sign in. Until then the invoice shows your regular pay-online link.'
+    : link ? `<span class="pill paid">Square</span> Card link ready for ${usd(v.sq.amount)}. It’s on the PDF and in the message, and the invoice marks itself paid when the customer pays.`
+    : SQ.busy.has(v.id) ? 'Making the Square card link for this balance…'
+    : SQ.err.has(v.id) ? `<b>Square link didn’t work:</b> ${esc(SQ.err.get(v.id))} <button class="link" data-act="sqretry" data-id="${e}">Try Again</button>`
+    : invTotals(v).balance < 1 ? '' : `<button class="link" data-act="sqretry" data-id="${e}">Make Square Card Link</button>`;
+  return say ? `<p class="hint sqline" id="sqmsg">${say}</p>` : '';
+}
 function docModel(v) {
-  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = S.cfg, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
+  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = { ...S.cfg, payLink: sqLinkFor(v) || S.cfg.payLink }, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
   if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
   if (v.detail === 'lump' || t.adjusted) { if (t.mats) rows.push(['Materials and parts', '', '', usd(t.mats)]); }
   else (v.lines || []).forEach(l => rows.push([l.name + (l.size ? ', ' + l.size : ''), `${l.qty} ${l.unit || ''}`.trim(), usd(l.price), usd(num(l.qty) * num(l.price))]));
@@ -1191,9 +1221,10 @@ function shareInvoice(id) {
     const v = invById(id); if (!v) return gone('Invoice');
     const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), msg = invMessage(v), body = encodeURIComponent(msg), what = q ? 'quote' : 'invoice';
     const paid = !q && v.status === 'paid';
+    if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
     return sheetHead(q ? 'Send estimate' : paid ? 'Send paid receipt' : 'Send invoice') + `<div class="sb">${paid || v.status === 'void' ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
       <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
-      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${what}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}${invoicePaper(v)}
+      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${what}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}${sqStatus(v)}${invoicePaper(v)}
     <div class="acts">${canSend() ? `<button class="btn p" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Send PDF</button>` : ''}${canDL() ? `<button class="btn${canSend() ? '' : ' p'}" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as text</button></div>
     <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : canSend() ? `Send PDF opens your phone’s share menu with the ${what} attached, ready for Messages or Mail.` : `Download the PDF, then attach it to a text or email.`}</p>
     <div class="box"><h3>Message to go with it</h3>
@@ -1257,7 +1288,7 @@ function priceBookList(query) {
 /* The pay options as numbered slots, in the same order as the tiles on invoices. */
 const slot = (n, title, on, body) => `<div class="payslot${on ? ' on' : ''}"><div class="psh"><span class="psn">${n}</span><b>${title}</b><span class="pill${on ? ' paid' : ''}">${on ? 'On invoices' : 'Hidden'}</span></div>${body}</div>`;
 const payFieldsHTML = c => `<div class="payslots">
-      ${slot(1, 'Card or Bank', /^https:\/\//.test(c.payLink || ''), `<div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">${c.payLink === STRIPE_PLACEHOLDER ? '<b>This is a placeholder.</b> Replace it with your real Stripe payment link before sending invoices.' : 'Make a payment link in Stripe and paste it here.'}</span></div><div class="f"><label for="cfee">Card fee note</label><input id="cfee" value="${esc(c.cardFee == null ? CARD_FEE : c.cardFee)}" autocomplete="off"><span class="hint">Printed on the Card or Bank tile so customers know about the fee. Leave blank to hide it.</span></div>`)}
+      ${slot(1, 'Card or Bank', !!c.square || /^https:\/\//.test(c.payLink || ''), `<div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">${c.payLink === STRIPE_PLACEHOLDER ? '<b>This is a placeholder.</b> Replace it with your real Stripe payment link before sending invoices.' : 'Make a payment link in Stripe and paste it here.'}</span></div><div class="f"><label for="cfee">Card fee note</label><input id="cfee" value="${esc(c.cardFee == null ? CARD_FEE : c.cardFee)}" autocomplete="off"><span class="hint">Printed on the Card or Bank tile so customers know about the fee. Leave blank to hide it.</span></div><label class="chk"><input type="checkbox" id="csq"${c.square ? ' checked' : ''}> Make a Square card link for each invoice</label><span class="hint">Each invoice gets its own Square checkout for the exact balance, and it marks itself paid when the customer pays. Needs the Square setup in Supabase. The link above is used as a backup.</span>`)}
       ${slot(2, 'Check', !!(c.checkTo || c.company || '').trim(), `<div class="f"><label for="cck">Made payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div><div class="f"><label for="ccm">Mail to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>`)}
       ${slot(3, 'Cash', c.cash !== false, `<label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>`)}
       ${slot(4, 'Cash App', !!(c.cashapp || '').trim(), `<div class="f"><label for="cca">$Cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div>`)}
@@ -1271,7 +1302,7 @@ function paintSlot(el) {
   sl.classList.toggle('on', on); const pl = sl.querySelector('.pill'); pl.textContent = on ? 'On invoices' : 'Hidden'; pl.classList.toggle('paid', on);
 }
 document.addEventListener('input', e => paintSlot(e.target)); document.addEventListener('change', e => paintSlot(e.target));
-const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
+const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked, square: !!($('#csq') || {}).checked });
 function waysSheet() {
   openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Leave a line blank to hide it.</p>
     ${payFieldsHTML(S.cfg)}
@@ -2584,7 +2615,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'sqretry', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2766,6 +2797,7 @@ const A = {
 
   cart: cartSheet,
   viewmode: el => { S.cfg.simple = el.dataset.v === 'simple'; putCfg(); $$('[data-act=viewmode]').forEach(b => b.setAttribute('aria-pressed', b === el)); const h = $('#viewhint'); if (h) h.textContent = viewHint(); render(); toast(SIMPLE() ? 'Simple view on.' : 'Detailed view on.'); },
+  sqretry: el => { SQ.err.delete(el.dataset.id); makeSqLink(el.dataset.id); },
   matsave: el => { const v = invById(el.dataset.id), n = r2(Math.max(0, num($('#mattot').value))); if (!v) return; const was = invTotals(v);
     if ($('#mattot').value.trim() === '' || n === was.mats) return toast('Materials total is unchanged.');
     if (n === was.matsAuto) delete v.matsTotal; else v.matsTotal = n;
