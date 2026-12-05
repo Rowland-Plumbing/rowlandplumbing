@@ -83,7 +83,7 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
-const DEF_CFG = { privacy: PRIVACY, company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
+const DEF_CFG = { privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
@@ -241,7 +241,7 @@ const sumDue = list => list.reduce((a, v) => a + invTotals(v).balance, 0);
 function nextNum(quote) {
   const digits = x => parseInt(String(x || '').replace(/\D/g, ''), 10);
   const nums = S.invoices.map(v => quote ? digits(isQuote(v) ? v.num : v.quoteNum) : isQuote(v) ? NaN : digits(v.num)).filter(Number.isFinite);
-  const n = Math.max((quote ? 101 : Math.max(1, Math.round(num(S.cfg.invStart)) || 1001)) - 1, ...nums) + 1;
+  const n = Math.max((quote ? Math.max(1, Math.round(num(S.cfg.estStart)) || 101) : Math.max(1, Math.round(num(S.cfg.invStart)) || 1001)) - 1, ...nums) + 1;
   return quote ? 'E-' + n : String(n);
 }
 /* Each invoice keeps its own history, so there is a record of what happened and when. */
@@ -389,10 +389,11 @@ function oneInventory() {
   }, 0);
 }
 function payHandles() {
-  if (S.cfg.handles1 || mode === 'loading' || readOnly || cloudEmpty) return;
-  S.cfg.handles1 = true;
+  if (S.cfg.handles2 || mode === 'loading' || readOnly || cloudEmpty) return;
+  S.cfg.handles2 = true;
   if (!(S.cfg.venmo || '').trim()) S.cfg.venmo = 'Mike-Rowland-21';
   if (!(S.cfg.cashapp || '').trim()) S.cfg.cashapp = 'michaellrowland';
+  if (!(S.cfg.email || '').trim()) S.cfg.email = 'mikerowlandplumbing@gmail.com';
   setTimeout(putCfg, 0);
 }
 function render() {
@@ -1019,6 +1020,8 @@ function payWays(c, num, tiles) {
   const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
   const to = (c.checkTo || c.company || '').trim(); if (to) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
   if (c.cash !== false) out.push({ k: 'Cash', v: tiles ? 'In person, with a receipt' : 'In person. We give you a receipt.' });
+  const order = ['Card or bank', 'Check', 'Cash', 'Cash App', 'Venmo', 'Zelle'];
+  out.sort((x, y) => order.indexOf(x.k) - order.indexOf(y.k));
   return tiles ? out.map(w => ({ ...w, v: w.v.replace(/\.$/, '') })) : out;
 }
 function docModel(v) {
@@ -1056,13 +1059,13 @@ function invoicePaper(v) {
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
-    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)}.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span>${w.link ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${esc(w.link.replace(/^https:\/\//, ''))}</a>` : ''}</div>`).join('')}</div></div>` : ''}
-    ${v.notes ? `<div><div class="k">Notes</div>${esc(v.notes)}</div>` : ''}
-    ${q ? `${m.terms ? `<div><div class="k">Terms</div>${esc(m.terms)}</div>` : ''}<div><div class="k">Acceptance</div>I accept this estimate and authorize the work described above.
+    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span>${w.link ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${esc(w.link.replace(/^https:\/\//, ''))}</a>` : ''}</div>`).join('')}</div></div>` : ''}
+    ${(() => { const pt = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : ''; const rows = [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', pt], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]].filter(r => r[1]);
+      return rows.length ? `<div class="defs">${rows.map(([l, t]) => `<div class="def"><b>${l}</b><span>${esc(t)}</span></div>`).join('')}</div>` : ''; })()}
+    ${q ? `<div><div class="k">Acceptance</div>I accept this estimate and authorize the work described above.
       ${m.sig ? `<div class="sig"><img src="${esc(m.sig.data)}" alt="Signature"></div>` : ''}<div class="sign"><div>Signature${m.sig ? ': ' + esc(m.sig.name || '') : ''}</div><div>Date${m.sig ? ': ' + esc(fmtLong(m.sig.date)) : ''}</div></div></div>`
-      : m.payNote && !m.paidFull ? `<div><div class="k">Payment terms</div>${esc(m.payNote)}</div>` : ''}
+      : `<div class="thanks">Thank you for choosing ${esc(c.company || 'Rowland Plumbing')}.</div>`}
     <div class="note">${esc(m.foot.join(' · '))}</div>
-    ${m.privacy ? `<div class="fine"><b>Privacy.</b> ${esc(m.privacy)}</div>` : ''}
   </div>`;
 }
 function invoiceText(v) {
@@ -1285,7 +1288,7 @@ function pdfStamp(doc, cx, cy, st) {
   if (gs) doc.restoreGraphicsState();
 }
 async function invoicePDF(v) {
-  const k = await newPdf(), { doc, M, R, W } = k, m = docModel(v), { j, q } = m, mid = W / 2 + 6;
+  const k = await newPdf(), { doc, M, R, W } = k, m = docModel(v), { j, q, c } = m, mid = W / 2 + 6;
   pdfHeader(k, m.title, m.meta);
   k.font('normal', 10);
   pdfParties(k, q ? 'Prepared for' : 'Bill to', m.party, 'Job', [...k.wrap(j.title || '', R - mid), ...k.wrap(j.address || '', R - mid)]);
@@ -1313,7 +1316,7 @@ async function invoicePDF(v) {
     k.room(cardH + 12); const top = k.y;
     doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, top, R - M, cardH, 8, 8, 'FD');
     k.font('bold', 12, NAVY); k.text('Ways to Pay', M + pad, top + pad + 12);
-    k.font('normal', 9, GREY); k.text(`Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${v.num}.` : ''}`, M + pad, top + pad + 26);
+    k.font('normal', 9, GREY); k.text(`Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${v.num} in the memo or description of your payment.` : ''}`, M + pad, top + pad + 26);
     let y = top + pad + 34;
     tiles.forEach((t, i) => {
       const col = i % cols, row = Math.floor(i / cols), x = M + pad + col * (tw + gap);
@@ -1325,9 +1328,9 @@ async function invoicePDF(v) {
     });
     k.y = top + cardH + 16;
   }
-  if (v.notes) pdfPara(k, 'Notes', v.notes);
+  const payTerms = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : '';
+  pdfDefs(k, [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', payTerms], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]]);
   if (q) {
-    if (m.terms) pdfPara(k, 'Terms', m.terms);
     const up = m.sig ? 40 : 0;
     if (k.y + 51 + up > 759) { doc.addPage(); k.y = M; }   // keep the signature lines with the estimate when they still fit above the footer
     k.label('Acceptance', M, k.y); k.y += 14; k.text('I accept this estimate and authorize the work described above.', M, k.y); k.y += 26 + up;
@@ -1337,13 +1340,7 @@ async function invoicePDF(v) {
     }
     doc.setDrawColor(...INK); doc.setLineWidth(0.8);
     [[M, 220, 'Signature'], [M + 244, 170, 'Printed name'], [M + 438, R - M - 438, 'Date']].forEach(([x, w, lab]) => { doc.line(x, k.y, x + w, k.y); k.font('normal', 8.5, GREY); k.text(lab, x, k.y + 11); });
-  } else if (m.paidFull) pdfPara(k, 'Thank you', `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.`);
-  else if (m.payNote) pdfPara(k, 'Payment terms', m.payNote);
-  if (m.privacy) {   // small print under everything else
-    k.room(46); k.y += 10;
-    k.font('bold', 7.5, GREY); k.text('PRIVACY', M, k.y); k.y += 10;
-    k.font('normal', 7.5, GREY); const pl = k.wrap(m.privacy, R - M); doc.text(pl, M, k.y, { lineHeightFactor: 1.3 }); k.y += pl.length * 10;
-  }
+  } else { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' }); }
   pdfFooter(k, m.foot.join('  |  '));
   if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
   return doc.output('blob');
@@ -1683,6 +1680,20 @@ function pdfParties(k, la, left, lb, right) {
   left.forEach((s, i) => { k.font(i ? 'normal' : 'bold', 10); k.text(s, k.M, k.y + i * 13); });
   right.forEach((s, i) => { k.font(i ? 'normal' : 'bold', 10); k.text(s, mid, k.y + i * 13); });
   k.y += Math.max(left.length, right.length, 1) * 13 + 12;
+}
+/* Label on the left, text on the right, same size for every row. */
+function pdfDefs(k, rows) {
+  rows = rows.filter(r => r[1]); if (!rows.length) return;
+  const { doc, M, R } = k, lw = 96, tw = R - M - lw;
+  k.room(40); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.line(M, k.y, R, k.y); k.y += 18;
+  rows.forEach(([label, text]) => {
+    k.font('normal', 9.5); const lines = k.wrap(text, tw);
+    k.room(Math.min(lines.length, 4) * 13 + 6);
+    k.font('bold', 9.5, GREY); k.text(label, M, k.y);
+    k.font('normal', 9.5, INK); lines.forEach((ln, i) => { if (i) k.room(13); k.doc.text(ln, M + lw, k.y); k.y += 13; });
+    k.y += 7;
+  });
+  k.y += 4;
 }
 function pdfPara(k, label, text) {
   k.font('normal', 10); const lines = k.wrap(text, k.R - k.M);
@@ -2157,7 +2168,9 @@ function settings() {
     <div class="box"><h3>Invoicing</h3>
       <div class="two"><div class="f"><label for="cra">Labor rate, $ per hour</label><input id="cra" type="number" inputmode="decimal" min="0" value="${esc(c.rate)}"></div><div class="f"><label for="ctx">Tax on materials, %</label><input id="ctx" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.tax)}"></div></div>
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
-      <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div></div>
+      <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="ces">Estimate numbers start at</label><input id="ces" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.estStart || 101)}"></div></div>
+      <p class="hint">Moving from another invoice app? Enter the next number after your last one there. Numbers never go below the highest one already used here, so there are no duplicates.</p>
+      <div class="two"><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div></div>
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
     <div class="box"><h3>Ways customers can pay</h3>
@@ -2554,7 +2567,7 @@ const F = {
     const web = $('#cwe').value.trim();
     Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: ($('#cem') || {}).value ? $('#cem').value.trim() : '', web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
-      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
+      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
       payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
       zelle: $('#czl').value.trim(), venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     putCfg(); closeSheet(); toast('Settings saved.');
