@@ -54,11 +54,30 @@ const FLAT = [], BYNAME = {};
 const KINDS = { material: 'Material', tool: 'Tool', equipment: 'Equipment', safety: 'Safety gear' };
 CATALOG.forEach(([, cat, types, kind], ci) => types.forEach(([sub, items], si) => items.forEach(str => {
   const [n, u, sizeStr] = str.split('|');
-  const sizes = sizeStr.split(',').map(p => { const i = p.lastIndexOf('='); return { z: p.slice(0, i), p: num(p.slice(i + 1)) }; });
+  const sizes = sizeStr.split(',').map(p => { const i = p.lastIndexOf('='); const v = num(p.slice(i + 1)); return { z: p.slice(0, i), p: v, base: v }; });
   const it = { fi: FLAT.length, ci, si, n, u, sizes, cat, sub, kind: kind || 'material', hay: [n, sub, cat, sizes.map(s => s.z).join(' ')].join(' ').toLowerCase() };
   FLAT.push(it); BYNAME[n.toLowerCase()] = it;
 })));
 const catalogItem = name => BYNAME[String(name || '').toLowerCase()];
+const pbKey = (n, z) => String(n).toLowerCase() + '|' + String(z || '');
+/* Apply the owner's own prices and added items from settings onto the built-in price book. */
+let PB_SIG = '';
+function applyPriceBook() {
+  const prices = (S.cfg && S.cfg.prices) || {}, mine = (S.cfg && S.cfg.myItems) || [];
+  const sig = JSON.stringify([prices, mine]); if (sig === PB_SIG) return; PB_SIG = sig;
+  for (let k = FLAT.length - 1; k >= 0; k--) { const it = FLAT[k]; if (!it.mine) continue;
+    const list = CATALOG[it.ci] && CATALOG[it.ci][2][it.si] && CATALOG[it.ci][2][it.si][1]; if (list) { const j = list.indexOf(it.str); if (j >= 0) list.splice(j, 1); }
+    FLAT.splice(k, 1); delete BYNAME[it.n.toLowerCase()]; }
+  mine.forEach(m => {
+    const ci = CATALOG.findIndex(c => c[1] === m.cat), si = ci >= 0 ? CATALOG[ci][2].findIndex(t => t[0] === m.sub) : -1;
+    if (si < 0 || !m.n || BYNAME[m.n.toLowerCase()]) return;
+    const sizes = (m.sizes && m.sizes.length ? m.sizes : [{ z: '', p: 0 }]).map(x => ({ z: String(x.z || ''), p: num(x.p), base: num(x.p) }));
+    const str = m.n.replace(/\|/g, '/') + '|' + (m.u || 'ea') + '|';
+    const it = { fi: 0, ci, si, n: m.n, u: m.u || 'ea', sizes, cat: m.cat, sub: m.sub, kind: catKind(CATALOG[ci]), mine: m.id, str, hay: [m.n, m.sub, m.cat, sizes.map(x => x.z).join(' ')].join(' ').toLowerCase() };
+    CATALOG[ci][2][si][1].push(str); FLAT.push(it); BYNAME[m.n.toLowerCase()] = it;
+  });
+  FLAT.forEach((it, i) => { it.fi = i; it.sizes.forEach(z => { const o = prices[pbKey(it.n, z.z)]; z.p = o != null && o !== '' ? num(o) : z.base; }); });
+}
 const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 0; return (it.sizes.find(s => s.z === size) || it.sizes[0]).p; };
 
 /* ================= state and saving ================= */
@@ -73,7 +92,24 @@ let DB = null, DL = null;        // shared database and downloads, when this vie
 let canWrite = null, readOnly = false, cloudFresh = false, cloudEmpty = false, loadSlow = false;
 const UNSUB = [];
 
-const sampleData = () => ({ ...window.RP_CONTENT.sample({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, sample: true } });
+/* The built-in job templates, as Services the owner can edit. */
+function tplServices() {
+  return Object.entries(TEMPLATES).map(([name, t], i) => {
+    const tasks = t.tasks.map(([n, diff, hrs], k) => ({ id: 'st' + i + '-' + k, name: n, diff, hrs }));
+    const mats = t.mats.map(([n, size, qty], k) => { const it = catalogItem(n); return { id: 'sm' + i + '-' + k, name: n, size: size || '', qty, unit: it ? it.u : 'ea' }; });
+    const hrs = round(tasks.reduce((a, x) => a + num(x.hrs), 0));
+    const matCost = mats.reduce((a, m) => a + num(m.qty) * priceOf(m.name, m.size), 0);
+    return { id: 'svc-tpl-' + i, ts: 100 + i, name, price: Math.round((hrs * num(S.cfg.rate || DEF_CFG.rate) + matCost) / 5) * 5, hrs, note: '', tasks, mats };
+  });
+}
+const sampleData = () => { const d = { ...window.RP_CONTENT.sample({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, sample: true, tplSeeded: true } }; d.flat = d.flat.concat(tplServices()); return d; };
+/* Existing data gets the templates once, as services. */
+let TPL_BUSY = false;
+function seedServices() {
+  if (TPL_BUSY || S.cfg.tplSeeded || mode === 'loading' || readOnly || cloudEmpty) return;
+  TPL_BUSY = true;
+  setTimeout(() => { const have = new Set(S.flat.map(f => String(f.name).toLowerCase())); tplServices().forEach(f => { if (!have.has(f.name.toLowerCase())) put('flat', f); }); S.cfg.tplSeeded = true; putCfg(); TPL_BUSY = false; render(); }, 0);
+}
 
 function loadLocal() {
   try { const o = JSON.parse(localStorage.getItem(DATA_KEY) || 'null'); if (o && Array.isArray(o.jobs)) return o; } catch (e) { /* storage blocked or empty */ }
@@ -352,6 +388,8 @@ function oneInventory() {
   }, 0);
 }
 function render() {
+  applyPriceBook();
+  seedServices();
   oneInventory();
   if (AUTH.show && !$('#authform')) paintAuth();
   S.jobs.forEach(jobAuto);
@@ -565,11 +603,15 @@ let SVC = null;
 function serviceForm(id) {
   const ex = id && S.flat.find(f => f.id === id);
   SVC = clone(ex || { id: uid(), ts: Date.now(), name: '', price: '', hrs: '', note: '', mats: [] });
-  SVC.mats = SVC.mats || [];
+  SVC.mats = SVC.mats || []; SVC.tasks = SVC.tasks || [];
   openSheet(() => sheetHead(ex ? 'Edit service' : 'New service') + `<form class="sb" id="svcform">
     <div class="f"><label for="svname">Service <b>*</b></label><input id="svname" data-keep required value="${esc(SVC.name)}" placeholder="Water heater replacement, 50 gal gas" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="svprice">Typical price, $</label><input id="svprice" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(SVC.price)}"></div><div class="f"><label for="svhrs">Typical time, hours</label><input id="svhrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(SVC.hrs)}"></div></div>
     <div class="f"><label for="svnote">What’s included</label><textarea id="svnote" data-keep rows="3" placeholder="Remove and haul away the old unit, install new, test and clean up">${esc(SVC.note)}</textarea></div>
+    <div class="box"><h3>Tasks</h3>
+      <div id="svtasks">${svcTasksHTML()}</div>
+      <div class="three"><div class="f span2"><label for="svtname">Task</label><input id="svtname" data-keep placeholder="Like: Shut off water, drain the tank" autocomplete="off"></div><div class="f"><label for="svthrs">Hours</label><input id="svthrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" placeholder="Auto"></div></div>
+      <div class="two" style="align-items:end"><div class="f"><label for="svtdiff">Difficulty</label><select id="svtdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="acts end"><button type="button" class="btn" data-act="svcaddtask">${ICON.plus}Add Task</button></div></div></div>
     <div class="box"><h3>Materials it takes</h3>
       <div id="svmats">${svcMatsHTML()}</div>
       <datalist id="svmatlist">${FLAT.map(it => `<option value="${esc(it.n)}">`).join('')}</datalist>
@@ -577,6 +619,11 @@ function serviceForm(id) {
       <div class="acts end"><button type="button" class="btn" data-act="svcaddmat">${ICON.plus}Add material</button></div></div>
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delsvc" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save service</button></div>
   </form>`, { form: true });
+}
+function svcTasksHTML() {
+  if (!SVC.tasks.length) return '<p class="hint">Add the usual steps. They are copied onto a job when you start it from this service, and you can change them there.</p>';
+  const hrs = round(SVC.tasks.reduce((a, t) => a + num(t.hrs), 0));
+  return SVC.tasks.map(t => `<div class="mline"><div class="tx"><div class="t">${esc(t.name)}</div><div class="s">${esc((DIFF[t.diff] || DIFF.m).label)} · ${esc(t.hrs)} h</div></div><div class="mact"><button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div></div>`).join('') + `<p class="hint">About ${hrs} h in all.</p>`;
 }
 function svcMatsHTML() {
   if (!SVC.mats.length) return '<p class="hint">Add the parts this job usually takes. Prices come from your price book so you can see what the materials cost.</p>';
@@ -725,7 +772,7 @@ function matRow(j, m) {
     : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty ? `Short ${short}` : 'Out of stock'}</button>`;
   return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${m.size ? esc(m.size) + ' · ' : ''}Need ${esc(m.qty)} ${esc(m.unit || '')}${m.used ? '' : ' · ' + have}</div></div>
-    <div class="mact">${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
+    <div class="mact">${m.used ? '' : `<span class="step sm"><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="-1" aria-label="One less">−</button><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="1" aria-label="One more">+</button></span>`}${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
 }
 function jobSheet(id) {
   const j = jobById(id); if (!j) return gone('Job');
@@ -748,7 +795,7 @@ function jobSheet(id) {
       <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}">${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num">${esc(taskWeight(t))} h</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet. Add your own below or start from a template.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
       <div class="three"><div class="f"><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f"><label for="taskhrs">Est. hours</label><input id="taskhrs" data-keep type="number" inputmode="decimal" step="0.25" min="0" placeholder="Auto"></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">Add task</button></div>
-      <div class="f"><label for="jobtpl">Add a service template</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a template to add its tasks and materials…</option>${options(Object.keys(TEMPLATES).map(k => [k, k]), '')}</select></div>
+      <div class="f"><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
     </div>
     <div class="box">
       <h3>Materials <span class="hint">${mats.length ? `${ready} in stock, ${shortCount} out of stock` : ''}</span></h3>
@@ -782,16 +829,19 @@ function addJobMat(j, it) {
   else j.mats.push({ id: uid(), name: it.name, size: it.size || '', qty: num(it.qty), unit: it.unit || 'ea', used: false });
 }
 const newTasks = tpl => tpl.tasks.map(([name, diff, hrs]) => ({ id: uid(), name, diff, hrs, done: false }));
-function applyTemplate(j, name) {
-  const tpl = TEMPLATES[name]; if (!tpl) return;
-  j.tasks = (j.tasks || []).concat(newTasks(tpl));
-  tpl.mats.forEach(([n, size, qty]) => addJobMat(j, { name: n, size, qty, unit: (catalogItem(n) || {}).u }));
+function applyTemplate(j, id) {
+  const f = S.flat.find(x => x.id === id) || S.flat.find(x => x.name === id); if (!f) return;
+  const tasks = (f.tasks || []).length ? f.tasks : num(f.hrs) ? [{ name: f.name, diff: 'm', hrs: num(f.hrs) }] : [];
+  j.tasks = (j.tasks || []).concat(tasks.map(t => ({ id: uid(), name: t.name, diff: t.diff || 'm', hrs: num(t.hrs), done: false })));
+  (f.mats || []).forEach(m => addJobMat(j, { name: m.name, size: m.size, qty: m.qty, unit: m.unit || (catalogItem(m.name) || {}).u }));
+  return f;
 }
+const svcOptions = () => sortedFlat().map(f => [f.id, f.name]);
 function jobForm(id, custId, day) {
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
   const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'open', start: day ? day + 'T08:00' : '', end: day ? day + 'T12:00' : '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   openSheet(() => sheetHead(ex ? 'Edit job' : 'Create job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
-    ${ex ? '' : `<div class="f"><label for="jt">Start from a service template</label><select id="jt" data-change="formtemplate"><option value="">None, I’ll add tasks myself</option>${options(Object.keys(TEMPLATES).map(k => [k, k]), '')}</select><span class="hint">Fills in the usual tasks and materials for that service.</span></div>`}
+    ${ex ? '' : `<div class="f"><label for="jt">Start from a service</label><select id="jt" data-change="formtemplate"><option value="">None, I’ll add tasks myself</option>${options(svcOptions(), '')}</select><span class="hint">Fills in the usual tasks and materials for that service.</span></div>`}
     <div class="f"><label for="jtitle">Job title <b>*</b></label><input id="jtitle" required maxlength="80" value="${esc(j.title)}" placeholder="Water heater swap"></div>
     <div class="f"><label for="jcid">Customer</label><select id="jcid" data-change="jobcust"><option value="">New customer, type the details below</option>${options(allCustomers().map(c => [c.id, c.name]), ex ? custIdOf(ex) : pre ? pre.id : '')}</select></div>
     <div class="two stack"><div class="f"><label for="jcust">Customer name</label><input id="jcust" value="${esc(j.customer)}" autocomplete="off"></div><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" value="${esc(j.phone)}" autocomplete="off"></div></div>
@@ -1081,17 +1131,51 @@ function itemForm(id) {
 }
 function priceBookList(query) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  applyPriceBook();
   return CATALOG.map(([, cat, types]) => {
     const body = types.map(([type, items]) => {
       const rows = items.map(s => catalogItem(s.split('|')[0])).filter(it => words.every(w => it.hay.includes(w)));
-      return rows.length ? `<div class="subh">${esc(type)}</div><div class="list">${rows.map(it => `<div class="row"><span class="grow"><span class="t">${esc(it.n)}</span><span class="s">${it.sizes.map(s => `${esc(s.z || 'One size')} ${usd(s.p)}`).join(' · ')} per ${esc(it.u)}</span></span></div>`).join('')}</div>` : '';
+      return rows.length ? `<div class="subh">${esc(type)}</div><div class="list">${rows.map(it => { const yours = it.mine || it.sizes.some(z => z.p !== z.base); return `<button class="row" data-act="pbitem" data-n="${esc(it.n)}"><span class="grow"><span class="t">${esc(it.n)}</span><span class="s">${it.sizes.map(s => `${esc(s.z || 'One size')} ${usd(s.p)}`).join(' · ')} per ${esc(it.u)}</span></span>${it.mine ? '<span class="pill paid">Added</span>' : yours ? '<span class="pill paid">Your price</span>' : ''}</button>`; }).join('')}</div>` : '';
     }).join('');
     return body ? `<details class="grp"${words.length ? ' open' : ''}><summary>${esc(cat)}<span>${plural(types.length, 'type')}</span></summary>${body}</details>` : '';
   }).join('') || '<div class="empty">Nothing in the price book matches that.</div>';
 }
+let PBQ = '', PBE = null;
+/* Edit one price book item: your own price per size, or a whole item you added. */
+function pbForm(name) {
+  applyPriceBook();
+  const it = name && catalogItem(name);
+  if (name && !it) return;
+  const mine = it && it.mine ? (S.cfg.myItems || []).find(m => m.id === it.mine) : null;
+  const custom = !it || !!mine;
+  const firstCat = Math.max(0, CATALOG.findIndex(c => catKind(c) === 'material'));
+  PBE = custom ? clone(mine || { id: uid(), n: '', u: 'ea', cat: CATALOG[firstCat][1], sub: CATALOG[firstCat][2][0][0], sizes: [{ z: '', p: '' }] })
+    : { builtin: it.n, sizes: it.sizes.map(z => ({ z: z.z, p: z.p !== z.base ? z.p : '', base: z.base })) };
+  openSheet(() => {
+    const ci = custom ? Math.max(0, CATALOG.findIndex(c => c[1] === PBE.cat)) : -1;
+    return sheetHead(custom ? (mine ? 'Edit Item' : 'Add Item') : 'Edit Price') + `<form class="sb" id="pbform">
+    ${custom ? `<div class="f"><label for="pbn">Item name <b>*</b></label><input id="pbn" data-keep required value="${esc(PBE.n)}" placeholder="Like: Fluidmaster 400H fill valve" autocomplete="off"></div>
+      <div class="two"><div class="f"><label for="pbcat">Category</label><select id="pbcat" data-change="pbcat">${options(CATALOG.map(c => [c[1], c[1] + (catKind(c) !== 'material' ? ' (' + KINDS[catKind(c)] + ')' : '')]), PBE.cat)}</select></div>
+      <div class="f"><label for="pbsub">Type</label><select id="pbsub">${options(CATALOG[ci][2].map(t => [t[0], t[0]]), PBE.sub)}</select></div></div>
+      <div class="f"><label for="pbu">Sold by</label><select id="pbu">${options(UNITS.map(u => [u, u]), PBE.u)}</select></div>`
+      : `<div class="card" style="padding:12px 14px"><div class="t"><b>${esc(it.n)}</b></div><div class="hint">${esc(it.cat)} › ${esc(it.sub)} · per ${esc(it.u)}</div></div>
+      <p class="hint">Type your price for any size. Leave it blank to use the standard price shown.</p>`}
+    <div class="box"><h3>${custom ? 'Sizes and Prices' : 'Your Prices'}</h3>
+      ${PBE.sizes.map((z, i) => `<div class="two" style="align-items:end">${custom ? `<div class="f"><label for="pbz${i}">Size</label><input id="pbz${i}" data-keep value="${esc(z.z)}" placeholder="${i ? '3/4' : 'Blank if one size'}"></div>` : `<div class="f"><span class="lab">Size</span><div style="padding:12px 0"><b>${esc(z.z || 'One size')}</b></div></div>`}
+        <div class="f"><label for="pbp${i}">Price, $</label><input id="pbp${i}" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(z.p)}" placeholder="${custom ? '0.00' : 'Standard ' + usd(z.base)}"></div></div>`).join('')}
+      ${custom ? '<div class="acts"><button type="button" class="btn" data-act="pbsize">' + ICON.plus + 'Add Size</button></div>' : ''}</div>
+    <div class="acts end">${mine ? `<button type="button" class="btn d" data-act="pbdel" style="margin-right:auto">Delete</button>` : !custom && it.sizes.some(z => z.p !== z.base) ? `<button type="button" class="btn" data-act="pbreset" style="margin-right:auto">Use Standard Prices</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`; }, { form: true, live: true });
+}
+function pbRead() {
+  PBE.sizes.forEach((z, i) => { const zi = $('#pbz' + i), pi = $('#pbp' + i); if (zi) z.z = zi.value.trim(); if (pi) z.p = pi.value; });
+  if ($('#pbn')) { PBE.n = $('#pbn').value.trim(); PBE.cat = $('#pbcat').value; PBE.sub = $('#pbsub').value; PBE.u = $('#pbu').value; }
+}
+function pbDone(msg) { PB_SIG = ''; putCfg(); applyPriceBook(); back(); refreshSheet(); toast(msg); }
 function priceBook() {
-  openSheet(() => sheetHead('Materials price book') + `<div class="sb"><p class="hint">${FLAT.length} common plumbing materials in ${CATALOG.length} categories, with rough retail prices for quoting. Pick from these when you add materials to a job, an invoice or an inventory.</p>
-    <div class="search" style="margin:0">${ICON.search}<input id="pbq" type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book"></div><div id="pblist">${priceBookList('')}</div></div>`);
+  openSheet(() => sheetHead('Price Book') + `<div class="sb"><p class="hint">${FLAT.length} materials and tools with the prices used when you add them to a job, invoice, service or inventory. Tap any item to set your own price. Add anything that is missing.</p>
+    <div class="acts"><button class="btn p" data-act="pbnew">${ICON.plus}Add Item</button></div>
+    <div class="search" style="margin:0">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
 }
 function shoppingSheet() {
   openSheet(() => { const need = toBuy(); return sheetHead('Shopping list') + `<div class="sb">
@@ -2076,7 +2160,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2238,6 +2322,14 @@ const A = {
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
+  matqty: el => { const j = jobById(el.dataset.id), m = j && (j.mats || []).find(x => x.id === el.dataset.m); if (!m || m.used) return; m.qty = Math.max(0, round(num(m.qty) + num(el.dataset.d))); if (!m.qty) j.mats = j.mats.filter(x => x !== m); put('jobs', j); refreshSheet(); },
+  svcaddtask: () => { const n = $('#svtname').value.trim(); if (!n) { $('#svtname').focus(); return; } SVC.tasks.push({ id: uid(), name: n, diff: $('#svtdiff').value, hrs: num($('#svthrs').value) || DIFF[$('#svtdiff').value].hrs }); $('#svtname').value = ''; $('#svthrs').value = ''; $('#svtasks').innerHTML = svcTasksHTML(); $('#svtname').focus(); },
+  svcdeltask: el => { SVC.tasks = SVC.tasks.filter(t => t.id !== el.dataset.t); $('#svtasks').innerHTML = svcTasksHTML(); },
+  pbitem: el => pbForm(el.dataset.n),
+  pbnew: () => pbForm(),
+  pbsize: () => { pbRead(); PBE.sizes.push({ z: '', p: '' }); refreshSheet(); },
+  pbreset: () => { const p = S.cfg.prices || {}; PBE.sizes.forEach(z => { delete p[pbKey(PBE.builtin, z.z)]; }); S.cfg.prices = p; pbDone('Back to standard prices.'); },
+  pbdel: el => { if (!sure(el, 'Tap again to delete')) return; S.cfg.myItems = (S.cfg.myItems || []).filter(m => m.id !== PBE.id); pbDone('Item deleted from the price book.'); },
   vmatall: () => $$('.vmat').forEach(c => { c.checked = true; }),
   vmatnone: () => $$('.vmat').forEach(c => { c.checked = false; }),
   vmatuse: el => {
@@ -2291,7 +2383,7 @@ const C = {
     put('jobs', j); refreshSheet();
     if (t.done && progress(j).pct === 100 && j.status !== 'done') toast('All tasks done. Set the job to Completed to wrap it up.');
   },
-  jobtemplate: el => { const j = jobById(el.dataset.id); if (!j || !el.value) return; applyTemplate(j, el.value); put('jobs', j); toast(`Added the ${el.value} template.`); refreshSheet(); },
+  jobtemplate: el => { const j = jobById(el.dataset.id); if (!j || !el.value) return; const f = applyTemplate(j, el.value); put('jobs', j); toast(`Added ${f ? f.name : 'the service'}. Change anything you need for this job.`); refreshSheet(); },
   jobcust: el => { const c = custById(el.value); if (!c) return; $('#jcust').value = c.name; $('#jphone').value = c.phone || ''; if (c.address && !$('#jaddr').value.trim()) $('#jaddr').value = c.address; },
   restockloc: el => { UI.restockLoc = el.value; refreshSheet(); },
   repperiod: el => { repRange(); REP.period = el.value; refreshSheet(); },
@@ -2319,9 +2411,10 @@ const C = {
   tmrole: el => { const f = $('#tmotherf'); if (f) f.hidden = el.value !== 'Other'; },
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
-  formtemplate: el => { const t = $('#jtitle'); if (el.value && !t.value.trim()) t.value = el.value; },
+  formtemplate: el => { const t = $('#jtitle'), f = S.flat.find(x => x.id === el.value); if (f && !t.value.trim()) t.value = f.name; },
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
+C.pbcat = el => { pbRead(); const c = CATALOG.find(x => x[1] === el.value); PBE.cat = el.value; PBE.sub = c ? c[2][0][0] : ''; refreshSheet(); };
 const CHANGE_SAVES = new Set(['cartcheck', 'jobstatus', 'tasktoggle', 'jobtemplate']);
 const viewOnly = () => { toast('You have view-only access. Ask the owner for edit access to make changes.'); };
 
@@ -2332,6 +2425,19 @@ function syncJobMats(j, v) {
   (v.lines || []).forEach(l => { const m = j.mats.find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); if (!m) j.mats.push({ id: uid(), name: l.name, size: l.size, qty: num(l.qty), unit: l.unit, used: false }); else if (!m.used && num(l.qty) > num(m.qty)) m.qty = num(l.qty); });
 }
 const F = {
+  pbform: () => {
+    pbRead();
+    if (PBE.builtin) {
+      const p = S.cfg.prices = { ...(S.cfg.prices || {}) };
+      PBE.sizes.forEach(z => { const k = pbKey(PBE.builtin, z.z); if (String(z.p).trim() === '' || num(z.p) === z.base) delete p[k]; else p[k] = r2(z.p); });
+      return pbDone('Your prices are saved.');
+    }
+    if (!PBE.n) { toast('Give the item a name.'); return; }
+    const clash = catalogItem(PBE.n); if (clash && clash.mine !== PBE.id) { toast('That name is already in the price book. Tap it to set your price.'); return; }
+    PBE.sizes = PBE.sizes.filter((z, i) => i === 0 || z.z || String(z.p).trim()).map(z => ({ z: z.z, p: r2(z.p) }));
+    const list = (S.cfg.myItems || []).filter(m => m.id !== PBE.id); list.push(PBE); S.cfg.myItems = list;
+    pbDone('Added to the price book.');
+  },
   equipform: f => {
     const base = (EQP && EQP.base) || {};
     put('equip', { ...base, id: f.dataset.id, kind: $('#ekind').value, brand: $('#ebrand').value.trim(), model: $('#emodel').value.trim(), serial: $('#eserial').value.trim(), installed: $('#einst').value, warranty: $('#ewar').value, notes: $('#enotes').value.trim(), photo: safeImg(EQP && EQP.photo) });
@@ -2450,7 +2556,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'jobq') { UI.jobQuery = el.value; $('#joblist').innerHTML = jobList(); }
   else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups();  }
-  else if (el.id === 'pbq') $('#pblist').innerHTML = priceBookList(el.value);
+  else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
   else if (el.id === 'custq') { custQuery = el.value; $('#custlist').innerHTML = custList(); }
   else if (el.dataset.pkq) { const id = el.dataset.pkq; PK[id].query = el.value; document.getElementById('pkr-' + id).innerHTML = pkResults(id); }
   else if (el.dataset.pkv) PK[el.dataset.pkv][el.dataset.k] = el.value;
