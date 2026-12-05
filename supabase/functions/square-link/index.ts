@@ -29,7 +29,7 @@ async function locationId() {
 }
 
 Deno.serve(async req => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...CORS, 'Access-Control-Allow-Headers': req.headers.get('Access-Control-Request-Headers') || CORS['Access-Control-Allow-Headers'], 'Access-Control-Max-Age': '86400' } });
   if (req.method === 'GET') {
     // Open this URL in a browser to check the Square side without showing any keys.
     let sq = 'not checked';

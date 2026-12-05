@@ -994,7 +994,8 @@ function invSheet(id) {
       <div class="acts"><span class="grow"></span><button class="btn" data-act="addpay" data-id="${e}">Record part payment</button><button class="btn ok" data-act="payfull" data-id="${e}">Paid in full</button></div>
       <p class="hint">Paid in full records the whole ${usd(t.balance)} by the method and date above and stamps the invoice PAID. For a deposit or part payment, change the amount and tap Record part payment.</p>` : ''}
     </div>`;
-  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? '#' + v.num : '(no number yet)')}`) + `<div class="sb">
+  if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
+  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? '#' + v.num : '(no number yet)')}`) + `<div class="sb">${sqStatus(v)}
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`} Send a friendly reminder with the balance and ways to pay.</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
@@ -1169,7 +1170,8 @@ function sqStatus(v) {
     : link ? `<span class="pill paid">Square</span> Card link ready for ${usd(v.sq.amount)}. It’s in the Card tile on the invoice, and the invoice marks itself paid when the customer pays.`
     : SQ.busy.has(v.id) ? 'Making the Square card link for this balance…'
     : SQ.err.has(v.id) ? `<b>Square link didn’t work:</b> ${esc(SQ.err.get(v.id))} <button class="link" data-act="sqretry" data-id="${e}">Try Again</button>`
-    : invTotals(v).balance < 1 ? '' : `<button class="link" data-act="sqretry" data-id="${e}">Make Square Card Link</button>`;
+    : invTotals(v).balance < 1 ? `No Square card link yet: the balance is ${usd(invTotals(v).balance)}, and Square needs at least $1.00 due. Add the work or parts to this invoice first.`
+    : `<button class="link" data-act="sqretry" data-id="${e}">Make Square Card Link</button>`;
   return say ? `<p class="hint sqline" id="sqmsg">${say}</p>` : '';
 }
 function docModel(v) {
@@ -1330,6 +1332,17 @@ function paintSlot(el) {
 }
 document.addEventListener('input', e => paintSlot(e.target)); document.addEventListener('change', e => paintSlot(e.target));
 const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
+/* Erasing everything needs the owner's password (or typing ERASE where there are no accounts). */
+function doWipe() { replaceAll(freshData(S.flat.length ? S.flat : tplServices(), { ...S.cfg })); UI.loc = 'all'; closeSheet(); toast('Jobs, invoices, customers, stock and time cards cleared. Services and settings kept.'); }
+function wipeSheet() {
+  const acct = !!(SB.client && SB.session);
+  openSheet(() => sheetHead('Clear All Data') + `<form class="sb" id="wipeform">
+    <p class="hint">This permanently erases every job, invoice, estimate, customer, inventory item, photo and time card, for everyone on the team. Your settings, services and crew records stay. It can’t be undone, so download a backup first if you might need anything.</p>
+    ${acct ? `<div class="f"><label for="wipepass">Your password <b>*</b></label><input id="wipepass" type="password" autocomplete="current-password"><span class="hint">The password you sign in with as ${esc(SB.session.user.email || '')}.</span></div>`
+      : `<div class="f"><label for="wipepass">Type ERASE to confirm <b>*</b></label><input id="wipepass" autocomplete="off" autocapitalize="characters"></div>`}
+    <p class="hint err" id="wipemsg"></p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn d" type="submit">Erase Everything</button></div></form>`, { form: true });
+}
 function waysSheet() {
   openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Leave a line blank to hide it.</p>
     ${payFieldsHTML(S.cfg)}
@@ -2645,14 +2658,14 @@ function settings() {
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
       <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
-      <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipe">Clear all data</button></div></div>
+      <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipeask">Clear all data</button></div></div>
     ${SB.client && SB.session ? `<div class="box"><h3>Account</h3><p class="hint">Signed in as ${esc(SB.session.user.email || '')}${SB.me && SB.me.is_owner ? ', owner' : ''}.</p><div class="acts"><button type="button" class="btn" data-act="signout">Sign Out</button></div></div>` : ''}
   </form>`, { form: true });
 }
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'sqretry', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2888,7 +2901,7 @@ const A = {
   pdfbiz: el => download(el, businessPDF, 'Rowland-Plumbing-services.pdf'),
   copybiz: () => copyText($('#bizmsg').value, 'Message copied. Paste it into a text or email.'),
   loadsample: el => { if ((S.jobs.length || S.items.length) && !sure(el, 'Tap again to replace everything')) return; replaceAll(sampleData()); cloudEmpty = false; closeSheet(); toast('Sample data loaded.'); },
-  wipe: el => { if (!sure(el, 'Tap again to clear everything')) return; replaceAll(freshData(S.flat.length ? S.flat : tplServices(), { ...S.cfg })); UI.loc = 'all'; closeSheet(); toast('Jobs, invoices, customers, stock and time cards cleared. Services and settings kept.'); },
+  wipeask: () => isOwner() && wipeSheet(),
   startfresh: () => { replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); cloudEmpty = false; UI.loc = 'all'; render(); toast('Ready for your first real job.'); }
 };
 
@@ -2986,6 +2999,17 @@ const F = {
     if (!ex || brk !== breakMins(ex)) { rec.breakMin = brk; rec.breaks = []; }
     if (!rec.out) { delete rec.out; if (punches().some(x => x.who === rec.who && !x.out && x.id !== rec.id)) { toast('They already have an open shift. Add a clock out time.'); return; } }
     put('punches', rec); back(); repaintTop(); render(); toast(ex ? 'Time updated.' : 'Time added.');
+  },
+  wipeform: async () => {
+    if (!isOwner()) return;
+    const val = $('#wipepass').value, msg = t => { const el = $('#wipemsg'); if (el) el.textContent = t; };
+    if (!val) { msg('Enter your password.'); return; }
+    if (SB.client && SB.session) {
+      msg('Checking your password…');
+      const { error } = await SB.client.auth.signInWithPassword({ email: SB.session.user.email, password: val });
+      if (error) { msg('That password isn’t right. Nothing was erased.'); $('#wipepass').value = ''; return; }
+    } else if (val.trim().toUpperCase() !== 'ERASE') { msg('Type ERASE to confirm. Nothing was erased.'); return; }
+    doWipe();
   },
   inviteform: () => {
     const v = id => (($('#' + id) || {}).value || '').trim();
