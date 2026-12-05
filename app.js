@@ -1123,7 +1123,7 @@ function paidHow(v) {
 }
 function payWays(c, num, tiles) {
   const off = c.payOff || {}, out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
-  if (!off.card) { const has = /^https:\/\//.test(c.payLink || ''); out.push(has ? { k: 'Card', label: 'Pay by card with Square', v: (tiles ? 'Secure Square checkout' : 'Pay securely with Square.') + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') + (tiles ? '' : ' Link:'), link: c.payLink }
+  if (!off.card) { const has = /^https:\/\//.test(c.payLink || ''); out.push(has ? { k: 'Card', label: 'Pay by Card', v: (tiles ? 'Secure Square checkout' : 'Pay securely with Square.') + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') + (tiles ? '' : ' Link:'), link: c.payLink }
     : { k: 'Card', v: (tiles ? `Secure Square checkout. Call or text ${c.phone || 'us'} for your card link` : `Call or text ${c.phone || 'us'} and we’ll send a secure Square card link.`) + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') }); }
   if (!off.zelle && (c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
   const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh && !off.venmo) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
