@@ -62,7 +62,7 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
-const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: '', cashapp: '', checkTo: '', checkMail: '' };
+const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: '', cashapp: '', checkTo: '', checkMail: '', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
@@ -318,6 +318,7 @@ function restoreFocus(f) {
   if (f.sel) try { el.setSelectionRange(f.sel[0], f.sel[1]); } catch (e) { /* not a text field */ }
 }
 function render() {
+  if (AUTH.show && !$('#authform')) paintAuth();
   S.jobs.forEach(jobAuto);
   const drafts = S.invoices.filter(v => v.status === 'draft');
   if (drafts.length && mode !== 'loading' && !readOnly) setTimeout(() => drafts.forEach(v => { v.status = 'unpaid'; if (!v.num) v.num = nextNum(false); v.sentOn = v.sentOn || today(); put('invoices', v); }), 0);
@@ -1893,6 +1894,79 @@ async function onEquipPhoto(el) {
   const box = $('#eqphoto'); if (box) box.innerHTML = equipPhotoHTML();
 }
 
+/* ================= sign in (ready for Supabase) ================= */
+/* The screen is built now; it starts guarding the app once the shared database is connected. Until then it opens from an
+   invite link or from Settings, and Continue goes straight into the app on this phone. */
+const AUTH = { show: false, mode: 'in', email: '', err: '', msg: '', invite: null, preview: false };
+const ROLES = ['Owner', 'Office', 'Crew lead', 'Crew', 'Apprentice', 'Other'];
+function readInvite() {
+  try {
+    const q = new URLSearchParams(location.search), code = q.get('invite'); if (!code) return null;
+    return { code, name: (q.get('n') || '').slice(0, 60), role: (q.get('r') || '').slice(0, 40) };
+  } catch (e) { return null; }
+}
+function authHTML() {
+  const up = AUTH.mode === 'up', inv = AUTH.invite, c = S.cfg;
+  return `<div class="auth-in">
+    <div class="auth-logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
+    <h1>${up ? 'Create your account' : 'Welcome to RP Management'}</h1>
+    ${inv ? `<p class="cnote"><b>You’re invited to join ${esc(c.company)}${inv.role ? ' as ' + esc(inv.role) : ''}.</b> ${up ? 'Create your account to join the team.' : 'Sign in, or create an account, to join.'}</p>`
+      : `<p>${up ? 'Everyone on the team uses their own email and password.' : 'Sign in to see your jobs, invoices and stock.'}</p>`}
+    ${AUTH.msg ? `<p class="cnote">${esc(AUTH.msg)}</p>` : ''}${AUTH.err ? `<p class="cerr" role="alert">${esc(AUTH.err)}</p>` : ''}
+    <form id="authform" class="auth-form" novalidate>
+      ${up ? `<div class="f"><label for="authname">Your name</label><input id="authname" autocomplete="name" value="${esc(inv ? inv.name : '')}" placeholder="First and last name"></div>` : ''}
+      <div class="f"><label for="authemail">Email</label><input id="authemail" type="email" inputmode="email" autocapitalize="off" autocomplete="username" value="${esc(AUTH.email)}" placeholder="name@example.com"></div>
+      <div class="f"><label for="authpass">Password</label><span class="passbox"><input id="authpass" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'At least 8 characters' : ''}"><button type="button" class="passeye" data-act="passshow" aria-pressed="false" aria-label="Show password">Show</button></span></div>
+      <div class="authseg" role="group" aria-label="What would you like to do?"><button type="button" data-act="authmode" data-m="up" aria-pressed="${up}">Create account</button><button type="button" data-act="authmode" data-m="in" aria-pressed="${!up}">Sign in</button></div>
+      <button type="submit" class="btn p big">${up ? 'Create account' : 'Sign in'}</button>
+    </form>
+    ${up ? '' : '<button class="link" data-act="authforgot" style="align-self:center">Forgot your password?</button>'}
+    <p class="hint" style="text-align:center">${esc(c.company)}${c.phone ? ' · ' + esc(c.phone) : ''}</p>
+  </div>`;
+}
+function showAuth(on) {
+  AUTH.show = on; const el = $('#auth');
+  if (!el) return;
+  el.hidden = !on; document.body.classList.toggle('authing', on);
+  if (on) { el.innerHTML = authHTML(); el.scrollTop = 0; }
+}
+const paintAuth = () => { if (AUTH.show) { const em = $('#authemail'); if (em) AUTH.email = em.value.trim(); $('#auth').innerHTML = authHTML(); } };
+
+/* ================= team and invites ================= */
+const team = () => Array.isArray(S.cfg.team) ? S.cfg.team : [];
+const SITE_URL = 'https://solomonrowland.github.io/rowlandplumbing/';
+const inviteLink = m => `${window.claude || !/^https?:$/.test(location.protocol) ? SITE_URL : location.origin + location.pathname}?invite=${encodeURIComponent(m.code)}&n=${encodeURIComponent(m.name)}&r=${encodeURIComponent(m.role)}`;
+const inviteMsg = m => `Hi ${m.name.split(/\s+/)[0]}, ${(S.cfg.owner || '').split(/\s+/)[0] || 'we'} added you to RP Management for ${S.cfg.company} as ${m.role}. Open this link to set up your account: ${inviteLink(m)}`;
+function teamBox() {
+  const list = team();
+  return `<div class="box"><h3>Team</h3>
+    <p class="hint">Invite your crew to use RP Management. Everyone has the same access for now.</p>
+    <div class="list">${list.map(m => `<button type="button" class="row" data-act="teammate" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc(m.contact || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${m.status === 'joined' ? 'Joined' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
+      || '<div class="empty">No one invited yet.</div>'}</div>
+    <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Invite user</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
+}
+let INV = null;
+function inviteForm(id) {
+  const ex = id && team().find(m => m.id === id);
+  INV = ex ? clone(ex) : { id: uid(), code: Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), name: '', contact: '', role: 'Crew', status: 'invited', invitedOn: today() };
+  const roleSel = ROLES.includes(INV.role) ? INV.role : 'Other';
+  openSheet(() => sheetHead(ex ? 'Team member' : 'Invite user') + `<form class="sb" id="inviteform">
+    <div class="f"><label for="tmname">Name <b>*</b></label><input id="tmname" data-keep value="${esc(INV.name)}" placeholder="First and last name" autocomplete="off"></div>
+    <div class="f"><label for="tmcontact">Phone or email <b>*</b></label><input id="tmcontact" data-keep value="${esc(INV.contact)}" placeholder="(407) 555-0100 or name@email.com" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="tmrole">Position</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select></div>
+      <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div></div>
+    <p class="hint">Position is a label for now. Everyone keeps the same access until you decide some people should see less.</p>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create invite'}</button></div>
+    ${ex ? `<div class="box"><h3>Invite link</h3>${inviteSendHTML(ex)}</div>` : ''}
+  </form>`, { form: true });
+}
+function inviteSendHTML(m) {
+  const email = /@/.test(m.contact), tel = email ? '' : telHref(m.contact), body = encodeURIComponent(inviteMsg(m));
+  return `<p class="hint" style="word-break:break-all">${esc(inviteLink(m))}</p>
+    <div class="acts">${tel ? `<a class="btn p" href="sms:${esc(tel)}?&body=${body}">Text invite</a>` : `<a class="btn" href="sms:?&body=${body}">Text invite</a>`}<a class="btn${email ? ' p' : ''}" href="mailto:${email ? esc(m.contact) : ''}?subject=${encodeURIComponent('Join ' + S.cfg.company + ' on RP Management')}&body=${body}">Email invite</a><button type="button" class="btn" data-act="copyinvite" data-id="${esc(m.id)}">Copy link</button></div>`;
+}
+function saveTeam(list) { S.cfg.team = list; putCfg(); }
+
 /* ================= settings ================= */
 function settings() {
   const c = S.cfg, where = mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
@@ -1920,6 +1994,7 @@ function settings() {
       <div class="f"><label for="cqt">Terms printed on every estimate</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
       <div class="f"><label for="cwa">Warranty note printed on completion reports</label><textarea id="cwa" rows="3" placeholder="Your own warranty wording. Left blank, reports print without one.">${esc(c.warranty)}</textarea></div></div>
     <div class="box"><h3>Services</h3><p class="hint">${plural(S.flat.length, 'service')} with typical prices. They live in the Directory tab now.</p><div class="acts"><button type="button" class="btn" data-act="flatlist">Open services</button></div></div>
+    ${teamBox()}
     <div class="box"><h3>Crew</h3><div class="f"><label for="cwg">Crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div><div class="f"><label for="ccr">One name per line</label><textarea id="ccr" rows="4">${esc((c.crew || []).join('\n'))}</textarea></div></div>
     <div class="acts end"><button class="btn p" type="submit">Save settings</button></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
@@ -1932,7 +2007,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: shoppingSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -1984,6 +2059,14 @@ const A = {
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
   taxreport: taxSheet, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
+  invite: () => inviteForm(), teammate: el => inviteForm(el.dataset.id),
+  copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
+  delteam: el => { if (!sure(el, 'Tap again to remove')) return; saveTeam(team().filter(m => m.id !== el.dataset.id)); back(); toast('Removed from the team.'); },
+  authpreview: () => { AUTH.preview = true; AUTH.mode = 'in'; AUTH.err = ''; AUTH.msg = ''; AUTH.invite = null; closeSheet(); showAuth(true); },
+  authmode: el => { AUTH.mode = el.dataset.m; AUTH.err = ''; paintAuth(); },
+  passshow: el => { const i = $('#authpass'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; el.textContent = on ? 'Hide' : 'Show'; el.setAttribute('aria-pressed', on); },
+  authforgot: () => { AUTH.err = ''; AUTH.msg = 'Password reset emails start working once accounts are switched on.'; paintAuth(); },
+  authskip: () => { showAuth(false); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the link */ } },
   dirtab: el => { UI.dir = el.dataset.k; saveUI(); render(); },
   newsvc: () => serviceForm(), svc: el => serviceForm(el.dataset.id),
   svcaddmat: () => {
@@ -2126,6 +2209,7 @@ const C = {
   repperiod: el => { repRange(); REP.period = el.value; refreshSheet(); },
   repdates: () => { REP.from = $('#repfrom').value; REP.to = $('#repto').value; refreshSheet(); },
   invtot: () => paintTotals(),
+  tmrole: el => { const f = $('#tmotherf'); if (f) f.hidden = el.value !== 'Other'; },
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
   formtemplate: el => { const t = $('#jtitle'); if (el.value && !t.value.trim()) t.value = el.value; },
@@ -2150,6 +2234,25 @@ const F = {
     const name = $('#svname').value.trim(); if (!name) { $('#svname').focus(); return; }
     put('flat', { ...SVC, name, price: r2($('#svprice').value), hrs: num($('#svhrs').value) || '', note: $('#svnote').value.trim() });
     SVC = null; back(); toast('Service saved.');
+  },
+  inviteform: () => {
+    const name = $('#tmname').value.trim(), contact = $('#tmcontact').value.trim();
+    if (!name) { $('#tmname').focus(); return; }
+    if (!contact) { toast('Add a phone number or email so you can send the invite.'); $('#tmcontact').focus(); return; }
+    const sel = $('#tmrole').value, role = sel === 'Other' ? ($('#tmother').value.trim() || 'Other') : sel;
+    const was = team().some(m => m.id === INV.id), m = { ...INV, name, contact, role };
+    saveTeam(was ? team().map(x => x.id === m.id ? m : x) : [...team(), m]);
+    if (was) { back(); toast('Saved.'); return; }
+    back(); inviteForm(m.id); toast('Invite ready. Send it by text or email.');
+  },
+  authform: () => {
+    const em = $('#authemail').value.trim(), pw = $('#authpass').value; AUTH.email = em; AUTH.msg = ''; AUTH.err = '';
+    if (AUTH.mode === 'up' && !($('#authname').value || '').trim()) AUTH.err = 'Add your name.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) AUTH.err = 'That email doesn’t look right.';
+    else if (pw.length < (AUTH.mode === 'up' ? 8 : 1)) AUTH.err = AUTH.mode === 'up' ? 'Use a password with at least 8 characters.' : 'Enter your password.';
+    else AUTH.msg = 'Accounts switch on once RP Management is connected to its shared database. Tap Continue to use the app on this phone for now.';
+    paintAuth();
+    if (AUTH.msg) { const f = $('#authform'); if (f && !$('[data-act=authskip]')) f.insertAdjacentHTML('afterend', '<button class="btn" data-act="authskip">Continue</button>'); }
   },
   custform: f => {
     const name = $('#cname').value.trim(); if (!name) { $('#cname').focus(); return; }
@@ -2311,6 +2414,7 @@ function startCloud(db) {
 }
 async function start() {
   $('#mark').src = window.RP_MARK;
+  AUTH.invite = readInvite(); if (AUTH.invite) { AUTH.mode = 'up'; setTimeout(() => showAuth(true), 0); }
   const h = location.hash.slice(1); if (TABS.includes(h)) UI.tab = h;
   const claude = window.claude;
   if (!claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is a bonus */ });

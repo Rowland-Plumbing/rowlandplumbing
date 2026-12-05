@@ -139,6 +139,25 @@ main{max-width:1152px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-ri
 .viewsw{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--panel2);padding:4px;border-radius:14px;margin-bottom:12px}
 .viewsw button{border:0;background:none;border-radius:10px;min-height:40px;font-weight:700;font-size:15px;color:var(--mute)}
 .viewsw button[aria-pressed=true]{background:var(--bg);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.auth{position:fixed;inset:0;z-index:80;background:var(--bg);overflow-y:auto;display:flex;justify-content:center}
+.auth[hidden]{display:none}
+[hidden]{display:none!important}
+body.authing{overflow:hidden}
+.auth-in{width:100%;max-width:440px;padding:calc(env(safe-area-inset-top) + 40px) 24px 32px;display:flex;flex-direction:column;gap:16px}
+.auth-logo{background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px 22px;align-self:flex-start}
+.auth-logo img{display:block;height:46px;width:auto}
+.auth h1{font-family:var(--disp);font-size:32px;line-height:1.1;margin:4px 0 0}
+.auth p{margin:0;color:var(--mute);line-height:1.5}
+.auth .cnote{background:var(--panel2);color:var(--ink);border-radius:12px;padding:10px 12px}
+.auth .cerr{background:var(--redbg);color:var(--red);border-radius:12px;padding:10px 12px}
+.auth-form{display:grid;gap:14px}
+.passbox{position:relative;display:block}
+.passbox input{padding-right:70px}
+.passeye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;font-weight:700;color:var(--brand);padding:8px 10px}
+.authseg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--panel2)}
+.authseg button{border:0;background:none;min-height:42px;border-radius:10px;font-size:15px;font-weight:700;color:var(--mute)}
+.authseg button[aria-pressed=true]{background:var(--bg);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.btn.big{min-height:52px;font-size:17px;width:100%;justify-content:center}
 .dirtabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--panel2);padding:4px;border-radius:14px;margin-bottom:14px}
 .dirtabs button{border:0;background:none;border-radius:10px;min-height:42px;font-weight:700;font-size:15px;color:var(--mute);white-space:nowrap}
 .dirtabs button .c{font-weight:600;font-size:12px;opacity:.7}
@@ -379,6 +398,7 @@ details.more>div{margin-top:8px}
 
 <main id="view"><div class="loading"><p>Loading RP Management…</p></div></main>
 
+<div id="auth" class="auth" hidden></div>
 <nav class="tabs" aria-label="Sections">
   <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
   <button data-tab="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-40 12 12)"><path d="M5 3.5h9.5l3 2v3h-3l-1 -.5H5z"/><path d="M10 9v11.5a1.25 1.25 0 0 0 2.5 0V9"/></g></svg>Jobs</button>
@@ -389,9 +409,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612050545"></script>
-<script src="catalog.js?v=202612050545"></script>
-<script src="content.js?v=202612050545"></script>
-<script src="app.js?v=202612050545"></script>
+<script src="assets.js?v=202612051300"></script>
+<script src="catalog.js?v=202612051300"></script>
+<script src="content.js?v=202612051300"></script>
+<script src="app.js?v=202612051300"></script>
 </body>
 </html>
