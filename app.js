@@ -514,12 +514,12 @@ function jobList() {
   const rank = { scheduled: 0, open: 1, done: 2, cancelled: 3 };   // booked jobs first, finished ones last and newest first
   const list = S.jobs.filter(f).filter(j => !q || [j.title, j.customer, j.address, j.desc, (j.crew || []).join(' ')].join(' ').toLowerCase().includes(q))
     .sort((a, b) => rank[a.status] - rank[b.status] || (isLive(a) ? byStart(a, b) : byStart(b, a)));
-  return list.map(jobCard).join('') || `<div class="card empty">${q ? 'No jobs match that search.' : 'No jobs here yet. Tap Create job to add one.'}</div>`;
+  return list.map(jobCard).join('') || `<div class="card empty">${q ? 'No jobs match that search.' : 'No jobs here yet. Tap + New Job to add one.'}</div>`;
 }
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
   const cal = UI.jobView === 'calendar', calHtml = cal ? vCalendar() : '';
-  return `<div class="head"><h1>Jobs</h1><div class="acts">${cal ? `<button class="btn p" data-act="newjob" data-day="${esc(UI.calDay || today())}">${ICON.plus}Job on ${esc(shortLong(UI.calDay || today()))}</button>` : `<button class="btn p" data-act="newjob">${ICON.plus}Create job</button>`}</div></div>
+  return `<div class="head"><h1>Jobs</h1><div class="acts">${cal ? `<button class="btn p" data-act="newjob" data-day="${esc(UI.calDay || today())}">${ICON.plus}New Job on ${esc(shortLong(UI.calDay || today()))}</button>` : `<button class="btn p" data-act="newjob">${ICON.plus}New Job</button>`}</div></div>
   <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${!cal}">List</button><button data-act="jobview" data-k="calendar" aria-pressed="${cal}">Calendar</button></div>
   ${cal ? calHtml : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
@@ -540,7 +540,7 @@ function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="taxreport">Reports</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="newquote">${ICON.plus}Estimate</button><button class="btn p" data-act="newinv">${ICON.plus}Create invoice</button></div></div>
+  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="taxreport">Reports</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button></div></div>
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
@@ -564,22 +564,22 @@ function itemGroups() {
   const searching = !!UI.itemQuery.trim();
   return order.filter(c => groups[c]).map(c => `<details class="grp" data-k="cat:${esc(c)}"${searching || isOpen('cat:' + c, true) ? ' open' : ''}><summary>${esc(c)}<span>${plural(groups[c].length, 'item')}</span></summary>
     <div class="list">${groups[c].sort((a, b) => a.name.localeCompare(b.name) || String(a.size).localeCompare(String(b.size), 'en', { numeric: true })).map(itemRow).join('')}</div></details>`).join('')
-    || `<div class="card empty">${searching ? 'No items match that search.' : 'Nothing in inventory yet. Tap + Add New to add a material, tool or anything else.'}</div>`;
+    || `<div class="card empty">${searching ? 'No items match that search.' : 'Nothing in inventory yet. Tap + New Item to add a material, tool or anything else.'}</div>`;
 }
 function locSummary() {
   const L = locById(UI.loc), items = visibleItems();
   const value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
   return `<span class="ic">${ICON[L ? L.type : 'storage'] || ICON.storage}</span>
     <div class="tx"><h3>${L ? esc(L.name) : 'All inventory'}</h3><div class="hint">${L ? (L.note ? esc(L.note) + ' · ' : '') : plural(S.locs.length, 'location') + ' · '}${plural(items.length, 'item')} · about ${usd0(value)}${low ? ` · <span class="lowdot">${low} low</span>` : ''}</div></div>
-    <div class="acts">${low ? `<button class="btn sm" data-act="restocklist" data-id="${esc(L ? L.id : 'all')}">Restock list</button>` : ''}${L ? `<button class="btn sm" data-act="editloc" data-id="${esc(L.id)}">Edit</button>` : ''}<button class="btn sm cu" data-act="newitem">${ICON.plus}Add item</button></div>`;
+    <div class="acts">${low ? `<button class="btn sm" data-act="restocklist" data-id="${esc(L ? L.id : 'all')}">Restock list</button>` : ''}${L ? `<button class="btn sm" data-act="editloc" data-id="${esc(L.id)}">Edit</button>` : ''}<button class="btn sm cu" data-act="newitem">${ICON.plus}New Item</button></div>`;
 }
 const DIRS = [['customers', 'Customers'], ['services', 'Services'], ['inventory', 'Inventory']];
 function vInventory() {
   const d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : 'customers';
   const acts = {
-    customers: `<button class="btn p" data-act="newcust">${ICON.plus}Customer</button>`,
-    services: `<button class="btn p" data-act="newsvc">${ICON.plus}Service</button>`,
-    inventory: `<button class="btn" data-act="pricebook">Price book</button><button class="btn p" data-act="newitem">${ICON.plus}Add New</button>`
+    customers: `<button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
+    services: `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>`,
+    inventory: `<button class="btn" data-act="pricebook">Price book</button><button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
   return `<div class="head"><h1>Directory</h1><div class="acts">${acts}</div></div>
   <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l} <span class="c">${k === 'customers' ? allCustomers().length : k === 'services' ? S.flat.length : S.items.length}</span></button>`).join('')}</div>
@@ -606,7 +606,7 @@ function dirServices() {
   return `<div class="list">${list.map(f => { const mc = svcMatCost(f); return `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>
     <span class="s">${esc([num(f.hrs) ? f.hrs + ' h typical' : '', (f.mats || []).length ? plural(f.mats.length, 'material') : '', f.note || ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span>
     <span class="rt num"><b>${usd(f.price)}</b>${mc ? `<span class="s">materials about ${usd0(mc)}</span>` : ''}</span></button>`; }).join('')
-    || '<div class="empty">No services yet. Tap + Service to add what you offer, like Water heater replacement or Drain cleaning.</div>'}</div>
+    || '<div class="empty">No services yet. Tap + New Service to add what you offer, like Water heater replacement or Drain cleaning.</div>'}</div>
   <p class="hint" style="margin-top:10px">Your typical price for each service. Add one to an estimate or invoice in a tap under Other charges.</p>`;
 }
 let SVC = null;
@@ -804,7 +804,7 @@ function jobSheet(id) {
       <p class="hint">${p.doneCount} of ${plural(p.count, 'task')} done, ${p.doneHrs} of ${p.hrs} estimated hours. Each task counts by its hours, so one hard task moves the bar more than several quick ones.</p>
       <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}">${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num">${esc(taskWeight(t))} h</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet. Add your own below or start from a template.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
-      <div class="three"><div class="f"><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f"><label for="taskhrs">Est. hours</label><input id="taskhrs" data-keep type="number" inputmode="decimal" step="0.25" min="0" placeholder="Auto"></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">Add task</button></div>
+      <div class="three"><div class="f"><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f"><label for="taskhrs">Est. hours</label><input id="taskhrs" data-keep type="number" inputmode="decimal" step="0.25" min="0" placeholder="Auto"></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add Task</button></div>
       <div class="f"><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
     </div>
     <div class="box">
@@ -818,7 +818,7 @@ function jobSheet(id) {
     <div class="box">
       <h3>Estimate and invoice</h3>
       ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : '<p class="hint">Nothing yet. Send an estimate first, or go straight to the invoice.</p>'}
-      <div class="acts"><button class="btn" data-act="newquote" data-job="${esc(id)}">${ICON.plus}Create estimate</button><button class="btn${billed ? '' : ' cu'}" data-act="newinv" data-job="${esc(id)}">${ICON.plus}${billed ? 'Add another invoice' : 'Create invoice'}</button></div>
+      <div class="acts"><button class="btn" data-act="newquote" data-job="${esc(id)}">${ICON.plus}New Estimate</button><button class="btn${billed ? '' : ' cu'}" data-act="newinv" data-job="${esc(id)}">${ICON.plus}New Invoice</button></div>
     </div>
     ${costsBox(j)}
     ${equipBox(j)}
@@ -850,7 +850,7 @@ const svcOptions = () => sortedFlat().map(f => [f.id, f.name]);
 function jobForm(id, custId, day) {
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
   const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'open', start: day ? day + 'T08:00' : '', end: day ? day + 'T12:00' : '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
-  openSheet(() => sheetHead(ex ? 'Edit job' : 'Create job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
+  openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     ${ex ? '' : `<div class="f"><label for="jt">Start from a service</label><select id="jt" data-change="formtemplate"><option value="">None, I’ll add tasks myself</option>${options(svcOptions(), '')}</select><span class="hint">Fills in the usual tasks and materials for that service.</span></div>`}
     <div class="f"><label for="jtitle">Job title <b>*</b></label><input id="jtitle" required maxlength="80" value="${esc(j.title)}" placeholder="Water heater swap"></div>
     <div class="f"><label for="jcid">Customer</label><select id="jcid" data-change="jobcust"><option value="">New customer, type the details below</option>${options(allCustomers().map(c => [c.id, c.name]), ex ? custIdOf(ex) : pre ? pre.id : '')}</select></div>
@@ -861,7 +861,7 @@ function jobForm(id, custId, day) {
     <p class="hint">Leave the dates blank and the job stays Open. Pick a start date and it becomes Scheduled.</p>
     <div class="two stack"><div class="f"><label for="jstart">Start</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"></div><div class="f"><label for="jend">End</label><input id="jend" type="datetime-local" value="${esc(j.end)}"></div></div>
     <div class="f"><span class="lab">Who’s working it</span><div class="acts">${(S.cfg.crew || []).concat((j.crew || []).filter(c => !(S.cfg.crew || []).includes(c))).map(c => `<button type="button" class="chip" data-act="toggle" data-crew="${esc(c)}" aria-pressed="${(j.crew || []).includes(c)}">${esc(c)}</button>`).join('') || '<span class="hint">Add your crew in Settings.</span>'}</div></div>
-    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save changes' : 'Create job'}</button></div>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Job</button></div>
   </form>`, { form: true });
 }
 
@@ -931,7 +931,7 @@ function invForm(id, jobId, kind) {
     paintLines(); toast(`Added ${val.name}.`);
   };
   const jobs = [...S.jobs].sort((a, b) => !isLive(a) - !isLive(b) || byStart(a, b));
-  openSheet(() => sheetHead((ex ? 'Edit ' : 'Create ') + (q ? 'quote' : 'invoice')) + `<form class="sb" id="invform" data-new="${ex ? '' : '1'}">
+  openSheet(() => sheetHead((ex ? 'Edit ' : 'New ') + (q ? 'Estimate' : 'Invoice')) + `<form class="sb" id="invform" data-new="${ex ? '' : '1'}">
     <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, `${j.title}${j.customer ? ' · ' + j.customer : ''}`]), DRAFT.jobId)}</select></div>
     ${q ? `<div class="f"><label for="vnum">Estimate #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Auto: ${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
       : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : 'Auto: ' + esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status === 'draft' ? 'unpaid' : DRAFT.status)}</select></div></div>`}
@@ -943,9 +943,9 @@ function invForm(id, jobId, kind) {
     <div class="box"><h3>Materials needed <button type="button" class="btn sm" data-act="copymats">Copy from job</button></h3>
       <div id="vlines"></div>
       <details class="more" data-k="invadd"${isOpen('invadd', true) ? ' open' : ''}><summary>Add from the price book</summary><div>${pkHTML('inv')}</div></details></div>
-    ${q ? `<div class="box"><h3>Options for the customer <button type="button" class="btn sm" data-act="addopt">${ICON.plus}Add</button></h3><div id="vopts"></div>
+    ${q ? `<div class="box"><h3>Options for the customer <button type="button" class="btn sm" data-act="addopt">${ICON.plus}Add Option</button></h3><div id="vopts"></div>
       <p class="hint">Good, better, best. Each option is an amount added on top of everything else on this estimate. The customer picks one and it goes on the invoice.</p></div>` : ''}
-    <div class="box"><h3>Other charges <button type="button" class="btn sm" data-act="addfee">${ICON.plus}Add</button></h3>
+    <div class="box"><h3>Other charges <button type="button" class="btn sm" data-act="addfee">${ICON.plus}Add Charge</button></h3>
       <div id="vfees"></div>
       ${S.flat.length ? `<div class="f"><label for="vflat">Add a service</label><select id="vflat" data-change="pickflat"><option value="">Choose…</option>${options(sortedFlat().map(f => [f.id, `${f.name} · ${usd(f.price)}`]), '')}</select></div>` : ''}<datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
       <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
@@ -1111,11 +1111,11 @@ function shareInvoice(id) {
 function locForm(id) {
   const ex = id && locById(id), l = ex || { id: uid(), ts: Date.now(), name: '', type: 'truck', note: '' };
   const count = S.items.filter(i => i.loc === l.id).length;
-  openSheet(() => sheetHead(ex ? 'Edit inventory' : 'Create inventory') + `<form class="sb" id="locform" data-id="${esc(l.id)}">
+  openSheet(() => sheetHead(ex ? 'Edit Inventory' : 'New Inventory') + `<form class="sb" id="locform" data-id="${esc(l.id)}">
     <div class="f"><label for="lname">Where does this inventory live? <b>*</b></label><input id="lname" required maxlength="40" value="${esc(l.name)}" placeholder="Main Truck, John’s Truck, Home Garage"></div>
     <div class="f"><span class="lab">Kind of place</span><div class="acts">${Object.entries(LOC_TYPES).map(([k, t]) => `<button type="button" class="chip" data-act="loctype" data-k="${k}" aria-pressed="${l.type === k}">${t}</button>`).join('')}</div><input type="hidden" id="ltype" value="${esc(l.type)}"></div>
     <div class="f"><label for="lnote">Note</label><input id="lnote" value="${esc(l.note)}" placeholder="Who drives it or where it’s kept"></div>
-    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delloc" data-id="${esc(l.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create inventory'}</button></div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delloc" data-id="${esc(l.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
     ${ex && count ? `<p class="hint">Deleting this inventory also deletes the ${plural(count, 'item')} in it. Move anything you want to keep first.</p>` : ''}
   </form>`, { form: true });
 }
@@ -1132,7 +1132,7 @@ function itemForm(id) {
     if (len) len.value = feet && /stick|coil/.test(it.u) ? feet[1] : '';
   };
   const startLoc = ex ? ex.loc : (UI.loc !== 'all' && locById(UI.loc) ? UI.loc : locs[0].id);
-  openSheet(() => sheetHead(ex ? 'Edit item' : 'Add New') + `<form class="sb" id="itemform" data-id="${esc(id || '')}">
+  openSheet(() => sheetHead(ex ? 'Edit Item' : 'New Item') + `<form class="sb" id="itemform" data-id="${esc(id || '')}">
     <div class="f" hidden><label for="iloc">Location <b>*</b></label><select id="iloc">${locOptions(startLoc)}</select></div>
     <div class="f"><label for="ikind">Kind</label><select id="ikind" data-change="itemkind">${options(Object.entries(KINDS), kind)}</select></div>
     ${pkHTML('item')}
@@ -1140,7 +1140,7 @@ function itemForm(id) {
     <div class="three"><div class="f"><label for="imin">Low alert at</label><input id="imin" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.min || '' : '')}" placeholder="5"></div><div class="f" id="ilenf"${kind === 'material' ? '' : ' hidden'}><label for="ilen">Length, ft each</label><input id="ilen" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex && num(ex.len) ? ex.len : '')}" placeholder="Pipe"></div><div class="f"><label for="icost">Cost each, $</label><input id="icost" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(ex ? ex.cost : '')}"></div></div>
     <div class="f"><label for="ibin">Bin or shelf</label><input id="ibin" value="${esc(ex ? ex.bin : '')}" placeholder="Drawer 2, Bin A1, roof rack" autocomplete="off"></div>
     ${ex && locs.length > 1 ? `<div class="box"><h3>Move to another inventory</h3><div class="three"><div class="f span2"><label for="moveto">To</label><select id="moveto">${options(locs.filter(l => l.id !== ex.loc).map(l => [l.id, l.name]), '')}</select></div><div class="f"><label for="moveqty">Quantity</label><input id="moveqty" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex.qty)}"></div></div><div class="acts"><button type="button" class="btn" data-act="move" data-id="${esc(id)}">Move</button></div></div>` : ''}
-    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delitem" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Save item'}</button></div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delitem" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Item</button></div>
   </form>`, { form: true });
 }
 function priceBookList(query) {
@@ -1180,7 +1180,7 @@ function pbForm(name) {
     : { builtin: it.n, sizes: it.sizes.map(z => ({ z: z.z, p: z.p !== z.base ? z.p : '', base: z.base })) };
   openSheet(() => {
     const ci = custom ? Math.max(0, CATALOG.findIndex(c => c[1] === PBE.cat)) : -1;
-    return sheetHead(custom ? (mine ? 'Edit Item' : 'Add Item') : 'Edit Price') + `<form class="sb" id="pbform">
+    return sheetHead(custom ? (mine ? 'Edit Item' : 'New Item') : 'Edit Price') + `<form class="sb" id="pbform">
     ${custom ? `<div class="f"><label for="pbn">Item name <b>*</b></label><input id="pbn" data-keep required value="${esc(PBE.n)}" placeholder="Like: Fluidmaster 400H fill valve" autocomplete="off"></div>
       <div class="two"><div class="f"><label for="pbcat">Category</label><select id="pbcat" data-change="pbcat">${options(CATALOG.map(c => [c[1], c[1] + (catKind(c) !== 'material' ? ' (' + KINDS[catKind(c)] + ')' : '')]), PBE.cat)}</select></div>
       <div class="f"><label for="pbsub">Type</label><select id="pbsub">${options(CATALOG[ci][2].map(t => [t[0], t[0]]), PBE.sub)}</select></div></div>
@@ -1201,7 +1201,7 @@ function pbRead() {
 function pbDone(msg) { PB_SIG = ''; putCfg(); applyPriceBook(); back(); refreshSheet(); toast(msg); }
 function priceBook() {
   openSheet(() => sheetHead('Price Book') + `<div class="sb"><p class="hint">${FLAT.length} materials and tools with the prices used when you add them to a job, invoice, service or inventory. Tap any item to set your own price. Add anything that is missing.</p>
-    <div class="acts"><button class="btn p" data-act="pbnew">${ICON.plus}Add Item</button></div>
+    <div class="acts"><button class="btn p" data-act="pbnew">${ICON.plus}New Item</button></div>
     <div class="search" style="margin:0">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
 }
 function shoppingSheet() {
@@ -1479,7 +1479,7 @@ function custSheet(id) {
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
-    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New job for this customer</button></div>
+    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button></div>
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
   </div>`;
 }
@@ -1614,7 +1614,7 @@ function costsBox(j) {
     <details class="more" data-k="addrc:${esc(id)}"${isOpen('addrc:' + id, false) ? ' open' : ''}><summary>Add a receipt</summary><div class="rcform">
       <div class="two"><div class="f"><label for="rcvendor">Store</label><input id="rcvendor" data-keep placeholder="Supply house" autocomplete="off"></div><div class="f"><label for="rcamt">Total paid, $</label><input id="rcamt" data-keep type="number" inputmode="decimal" min="0" step="0.01"></div></div>
       <div class="two"><div class="f"><label for="rcdate">Date</label><input id="rcdate" data-keep type="date" value="${today()}"></div><div class="f"><label for="rcnote">Note</label><input id="rcnote" data-keep placeholder="What it was for" autocomplete="off"></div></div>
-      <div class="acts">${pend ? `<span class="thumb1"><img src="${esc(safeImg(pend.data))}" alt="Receipt photo"></span><button class="link" data-act="clearrc" data-id="${esc(id)}">Remove photo</button>` : photoBtn(id, 'receipt', 'Photo of receipt', false)}<span class="grow"></span><button class="btn p" data-act="addreceipt" data-id="${esc(id)}">Add receipt</button></div>
+      <div class="acts">${pend ? `<span class="thumb1"><img src="${esc(safeImg(pend.data))}" alt="Receipt photo"></span><button class="link" data-act="clearrc" data-id="${esc(id)}">Remove photo</button>` : photoBtn(id, 'receipt', 'Photo of receipt', false)}<span class="grow"></span><button class="btn p" data-act="addreceipt" data-id="${esc(id)}">${ICON.plus}Add Receipt</button></div>
     </div></details></div>`;
 }
 
@@ -2017,7 +2017,7 @@ function vCalendar() {
   <div class="month"><div class="wk">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<span>${w}</span>`).join('')}</div><div class="cells">${grid}</div></div>
   <div class="legend">${Object.entries(CAL_KIND).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
   <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2></div>
-  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">Book a job</button></div>`}</section>`;
+  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button></div>`}</section>`;
 }
 
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
@@ -2047,7 +2047,7 @@ function flatSheet() {
     <div class="box"><h3>Add a flat rate</h3>
       <div class="f"><label for="flname">What it covers</label><input id="flname" data-keep placeholder="Replace toilet, customer supplied" autocomplete="off"></div>
       <div class="two"><div class="f"><label for="flprice">Price, $</label><input id="flprice" data-keep type="number" inputmode="decimal" min="0" step="0.01"></div><div class="f"><label for="flnote">Note</label><input id="flnote" data-keep placeholder="What’s included" autocomplete="off"></div></div>
-      <div class="acts end"><button class="btn p" data-act="addflat">Add to list</button></div></div></div>`, { live: true });
+      <div class="acts end"><button class="btn p" data-act="addflat">${ICON.plus}Add to List</button></div></div></div>`, { live: true });
 }
 
 /* ================= time clock ================= */
@@ -2070,7 +2070,7 @@ const equipLine = e => `<button class="row" data-act="equip" data-id="${esc(e.id
 function equipBox(j) {
   if (!nameKey(j.customer)) return '';
   const list = equipAt(j.customer, j.address);
-  return `<div class="box"><h3>Equipment at this address <button class="btn sm" data-act="newequip" data-id="${esc(j.id)}">${ICON.plus}Add</button></h3>
+  return `<div class="box"><h3>Equipment at this address <button class="btn sm" data-act="newequip" data-id="${esc(j.id)}">${ICON.plus}New Equipment</button></h3>
     ${list.length ? `<div class="list">${list.map(equipLine).join('')}</div>` : '<p class="hint">Nothing on file. Record the water heater or other units here with brand, model, serial and install date, so warranty calls are quick.</p>'}</div>`;
 }
 let EQP = null;
@@ -2078,7 +2078,7 @@ function equipForm(id, jobId) {
   const ex = id && S.equip.find(e => e.id === id), j = jobId && jobById(jobId);
   const e = ex || { id: uid(), ts: Date.now(), custKey: nameKey(j && j.customer), customer: (j && j.customer) || '', address: (j && j.address) || '', kind: 'Water heater', brand: '', model: '', serial: '', installed: today(), warranty: '', notes: '', photo: '' };
   EQP = { photo: e.photo || '', base: e };
-  openSheet(() => sheetHead(ex ? 'Edit equipment' : 'Add equipment') + `<form class="sb" id="equipform" data-id="${esc(e.id)}">
+  openSheet(() => sheetHead(ex ? 'Edit Equipment' : 'New Equipment') + `<form class="sb" id="equipform" data-id="${esc(e.id)}">
     <p class="hint">${esc(e.customer)}${e.address ? ' · ' + esc(e.address) : ''}</p>
     <div class="f"><label for="ekind">What is it</label><select id="ekind">${options([...new Set([...EQUIP_KINDS, e.kind])].map(x => [x, x]), e.kind)}</select></div>
     <div class="two"><div class="f"><label for="ebrand">Brand</label><input id="ebrand" value="${esc(e.brand)}" autocomplete="off"></div><div class="f"><label for="emodel">Model</label><input id="emodel" value="${esc(e.model)}" autocomplete="off"></div></div>
@@ -2145,7 +2145,7 @@ function teamBox() {
     <p class="hint">Invite your crew to use RP Management. Everyone has the same access for now.</p>
     <div class="list">${list.map(m => `<button type="button" class="row" data-act="teammate" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc(m.contact || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${m.status === 'joined' ? 'Joined' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       || '<div class="empty">No one invited yet.</div>'}</div>
-    <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Invite user</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
+    <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Invite User</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
 }
 let INV = null;
 function inviteForm(id) {
@@ -2158,7 +2158,7 @@ function inviteForm(id) {
     <div class="two"><div class="f"><label for="tmrole">Position</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select></div>
       <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div></div>
     <p class="hint">Position is a label for now. Everyone keeps the same access until you decide some people should see less.</p>
-    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create invite'}</button></div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create Invite'}</button></div>
     ${ex ? `<div class="box"><h3>Invite link</h3>${inviteSendHTML(ex)}</div>` : ''}
   </form>`, { form: true });
 }
