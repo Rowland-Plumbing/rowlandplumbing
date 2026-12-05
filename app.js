@@ -1003,14 +1003,15 @@ function paidHow(v) {
   const ref = ms.length === 1 && ms[0] === 'Check' && last && /^\s*(check\s*)?(#|no\.?\s*)?\d+\s*$/i.test(last.note || '') ? ' #' + last.note.replace(/\D/g, '') : '';
   return ms.length > 1 ? 'Multiple payments' : (ms[0] || '') + ref;
 }
-function payWays(c, num) {
-  const out = [], memo = num ? ` Put invoice #${num} in the memo.` : '';
-  if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card or bank', v: 'Pay online, secure checkout:', link: c.payLink });
+function payWays(c, num, tiles) {
+  const out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
+  if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card or bank', v: tiles ? 'Secure online checkout' : 'Pay online, secure checkout:', link: c.payLink });
   if ((c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}.${memo}` });
   const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
   const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
-  const to = (c.checkTo || c.company || '').trim(); if (to) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num ? ` Write invoice #${num} on the check.` : ''}` });
-  return out;
+  const to = (c.checkTo || c.company || '').trim(); if (to) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
+  if (c.cash !== false) out.push({ k: 'Cash', v: tiles ? 'In person, with a receipt' : 'In person. We give you a receipt.' });
+  return tiles ? out.map(w => ({ ...w, v: w.v.replace(/\.$/, '') })) : out;
 }
 function docModel(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = S.cfg, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
@@ -1029,14 +1030,14 @@ function docModel(v) {
     meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
     party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
-    terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
+    terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null, tiles: payWays(c, v.num, true),
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
     foot: [c.company, c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
 function invoicePaper(v) {
   const m = docModel(v), { j, q, c } = m, tr = ([a, b], cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(a)}</td><td class="r">${esc(b)}</td></tr>`;
   return `<div class="paper">
-    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc(c.phone)} · ${esc(webShort(c.web))}</div>${c.license ? `<div>License ${esc(c.license)}</div>` : ''}</div>
+    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc([c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join(' · '))}</div>${c.license ? `<div>License ${esc(c.license)}</div>` : ''}</div>
       <div class="r"><div class="big">${m.title}</div>${m.meta.map(s => `<div>${esc(s)}</div>`).join('')}</div></div>
     <div class="cols"><div><div class="k">${q ? 'Prepared for' : 'Bill to'}</div>${m.party.map((s, i) => i ? `<div>${esc(s)}</div>` : `<b>${esc(s)}</b>`).join('')}</div>
       <div><div class="k">Job</div><b>${esc(j.title || '')}</b><div>${esc(j.address || '')}</div></div></div>
@@ -1047,7 +1048,7 @@ function invoicePaper(v) {
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
-    ${m.ways.length ? `<div class="ways"><div class="k">Ways to pay</div>${m.ways.map(w => `<div class="way"><b>${esc(w.k)}</b><span>${esc(w.v)}${w.link ? ` <a href="${esc(w.link)}" target="_blank" rel="noopener">${esc(w.link.replace(/^https:\/\//, ''))}</a>` : ''}</span></div>`).join('')}</div>` : ''}
+    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)}.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span>${w.link ? `<a href="${esc(w.link)}" target="_blank" rel="noopener">${esc(w.link.replace(/^https:\/\//, ''))}</a>` : ''}</div>`).join('')}</div></div>` : ''}
     ${v.notes ? `<div><div class="k">Notes</div>${esc(v.notes)}</div>` : ''}
     ${q ? `${m.terms ? `<div><div class="k">Terms</div>${esc(m.terms)}</div>` : ''}<div><div class="k">Acceptance</div>I accept this estimate and authorize the work described above.
       ${m.sig ? `<div class="sig"><img src="${esc(m.sig.data)}" alt="Signature"></div>` : ''}<div class="sign"><div>Signature${m.sig ? ': ' + esc(m.sig.name || '') : ''}</div><div>Date${m.sig ? ': ' + esc(fmtLong(m.sig.date)) : ''}</div></div></div>`
@@ -1297,15 +1298,24 @@ async function invoicePDF(v) {
   }
   if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 112);
   if (m.ways.length) {
-    const rows = m.ways.map(w => { k.font('normal', 10); return { w, lines: k.wrap(w.v, R - M - 96) }; });
-    k.room(rows.reduce((a, r) => a + r.lines.length * 13 + (r.w.link ? 13 : 0) + 5, 26)); k.label('Ways to pay', M, k.y); k.y += 15;
-    rows.forEach(({ w, lines }) => {
-      k.font('bold', 10); k.text(w.k, M, k.y); k.font('normal', 10);
-      lines.forEach((ln, i) => k.text(ln, M + 96, k.y + i * 13)); k.y += lines.length * 13;
-      if (w.link) { k.font('normal', 10, NAVY); doc.textWithLink(pdfSafe(w.link.replace(/^https:\/\//, '')), M + 96, k.y, { url: w.link }); k.y += 13; }
-      k.y += 5;
+    const pad = 12, gap = 8, cols = 3, tw = (R - M - pad * 2 - gap * (cols - 1)) / cols;
+    const tiles = m.tiles.map(w => { k.font('normal', 8.5); const lines = k.wrap(w.v, tw - 16); const link = w.link ? k.wrap(pdfSafe(w.link.replace(/^https:\/\//, '')), tw - 16) : []; return { w, lines, link, h: 26 + lines.length * 11 + link.length * 11 }; });
+    const rowsH = []; for (let i = 0; i < tiles.length; i += cols) rowsH.push(Math.max(...tiles.slice(i, i + cols).map(t => t.h)));
+    const cardH = pad + 34 + rowsH.reduce((a, h) => a + h + gap, 0) - gap + pad;
+    k.room(cardH + 12); const top = k.y;
+    doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, top, R - M, cardH, 8, 8, 'FD');
+    k.font('bold', 12, NAVY); k.text('Ways to Pay', M + pad, top + pad + 12);
+    k.font('normal', 9, GREY); k.text(`Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${v.num}.` : ''}`, M + pad, top + pad + 26);
+    let y = top + pad + 34;
+    tiles.forEach((t, i) => {
+      const col = i % cols, row = Math.floor(i / cols), x = M + pad + col * (tw + gap);
+      if (col === 0 && row > 0) y += rowsH[row - 1] + gap;
+      doc.setFillColor(255, 255, 255); doc.setDrawColor(222, 227, 236); doc.roundedRect(x, y, tw, rowsH[row], 6, 6, 'FD');
+      k.font('bold', 10, INK); k.text(t.w.k, x + 8, y + 15);
+      k.font('normal', 8.5, GREY); t.lines.forEach((ln, j) => k.text(ln, x + 8, y + 28 + j * 11));
+      if (t.link.length) { k.font('normal', 8.5, NAVY); t.link.forEach((ln, j) => doc.textWithLink(ln, x + 8, y + 28 + (t.lines.length + j) * 11, { url: t.w.link })); }
     });
-    k.y += 8;
+    k.y = top + cardH + 16;
   }
   if (v.notes) pdfPara(k, 'Notes', v.notes);
   if (q) {
@@ -1601,7 +1611,7 @@ function reportPaper(j) {
   const d = reportData(j), c = S.cfg;
   const pics = (label, list) => list.length ? `<div><div class="k">${label}</div><div class="pics">${list.map(p => `<img src="${esc(p.data)}" alt="${label} photo">`).join('')}</div></div>` : '';
   return `<div class="paper">
-    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc(c.phone)} · ${esc(webShort(c.web))}</div></div>
+    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc([c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join(' · '))}</div></div>
       <div class="r"><div class="big">${d.title}</div><div>${d.done ? 'Completed ' + esc(fmtDay(d.when)) : `${JOB_STATUS[j.status] || ''}, ${progress(j).pct}% done`}</div></div></div>
     <div class="cols"><div><div class="k">Customer</div><b>${esc(j.customer || '')}</b><div>${esc(j.phone || '')}</div><div>${esc(j.address || '')}</div></div>
       <div><div class="k">Job</div><b>${esc(j.title)}</b><div>${esc(j.start ? fmtDay(j.start) : '')}</div><div>${(j.crew || []).length ? 'Crew: ' + esc(j.crew.join(', ')) : ''}</div></div></div>
@@ -1656,7 +1666,7 @@ function pdfHeader(k, title, lines) {
   doc.addImage(LOGO, 'PNG', M, k.y, 190, 48.7);
   k.font('bold', 20, NAVY); k.text(title, R, k.y + 16, { align: 'right' });
   k.font('normal', 10); lines.forEach((s, i) => k.text(s, R, k.y + 32 + i * 13, { align: 'right' }));
-  k.y += 68; k.font('normal', 9.5, GREY); k.text(`${c.phone}  |  ${webShort(c.web)}${c.license ? '  |  License ' + c.license : ''}`, M, k.y);
+  k.y += 68; k.font('normal', 9.5, GREY); k.text(`${[c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join('  |  ')}${c.license ? '  |  License ' + c.license : ''}`, M, k.y);
   k.y += 10; k.rule(k.y); k.y += 24;
 }
 function pdfParties(k, la, left, lb, right) {
@@ -2134,6 +2144,7 @@ function settings() {
     <div class="box"><h3>Business</h3>
       <div class="two stack"><div class="f"><label for="cco">Company</label><input id="cco" value="${esc(c.company)}"></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" value="${esc(c.phone)}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
+      <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
     <div class="box"><h3>Invoicing</h3>
       <div class="two"><div class="f"><label for="cra">Labor rate, $ per hour</label><input id="cra" type="number" inputmode="decimal" min="0" value="${esc(c.rate)}"></div><div class="f"><label for="ctx">Tax on materials, %</label><input id="ctx" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.tax)}"></div></div>
@@ -2148,6 +2159,7 @@ function settings() {
       <div class="two"><div class="f"><label for="cvm">Venmo username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div><div class="f"><label for="cca">Cash App $cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div></div>
       <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
       <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
+      <label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
@@ -2532,9 +2544,9 @@ const F = {
   },
   cfgform: () => {
     const web = $('#cwe').value.trim();
-    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
+    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: ($('#cem') || {}).value ? $('#cem').value.trim() : '', web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
-      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), privacy: $('#cpv').value.trim(),
+      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
       payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
       zelle: $('#czl').value.trim(), venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     putCfg(); closeSheet(); toast('Settings saved.');
