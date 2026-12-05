@@ -1345,7 +1345,7 @@ function wipeSheet() {
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn d" type="submit">Erase Everything</button></div></form>`, { form: true });
 }
 function waysSheet() {
-  openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Leave a line blank to hide it.</p>
+  openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Uncheck On invoices to hide one.</p>
     ${payFieldsHTML(S.cfg)}
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div></form>`, { form: true });
 }
@@ -2643,7 +2643,7 @@ function settings() {
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
     <div class="box"><h3>Ways customers can pay</h3>
-      <p class="hint">Every unpaid invoice prints a Ways to pay section with whatever you fill in here, and the text or email message lists them too. Leave a line blank to skip it.</p>
+      <p class="hint">Every unpaid invoice prints a Ways to pay section with whatever you fill in here, and the text or email message lists them too. Uncheck On invoices to hide one.</p>
       ${payFieldsHTML(c)}
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
