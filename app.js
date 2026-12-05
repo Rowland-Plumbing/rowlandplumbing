@@ -1978,6 +1978,7 @@ function taxSheet() {
       <p class="hint">${plural(d.live.length, 'invoice')}${d.voided ? `, plus ${d.voided} voided` : ''}, ${plural(d.payments.length, 'payment')}, ${plural(d.expenses.length, 'receipt')}. Estimates are left out. Invoiced counts by invoice date, collected by the date money came in.</p></div>
     ${d.months.length ? `<div class="box"><h3>By month</h3><div class="paper" style="padding:10px"><table><tr><th>Month</th><th class="r">Invoiced</th><th class="r">Collected</th><th class="r">Tax</th></tr>${d.months.map(m => `<tr><td>${esc(monthName(m.ym))}</td><td class="r">${usd0(m.invoiced)}</td><td class="r">${usd0(m.collected)}</td><td class="r">${usd(m.tax)}</td></tr>`).join('')}</table></div></div>` : ''}
     ${d.custs.length ? `<div class="box"><h3>By customer</h3><div class="list">${d.custs.slice(0, 12).map(c => `<div class="row"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${plural(c.count, 'invoice')}</span></span><span class="rt num"><b>${usd0(c.invoiced)}</b><span class="s">${c.balance > 0.005 ? `<span class="lowdot">${usd0(c.balance)} owed</span>` : 'paid up'}</span></span></div>`).join('')}</div></div>` : ''}
+    ${qbBox()}
     <div class="acts">${canDL() ? '<button class="btn p" data-act="xlsxtax">Download Excel</button><button class="btn" data-act="pdftax">Download PDF</button>' : ''}</div>
     <p class="hint" id="dlmsg">${canDL() ? 'The Excel file has a tab each for the summary, invoices, payments, receipts and months, ready for your accountant. The PDF is the same report to print or file.' : NO_PDF}</p>
     </div>`;
@@ -2000,6 +2001,53 @@ function taxSheets() {
     { name: 'By month', widths: [14, 13, 13, 13, 13], rows: [['Month', 'Invoiced', 'Collected', 'Sales tax', 'Receipts'].map(B), ...d.months.map(m => [monthName(m.ym), r2(m.invoiced), r2(m.collected), r2(m.tax), r2(m.expenses)])] }
   ];
 }
+/* ================= QuickBooks export =================
+   One row per invoice line, in the column layout QuickBooks Online's Import invoices tool expects.
+   Products and services used: Labor, Materials, Other charges, Discount. */
+const QB_HEAD = ['InvoiceNo', 'Customer', 'InvoiceDate', 'DueDate', 'Terms', 'Memo', 'Item(Product/Service)', 'ItemDescription', 'ItemQuantity', 'ItemRate', 'ItemAmount', 'Taxable', 'TaxRate', 'Service Date'];
+const usDate = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
+const qbTerms = v => { const d = Math.round((parseDate(v.due) - parseDate(v.date)) / 864e5); return !Number.isFinite(d) ? '' : d <= 0 ? 'Due on receipt' : d === 15 ? 'Net 15' : d === 30 ? 'Net 30' : d === 60 ? 'Net 60' : ''; };
+function qbInvoiceRows() {
+  const [a, b] = repRange(), tax = num(S.cfg.tax), rows = [];
+  S.invoices.filter(v => !isQuote(v) && v.status !== 'void' && v.status !== 'draft' && v.num && dayOf(v.date) >= a && dayOf(v.date) <= b)
+    .sort((x, y) => (x.date || '').localeCompare(y.date || '') || String(x.num).localeCompare(String(y.num), 'en', { numeric: true }))
+    .forEach(v => {
+      const j = jobById(v.jobId) || {}, t = invTotals(v), cust = (j.customerId && realCust(j.customerId)) || {};
+      const head = [String(v.num), j.customer || cust.name || 'Customer', usDate(v.date), usDate(v.due || v.date), qbTerms(v), [j.title, v.notes].filter(Boolean).join('. ').slice(0, 4000)];
+      const line = (item, desc, qty, rate, amt, taxable) => rows.push([...head, item, desc, qty === '' ? '' : r2(qty), rate === '' ? '' : r2(rate), r2(amt), taxable ? 'Y' : 'N', taxable && tax ? tax + '%' : '', usDate(j.end || j.start || v.date)]);
+      if (t.labor) line('Labor', `Labor, ${v.hours} h`, num(v.hours), num(v.rate), t.labor, false);
+      if (t.adjusted) line('Materials', `Materials and parts (${plural((v.lines || []).length, 'item')})`, 1, t.mats, t.mats, true);
+      else (v.lines || []).forEach(l => line('Materials', l.name + (l.size ? ', ' + l.size : ''), num(l.qty), num(l.price), num(l.qty) * num(l.price), true));
+      (v.fees || []).forEach(f => line('Other charges', f.name || 'Other charge', 1, num(f.amount), num(f.amount), false));
+      if (t.discount) line('Discount', v.discType === 'pct' ? `Discount, ${num(v.discount)}%` : 'Discount', 1, -t.discount, -t.discount, false);
+    });
+  return rows;
+}
+const csvCell = c => { const x = String(c ?? ''); return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+const csvBlob = rows => new Blob(['﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' });
+function payrollRows(offset) {
+  const per = payPeriod(offset);
+  return people().filter(p => p.id !== 'owner' || payRate(p)).map(p => { const x = payFor(p, per); return [p.name, usDate(ymd(per.start)), usDate(ymd(per.end)), usDate(ymd(per.payday)), r2(x.reg), r2(x.ot), r2(x.hrs), x.rate ? r2(x.rate) : '', x.rate ? x.gross : '']; });
+}
+const PAY_HEAD = ['Employee', 'Period start', 'Period end', 'Pay date', 'Regular hours', 'Overtime hours', 'Total hours', 'Rate', 'Gross pay'];
+function qbSheets() {
+  const d = taxData(), B = v => ({ v, b: true }), inv = qbInvoiceRows();
+  return [
+    { name: 'Invoices for QuickBooks', widths: [10, 22, 12, 12, 13, 30, 20, 34, 11, 11, 11, 8, 8, 12], rows: [QB_HEAD.map(B), ...inv] },
+    { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, x.note, r2(x.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.collected), b: true }]] },
+    { name: 'Payroll hours', widths: [22, 12, 12, 12, 13, 14, 12, 10, 12], rows: [PAY_HEAD.map(B), ...payrollRows(-1), ...payrollRows(0), [], ['Hours are after breaks. Overtime is time and a half past 40 hours in a Wednesday-to-Tuesday week. The current pay period is still adding up.']] }
+  ];
+}
+const qbMonth = () => repRange()[0].slice(0, 7);
+function qbBox() {
+  if (!canDL()) return '';
+  const n = qbInvoiceRows(), invs = new Set(n.map(r => r[0])).size;
+  return `<div class="box qb"><h3>QuickBooks Export</h3>
+    <p class="hint">${plural(invs, 'invoice')} and ${plural(n.length, 'line')} for the period above. In QuickBooks Online, open Settings (the gear), choose Import data, then Invoices, and upload the CSV.</p>
+    <div class="acts"><button class="btn p" data-act="qbcsv">Invoices for QuickBooks (CSV)</button>${isOwner() ? '<button class="btn" data-act="qbpay">Payroll Hours (CSV)</button>' : ''}<button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
+    <details class="more" data-k="qbhelp"><summary>First time setup in QuickBooks</summary><div class="hint"><p>Before the first import, add four items in QuickBooks under Sales, then Products and services: <b>Labor</b> (service, not taxable), <b>Materials</b> (non-inventory, taxable), <b>Other charges</b> and <b>Discount</b>. The import matches lines to those names.</p><p>The file uses Customer names as they appear here. New names become new customers in QuickBooks. Check that the totals match after importing, since QuickBooks may figure sales tax its own way.</p><p>Record payments in QuickBooks as they clear the bank. The Payments tab in the Excel file lists them to match deposits.</p></div></details></div>`;
+}
+
 /* A real .xlsx with no library: a handful of small XML files in an uncompressed zip. */
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
@@ -2579,6 +2627,9 @@ const A = {
   newequip: el => equipForm(null, el.dataset.id), equip: el => equipForm(el.dataset.id),
   cleareqphoto: () => { if (EQP) EQP.photo = ''; const b = $('#eqphoto'); if (b) b.innerHTML = equipPhotoHTML(); },
   delequip: el => { if (!sure(el, 'Tap again to delete')) return; drop('equip', el.dataset.id); back(); toast('Equipment removed.'); },
+  qbcsv: el => download(el, async () => csvBlob([QB_HEAD, ...qbInvoiceRows()]), `QuickBooks-invoices-${repLabel()}.csv`),
+  qbpay: el => { if (isOwner()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
+  qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
