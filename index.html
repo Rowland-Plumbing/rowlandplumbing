@@ -81,12 +81,13 @@ main{max-width:1152px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-ri
 .tabs button[aria-current=page] svg{stroke-width:2.3}
 
 /* ---------- buttons, pills, chips ---------- */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-weight:600;white-space:nowrap;text-decoration:none;color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-weight:600;white-space:nowrap;text-decoration:none;color:var(--brand)}
 .btn:hover{background:var(--panel)}
 .btn:active{transform:translateY(1px)}
 .btn.p{background:var(--fill);border-color:var(--fill);color:#fff}
 .btn.p:hover{background:var(--fill2)}
-.btn.cu{background:var(--cufill);border-color:var(--cufill);color:#fff}
+.btn.cu{background:var(--fill);border-color:var(--fill);color:#fff}
+.btn.cu:hover,.btn.ok:hover{background:var(--fill2)}
 .btn.d{color:var(--red)}
 .btn.sm{min-height:38px;padding:0 12px;font-size:14px;border-radius:10px}
 .btn svg{width:18px;height:18px;flex:none}
@@ -197,7 +198,7 @@ body.authing{overflow:hidden}
 .paper .stamp b{font-size:34px;letter-spacing:.08em;font-weight:900}
 .paper .stamp span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .banner.ok{background:var(--okbg);color:var(--ok)}
-.btn.ok{background:#1b7a4a;border-color:#1b7a4a;color:#fff}
+.btn.ok{background:var(--fill);border-color:var(--fill);color:#fff}
 .paper .sig img{display:block;height:54px;width:auto;margin-top:8px}
 .paper .sig+.sign{margin-top:2px}
 .banner.q{background:var(--cubg);color:var(--ink)}
@@ -488,9 +489,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612052233"></script>
-<script src="catalog.js?v=202612052233"></script>
-<script src="content.js?v=202612052233"></script>
-<script src="app.js?v=202612052233"></script>
+<script src="assets.js?v=202612052338"></script>
+<script src="catalog.js?v=202612052338"></script>
+<script src="content.js?v=202612052338"></script>
+<script src="app.js?v=202612052338"></script>
 </body>
 </html>

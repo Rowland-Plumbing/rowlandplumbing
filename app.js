@@ -91,7 +91,7 @@ let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], 
 
 let mode = 'loading';            // loading | cloud | local
 let DB = null, DL = null;        // shared database and downloads, when this view has them
-let canWrite = null, readOnly = false, cloudFresh = false, cloudEmpty = false, loadSlow = false;
+let SYNC_ERR = '', canWrite = null, readOnly = false, cloudFresh = false, cloudEmpty = false, loadSlow = false;
 const UNSUB = [];
 
 /* The built-in job templates, as Services the owner can edit. */
@@ -504,7 +504,7 @@ function vHome() {
   const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${esc([i.size, whereOf(i)].filter(Boolean).join(' · '))}</span></span>
     <span class="rt num">${trackOf(i) === 'level' ? `<b class="lowdot">${LEVELS[levelOf(i)]}</b>` : `<b class="lowdot">${esc(i.qty)} ${esc(i.unit || '')}</b><span class="s">alert at ${esc(i.min)}</span>`}</span></button>`;
 
-  return `${cloudEmpty && window.RP_TEST_SAMPLE ? `<div class="banner q"><span class="grow"><b>Welcome to RP Management.</b> Test build.</span><span class="rowbtns"><button class="btn sm p" data-act="startfresh">Start Fresh</button><button class="btn sm" data-act="loadsample">Try Sample Data</button></span></div>` : ''}
+  return `${SB.client && SB.session && (mode === 'local' || readOnly) && !(SB.me && SB.me.status === 'removed') ? `<div class="banner"><span class="grow"><b>Not saving online.</b> Changes stay on this phone only, and pay links won’t work. Reason: ${esc(SYNC_ERR || 'not connected')}. Send this to Solomon.</span><button class="btn sm p" data-act="reloadapp">Try Again</button></div>` : ''}${cloudEmpty && window.RP_TEST_SAMPLE ? `<div class="banner q"><span class="grow"><b>Welcome to RP Management.</b> Test build.</span><span class="rowbtns"><button class="btn sm p" data-act="startfresh">Start Fresh</button><button class="btn sm" data-act="loadsample">Try Sample Data</button></span></div>` : ''}
   <section class="hero"><div class="hero-in">
     <div class="hero-l">
       <div class="logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
@@ -2667,7 +2667,7 @@ function settings() {
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
       <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
       <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipeask">Clear all data</button></div></div>
-    ${SB.client && SB.session ? `<div class="box"><h3>Account</h3><p class="hint">Signed in as ${esc(SB.session.user.email || '')}${SB.me && SB.me.is_owner ? ', owner' : ''}.</p><div class="acts"><button type="button" class="btn" data-act="signout">Sign Out</button></div></div>` : ''}
+    ${SB.client && SB.session ? `<div class="box"><h3>Account</h3><p class="hint">Signed in as ${esc(SB.session.user.email || '')}${SB.me && SB.me.is_owner ? ', owner' : ''}. ${mode === 'cloud' && !readOnly ? (cloudFresh ? '<b>Saving online: yes.</b>' : 'Connecting…') : `<b>Saving online: NO.</b> ${esc(SYNC_ERR || (readOnly ? 'Connection lost.' : 'Not connected.'))}`}</p><div class="acts"><button type="button" class="btn" data-act="signout">Sign Out</button></div></div>` : ''}
   </form>`, { form: true });
 }
 
@@ -2816,6 +2816,7 @@ const A = {
   toggle: el => el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true'),
   loctype: el => { $$('[data-act=loctype]').forEach(b => b.setAttribute('aria-pressed', b === el)); $('#ltype').value = el.dataset.k; },
   uselocal: () => startLocal(),
+  reloadapp: () => location.reload(),
 
   qty: el => { const i = itemById(el.dataset.id); if (!i) return; i.qty = Math.max(0, round(num(i.qty) + num(el.dataset.d))); put('items', i); render(); },
   addtask: el => {
@@ -3232,7 +3233,7 @@ function supaDB(sb) {
 async function startSupabase() {
   render();
   try { if (!window.supabase) await loadScript('supabase.umd.js'); }
-  catch (e) { toast('Couldn’t reach the sign-in service. Using this device only for now.'); return startLocal(); }
+  catch (e) { SYNC_ERR = 'sign-in service: ' + (e && e.message || e); toast('Couldn’t reach the sign-in service. Using this device only for now.'); return startLocal(); }
   const sb = SB.client = window.supabase.createClient(SUPA.url, SUPA.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   if (AUTH.invite) try { localStorage.setItem(INVITE_KEY, JSON.stringify(AUTH.invite)); } catch (e) { /* ok */ }
   sb.auth.onAuthStateChange((ev, session) => {
@@ -3312,7 +3313,7 @@ function startCloud(db) {
     if (cloudEmpty && !window.RP_TEST_SAMPLE && !readOnly && canWrite !== false && (!SB.client || isOwner())) { cloudEmpty = false; replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); }
     render(); refreshSheet();
   };
-  const failed = () => { if (!entered) { clearTimeout(slow); startLocal(); } else { readOnly = true; cloudFresh = false; syncLabel(); toast('Lost the connection to your saved data. Reload to try again.'); } };
+  const failed = e => { SYNC_ERR = (e && (e.message || e.code)) || 'unknown error'; console.log('RP sync failed:', e); if (!entered) { clearTimeout(slow); startLocal(); } else { readOnly = true; cloudFresh = false; syncLabel(); toast('Lost the connection to your saved data. Reload to try again.'); } };
   COLS.forEach(c => UNSUB.push(db.collection(c).onSnapshot(snap => {
     got[c] = snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }));
     update(c, !snap.metadata.fromCache);
