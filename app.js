@@ -401,7 +401,14 @@ function oneInventory() {
   }, 0);
 }
 function payHandles() {
-  if (S.cfg.handles3 || mode === 'loading' || readOnly || cloudEmpty) return;
+  if (mode === 'loading' || readOnly || cloudEmpty) return;
+  if (!S.cfg.handles4) {   // Zelle, as registered with the bank
+    S.cfg.handles4 = true;
+    if (!(S.cfg.zelle || '').trim()) { S.cfg.zelle = '717-577-6929'; if (!(S.cfg.zelleName || '').trim()) S.cfg.zelleName = 'Mike Rowland Plumbing, LLC'; }
+    if (!(S.cfg.license || '').trim()) S.cfg.license = 'CFC1432008';   // Florida certified plumbing contractor license
+    setTimeout(putCfg, 0);
+  }
+  if (S.cfg.handles3) return;
   S.cfg.handles3 = true;
   if (!(S.cfg.venmo || '').trim()) S.cfg.venmo = 'Mike-Rowland-21';
   if (!(S.cfg.cashapp || '').trim()) S.cfg.cashapp = 'michaellrowland';
