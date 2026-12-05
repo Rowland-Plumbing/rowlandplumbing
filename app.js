@@ -281,10 +281,10 @@ function undoUse(job, matId) {
 }
 
 /* ================= shell: tabs, toast, render ================= */
-const UI = { tab: 'home', jobFilter: 'open', jobQuery: '', invFilter: 'all', loc: 'all', itemQuery: '', restockLoc: 'all', calMonth: 0, calDay: '' };
+const UI = { tab: 'home', jobFilter: 'open', jobQuery: '', invFilter: 'all', loc: 'all', itemQuery: '', restockLoc: 'all', calMonth: 0, calDay: '', dir: 'customers' };
 const OPEN = {};
-try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
-const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc })); } catch (e) { /* fine */ } };
+try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc', 'dir'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
+const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc, dir: UI.dir })); } catch (e) { /* fine */ } };
 const isOpen = (key, fallback) => key in OPEN ? OPEN[key] : fallback;
 const TABS = ['home', 'calendar', 'jobs', 'invoices', 'inventory'];
 
@@ -390,7 +390,7 @@ function vHome() {
     <section class="sec"><div class="sh"><h2>Materials to buy</h2>${need.length ? '<button class="link" data-act="shopping">Shopping list</button>' : ''}</div>
       <div class="list">${need.slice(0, 5).map(needRow).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}${need.length > 5 ? `<button class="row" data-act="shopping"><span class="grow s">And ${need.length - 5} more on the shopping list</span></button>` : ''}</div></section>
   </div><div>
-    <section class="sec"><div class="sh"><h2>Running low</h2><button class="link" data-tab="inventory">Inventory</button></div>
+    <section class="sec"><div class="sh"><h2>Running low</h2><button class="link" data-tab="inventory" data-dir="inventory">Inventory</button></div>
       <div class="list">${low.slice(0, 5).map(lowRow).join('') || '<div class="empty">All stock is above its alert level.</div>'}${low.length > 5 ? `<button class="row" data-act="lowlist"><span class="grow s">And ${low.length - 5} more running low</span></button>` : ''}</div></section>
     <section class="sec"><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">All invoices</button></div>
       <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>Overdue</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
@@ -462,7 +462,7 @@ function vInvoices() {
 function itemRow(i) {
   const where = UI.loc === 'all' ? locName(i.loc) + (i.bin ? ', ' + i.bin : '') : (i.bin || 'No bin set');
   return `<div class="irow"><button class="nmb" data-act="item" data-id="${esc(i.id)}"><span class="t">${esc(i.name)}</span>
-    <span class="s">${i.size ? esc(i.size) + ' · ' : ''}${esc(where)}${num(i.len) ? ` · ${esc(i.len)} ft each` : ''}${isLow(i) ? ' · <span class="lowdot">Low</span>' : ''}</span></button>
+    <span class="s">${i.size ? esc(i.size) + ' · ' : ''}${esc(where)}${num(i.len) ? ` · ${esc(i.len)} ft each` : ''}${num(i.cost) ? ` · ${usd(i.cost)} each` : ''}${isLow(i) ? ' · <span class="lowdot">Low</span>' : ''}</span></button>
     <div class="step"><button data-act="qty" data-id="${esc(i.id)}" data-d="-1" aria-label="Remove one">−</button><span>${esc(i.qty)}<small>${esc(i.unit || 'ea')}</small></span><button data-act="qty" data-id="${esc(i.id)}" data-d="1" aria-label="Add one">+</button></div></div>`;
 }
 function visibleItems() {
@@ -473,7 +473,7 @@ function itemGroups() {
   if (!S.locs.length) return '<div class="card empty">Create an inventory first, like Main Truck or Home Garage.</div>';
   const items = visibleItems(), groups = {};
   items.forEach(i => { (groups[i.cat || 'Other'] = groups[i.cat || 'Other'] || []).push(i); });
-  const order = [...CATALOG.map(c => c[1]), ...Object.keys(groups).filter(g => !CATALOG.some(c => c[1] === g))];
+  const order = [...CATALOG.map(c => c[1]), ...Object.keys(groups).filter(g => g !== 'Tools' && !CATALOG.some(c => c[1] === g)), 'Tools'];
   const searching = !!UI.itemQuery.trim();
   return order.filter(c => groups[c]).map(c => `<details class="grp" data-k="cat:${esc(c)}"${searching || isOpen('cat:' + c, true) ? ' open' : ''}><summary>${esc(c)}<span>${plural(groups[c].length, 'item')}</span></summary>
     <div class="list">${groups[c].sort((a, b) => a.name.localeCompare(b.name) || String(a.size).localeCompare(String(b.size), 'en', { numeric: true })).map(itemRow).join('')}</div></details>`).join('')
@@ -486,14 +486,64 @@ function locSummary() {
     <div class="tx"><h3>${L ? esc(L.name) : 'All inventory'}</h3><div class="hint">${L ? (L.note ? esc(L.note) + ' · ' : '') : plural(S.locs.length, 'location') + ' · '}${plural(items.length, 'item')} · about ${usd0(value)}${low ? ` · <span class="lowdot">${low} low</span>` : ''}</div></div>
     <div class="acts">${low ? `<button class="btn sm" data-act="restocklist" data-id="${esc(L ? L.id : 'all')}">Restock list</button>` : ''}${L ? `<button class="btn sm" data-act="editloc" data-id="${esc(L.id)}">Edit</button>` : ''}<button class="btn sm cu" data-act="newitem">${ICON.plus}Add item</button></div>`;
 }
+const DIRS = [['customers', 'Customers'], ['services', 'Services'], ['inventory', 'Inventory']];
 function vInventory() {
+  const d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : 'customers';
+  const acts = {
+    customers: `<button class="btn p" data-act="newcust">${ICON.plus}Customer</button>`,
+    services: `<button class="btn p" data-act="newsvc">${ICON.plus}Service</button>`,
+    inventory: `<button class="btn" data-act="pricebook">Price book</button><button class="btn" data-act="newloc">${ICON.plus}Location</button>`
+  }[d];
+  return `<div class="head"><h1>Directory</h1><div class="acts">${acts}</div></div>
+  <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l} <span class="c">${k === 'customers' ? allCustomers().length : k === 'services' ? S.flat.length : S.items.length}</span></button>`).join('')}</div>
+  ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
+}
+function dirCustomers() {
+  return `<div class="search">${ICON.search}<input id="custq" type="search" placeholder="Search names, phones, addresses" value="${esc(custQuery)}" autocomplete="off" aria-label="Search customers"></div>
+  <div class="list" id="custlist">${custList()}</div>
+  <p class="hint" style="margin-top:10px">Everyone you’ve done a job for shows up here. Tap a customer for their contact info, notes, job history and equipment on file.</p>`;
+}
+function dirInventory() {
   if (UI.loc !== 'all' && !locById(UI.loc)) UI.loc = 'all';
   const count = id => S.items.filter(i => i.loc === id).length;
-  return `<div class="head"><h1>Inventory</h1><div class="acts"><button class="btn" data-act="pricebook">Price book</button><button class="btn p" data-act="newloc">${ICON.plus}Create inventory</button></div></div>
-  <div class="seg"><button class="chip" data-act="locfilter" data-k="all" aria-pressed="${UI.loc === 'all'}">All inventory <span class="c">${S.items.length}</span></button>${sortedLocs().map(l => `<button class="chip" data-act="locfilter" data-k="${esc(l.id)}" aria-pressed="${UI.loc === l.id}">${esc(l.name)} <span class="c">${count(l.id)}</span></button>`).join('')}</div>
+  return `<div class="seg"><button class="chip" data-act="locfilter" data-k="all" aria-pressed="${UI.loc === 'all'}">All locations <span class="c">${S.items.length}</span></button>${sortedLocs().map(l => `<button class="chip" data-act="locfilter" data-k="${esc(l.id)}" aria-pressed="${UI.loc === l.id}">${esc(l.name)} <span class="c">${count(l.id)}</span></button>`).join('')}</div>
   <div class="card loc" id="locsum">${locSummary()}</div>
-  <div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search items, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
+  <div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
   <div id="itemlist">${itemGroups()}</div>`;
+}
+
+/* ================= services: what Rowland Plumbing offers ================= */
+const svcMatCost = f => (f.mats || []).reduce((a, m) => a + num(m.qty) * (num(m.cost) || priceOf(m.name, m.size)), 0);
+function dirServices() {
+  const list = sortedFlat();
+  return `<div class="list">${list.map(f => { const mc = svcMatCost(f); return `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>
+    <span class="s">${esc([num(f.hrs) ? f.hrs + ' h typical' : '', (f.mats || []).length ? plural(f.mats.length, 'material') : '', f.note || ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span>
+    <span class="rt num"><b>${usd(f.price)}</b>${mc ? `<span class="s">materials about ${usd0(mc)}</span>` : ''}</span></button>`; }).join('')
+    || '<div class="empty">No services yet. Tap + Service to add what you offer, like Water heater replacement or Drain cleaning.</div>'}</div>
+  <p class="hint" style="margin-top:10px">Your typical price for each service. Add one to an estimate or invoice in a tap under Other charges.</p>`;
+}
+let SVC = null;
+function serviceForm(id) {
+  const ex = id && S.flat.find(f => f.id === id);
+  SVC = clone(ex || { id: uid(), ts: Date.now(), name: '', price: '', hrs: '', note: '', mats: [] });
+  SVC.mats = SVC.mats || [];
+  openSheet(() => sheetHead(ex ? 'Edit service' : 'New service') + `<form class="sb" id="svcform">
+    <div class="f"><label for="svname">Service <b>*</b></label><input id="svname" data-keep required value="${esc(SVC.name)}" placeholder="Water heater replacement, 50 gal gas" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="svprice">Typical price, $</label><input id="svprice" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(SVC.price)}"></div><div class="f"><label for="svhrs">Typical time, hours</label><input id="svhrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(SVC.hrs)}"></div></div>
+    <div class="f"><label for="svnote">What’s included</label><textarea id="svnote" data-keep rows="3" placeholder="Remove and haul away the old unit, install new, test and clean up">${esc(SVC.note)}</textarea></div>
+    <div class="box"><h3>Materials it takes</h3>
+      <div id="svmats">${svcMatsHTML()}</div>
+      <datalist id="svmatlist">${FLAT.map(it => `<option value="${esc(it.n)}">`).join('')}</datalist>
+      <div class="three"><div class="f span2"><label for="svmname">Material</label><input id="svmname" data-keep list="svmatlist" placeholder="Start typing, like PEX" autocomplete="off"></div><div class="f"><label for="svmqty">Qty</label><input id="svmqty" data-keep type="number" inputmode="decimal" min="0" step="any" value="1"></div></div>
+      <div class="acts end"><button type="button" class="btn" data-act="svcaddmat">${ICON.plus}Add material</button></div></div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delsvc" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save service</button></div>
+  </form>`, { form: true });
+}
+function svcMatsHTML() {
+  if (!SVC.mats.length) return '<p class="hint">Add the parts this job usually takes. Prices come from your price book so you can see what the materials cost.</p>';
+  const total = svcMatCost(SVC), price = num(($('#svprice') || {}).value || SVC.price);
+  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc(m.qty)} ${esc(m.unit || 'ea')}${c ? ' · about ' + usd(c) : ''}</div></div><div class="mact"><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`; }).join('')
+    + (total ? `<p class="hint">Materials about ${usd(total)}${price ? `, leaving about ${usd(price - total)} for labor and profit at ${usd(price)}` : ''}.</p>` : '<p class="hint">Pick names from the suggestions to see price book costs.</p>');
 }
 
 /* ================= sheets ================= */
@@ -543,7 +593,7 @@ function titleCase(str) {
   }).join('');
 }
 const TC_SEL = 'h1,h2,h3,label,summary,th,.lab,.btn,.chip,.link,.k,.kpi span,.tabs button,.legend span,.calg>.k,.sh h2,.viewsw button';
-const TC_SKIP = '[data-act=job],[data-act=inv],[data-act=cust],[data-act=item],[data-act=equip],.paper td,.t,.s,.hint,.pill,input,textarea,select,option,.calj,.ct,.tn,[data-no-tc]';
+const TC_SKIP = '[data-act=job],[data-act=svc],[data-act=inv],[data-act=cust],[data-act=item],[data-act=equip],.paper td,.t,.s,.hint,.pill,input,textarea,select,option,.calj,.ct,.tn,[data-no-tc]';
 function tcNode(el) {
   if (el.closest(TC_SKIP)) return;
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -797,7 +847,7 @@ function invForm(id, jobId, kind) {
       <p class="hint">Good, better, best. Each option is an amount added on top of everything else on this estimate. The customer picks one and it goes on the invoice.</p></div>` : ''}
     <div class="box"><h3>Other charges <button type="button" class="btn sm" data-act="addfee">${ICON.plus}Add</button></h3>
       <div id="vfees"></div>
-      ${S.flat.length ? `<div class="f"><label for="vflat">Add from your flat-rate list</label><select id="vflat" data-change="pickflat"><option value="">Choose…</option>${options(sortedFlat().map(f => [f.id, `${f.name} · ${usd(f.price)}`]), '')}</select></div>` : ''}<datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
+      ${S.flat.length ? `<div class="f"><label for="vflat">Add a service</label><select id="vflat" data-change="pickflat"><option value="">Choose…</option>${options(sortedFlat().map(f => [f.id, `${f.name} · ${usd(f.price)}`]), '')}</select></div>` : ''}<datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
       <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
     <div class="box"><h3>Discount</h3>
       <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
@@ -967,7 +1017,7 @@ function locForm(id) {
 }
 function itemForm(id) {
   if (!S.locs.length) { toast('Create an inventory first, like Main Truck.'); locForm(); return; }
-  const ex = id && itemById(id), known = ex && catalogItem(ex.name), locs = sortedLocs();
+  const ex = id && itemById(id), known = ex && catalogItem(ex.name), locs = sortedLocs(), isTool = !!(ex && ex.kind === 'tool');
   pkInit('item', { inline: true });
   if (known) Object.assign(PK.item, { c: known.ci, s: known.si, i: known.fi, z: ex.size, q: ex.qty });
   else if (ex) { const ci = Math.max(0, CATALOG.findIndex(c => c[1] === ex.cat)), si = Math.max(0, CATALOG[ci][2].findIndex(t => t[0] === ex.sub)); Object.assign(PK.item, { c: ci, s: si, i: 'x', custom: ex.name, z: ex.size, unit: ex.unit || 'ea', q: ex.qty }); }
@@ -979,8 +1029,11 @@ function itemForm(id) {
   };
   const startLoc = ex ? ex.loc : (UI.loc !== 'all' && locById(UI.loc) ? UI.loc : locs[0].id);
   openSheet(() => sheetHead(ex ? 'Edit item' : 'Add item') + `<form class="sb" id="itemform" data-id="${esc(id || '')}">
-    <div class="f"><label for="iloc">Inventory <b>*</b></label><select id="iloc">${locOptions(startLoc)}</select></div>
-    ${pkHTML('item')}
+    <div class="f"><label for="iloc">Location <b>*</b></label><select id="iloc">${locOptions(startLoc)}</select></div>
+    <div class="f"><span class="lab">Kind</span><div class="acts"><button type="button" class="chip" data-act="itemkind" data-k="material" aria-pressed="${!isTool}">Material</button><button type="button" class="chip" data-act="itemkind" data-k="tool" aria-pressed="${isTool}">Tool</button></div><input type="hidden" id="ikind" value="${isTool ? 'tool' : 'material'}"></div>
+    <div id="pkwrap"${isTool ? ' hidden' : ''}>${pkHTML('item')}</div>
+    <div id="toolwrap"${isTool ? '' : ' hidden'}><div class="three"><div class="f span2"><label for="tname">Tool</label><input id="tname" value="${esc(isTool ? ex.name : '')}" placeholder="Milwaukee M18 press tool, drain snake" autocomplete="off"></div><div class="f"><label for="tqty">How many</label><input id="tqty" type="number" inputmode="numeric" min="0" step="1" value="${esc(isTool ? ex.qty : 1)}"></div></div>
+      <div class="f"><label for="tserial">Serial number</label><input id="tserial" value="${esc(isTool ? ex.serial || '' : '')}" autocomplete="off"></div></div>
     <div class="three"><div class="f"><label for="imin">Low alert at</label><input id="imin" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.min || '' : '')}" placeholder="5"></div><div class="f"><label for="ilen">Length, ft each</label><input id="ilen" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex && num(ex.len) ? ex.len : '')}" placeholder="Pipe"></div><div class="f"><label for="icost">Cost each, $</label><input id="icost" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(ex ? ex.cost : '')}"></div></div>
     <div class="f"><label for="ibin">Bin or shelf</label><input id="ibin" value="${esc(ex ? ex.bin : '')}" placeholder="Drawer 2, Bin A1, roof rack" autocomplete="off"></div>
     ${ex && locs.length > 1 ? `<div class="box"><h3>Move to another inventory</h3><div class="three"><div class="f span2"><label for="moveto">To</label><select id="moveto">${options(locs.filter(l => l.id !== ex.loc).map(l => [l.id, l.name]), '')}</select></div><div class="f"><label for="moveqty">Quantity</label><input id="moveqty" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex.qty)}"></div></div><div class="acts"><button type="button" class="btn" data-act="move" data-id="${esc(id)}">Move</button></div></div>` : ''}
@@ -1864,7 +1917,7 @@ function settings() {
       <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every estimate</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
       <div class="f"><label for="cwa">Warranty note printed on completion reports</label><textarea id="cwa" rows="3" placeholder="Your own warranty wording. Left blank, reports print without one.">${esc(c.warranty)}</textarea></div></div>
-    <div class="box"><h3>Flat-rate price list</h3><p class="hint">${plural(S.flat.length, 'set price')} saved for quick quoting.</p><div class="acts"><button type="button" class="btn" data-act="flatlist">Edit flat rates</button></div></div>
+    <div class="box"><h3>Services</h3><p class="hint">${plural(S.flat.length, 'service')} with typical prices. They live in the Directory tab now.</p><div class="acts"><button type="button" class="btn" data-act="flatlist">Open services</button></div></div>
     <div class="box"><h3>Crew</h3><div class="f"><label for="cwg">Crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div><div class="f"><label for="ccr">One name per line</label><textarea id="ccr" rows="4">${esc((c.crew || []).join('\n'))}</textarea></div></div>
     <div class="acts end"><button class="btn p" type="submit">Save settings</button></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
@@ -1877,11 +1930,11 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: shoppingSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
-  customers: customersSheet, cust: el => openCust(el.dataset.id), newcust: () => custForm(), editcust: el => custForm(el.dataset.id),
+  customers: () => { UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => openCust(el.dataset.id), newcust: () => custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
   quotes: () => { UI.invFilter = 'quote'; saveUI(); go('invoices'); },
   newquote: el => invForm(null, el.dataset.job, 'quote'),
@@ -1928,7 +1981,18 @@ const A = {
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
-  taxreport: taxSheet, flatlist: flatSheet,
+  taxreport: taxSheet, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
+  dirtab: el => { UI.dir = el.dataset.k; saveUI(); render(); },
+  newsvc: () => serviceForm(), svc: el => serviceForm(el.dataset.id),
+  svcaddmat: () => {
+    const name = $('#svmname').value.trim(), qty = num($('#svmqty').value) || 1; if (!name) { $('#svmname').focus(); return; }
+    const it = catalogItem(name);
+    SVC.mats.push({ id: uid(), name: it ? it.n : name, size: it && it.sizes[0] ? it.sizes[0].z : '', qty, unit: it ? it.u : 'ea' });
+    $('#svmname').value = ''; $('#svmqty').value = '1'; $('#svmats').innerHTML = svcMatsHTML(); $('#svmname').focus();
+  },
+  svcdelmat: el => { SVC.mats = SVC.mats.filter(m => m.id !== el.dataset.m); $('#svmats').innerHTML = svcMatsHTML(); },
+  delsvc: el => { if (!sure(el, 'Tap again to delete')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
+  itemkind: el => { $('#ikind').value = el.dataset.k; $$('[data-act=itemkind]').forEach(b => b.setAttribute('aria-pressed', b === el)); $('#pkwrap').hidden = el.dataset.k === 'tool'; $('#toolwrap').hidden = el.dataset.k !== 'tool'; },
   calmonth: el => { const d = num(el.dataset.d); UI.calMonth = d ? UI.calMonth + d : 0; UI.calDay = d ? '' : today(); render(); },
   calday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); render(); },
   shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); if (UI.tab === 'calendar') UI.calDay = dayOf(j.start); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
@@ -2079,6 +2143,11 @@ const F = {
     put('equip', { ...base, id: f.dataset.id, kind: $('#ekind').value, brand: $('#ebrand').value.trim(), model: $('#emodel').value.trim(), serial: $('#eserial').value.trim(), installed: $('#einst').value, warranty: $('#ewar').value, notes: $('#enotes').value.trim(), photo: safeImg(EQP && EQP.photo) });
     EQP = null; back(); toast('Equipment saved.');
   },
+  svcform: () => {
+    const name = $('#svname').value.trim(); if (!name) { $('#svname').focus(); return; }
+    put('flat', { ...SVC, name, price: r2($('#svprice').value), hrs: num($('#svhrs').value) || '', note: $('#svnote').value.trim() });
+    SVC = null; back(); toast('Service saved.');
+  },
   custform: f => {
     const name = $('#cname').value.trim(); if (!name) { $('#cname').focus(); return; }
     const old = f.dataset.id ? custById(f.dataset.id) : null, saved = old && !old.virtual;
@@ -2125,6 +2194,11 @@ const F = {
     put('locs', l); UI.loc = l.id; saveUI(); closeSheet(); if (UI.tab !== 'inventory') go('inventory'); toast('Inventory saved.');
   },
   itemform: f => {
+    if ($('#ikind').value === 'tool') {
+      const name = $('#tname').value.trim(); if (!name) { $('#tname').focus(); return; }
+      const id = f.dataset.id, fields = { loc: $('#iloc').value, kind: 'tool', name, size: '', qty: Math.max(0, Math.round(num($('#tqty').value))), unit: 'ea', cat: 'Tools', sub: '', min: num($('#imin').value), len: 0, cost: num($('#icost').value), bin: $('#ibin').value.trim(), serial: $('#tserial').value.trim() };
+      put('items', id ? { ...itemById(id), ...fields } : { id: uid(), ...fields }); toast(id ? 'Tool saved.' : `Tool added to ${locName(fields.loc)}.`); closeSheet(); return;
+    }
     const val = pkValue('item'); if (!val) { toast('Pick an item, or choose Other and type its name.'); return; }
     const id = f.dataset.id, loc = $('#iloc').value;
     const fields = { loc, name: val.name, size: val.size, qty: round(Math.max(0, val.qty)), unit: val.unit, cat: val.cat, sub: val.sub, min: num($('#imin').value), len: num($('#ilen').value), cost: num($('#icost').value) || val.price, bin: $('#ibin').value.trim() };
@@ -2147,7 +2221,7 @@ const F = {
 
 document.addEventListener('click', e => {
   const tab = e.target.closest('[data-tab]');
-  if (tab) { if (STACK.length) closeSheet(); go(tab.dataset.tab); return; }
+  if (tab) { if (STACK.length) closeSheet(); if (tab.dataset.dir) { UI.dir = tab.dataset.dir; saveUI(); } go(tab.dataset.tab); return; }
   const el = e.target.closest('[data-act]');
   if (!el || !A[el.dataset.act]) return;
   e.preventDefault();
