@@ -1031,7 +1031,7 @@ function docModel(v) {
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
-    foot: [c.company, c.owner ? c.owner + ', owner' : '', c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
+    foot: [c.company, c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
 function invoicePaper(v) {
   const m = docModel(v), { j, q, c } = m, tr = ([a, b], cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(a)}</td><td class="r">${esc(b)}</td></tr>`;
@@ -1321,8 +1321,8 @@ async function invoicePDF(v) {
     [[M, 220, 'Signature'], [M + 244, 170, 'Printed name'], [M + 438, R - M - 438, 'Date']].forEach(([x, w, lab]) => { doc.line(x, k.y, x + w, k.y); k.font('normal', 8.5, GREY); k.text(lab, x, k.y + 11); });
   } else if (m.paidFull) pdfPara(k, 'Thank you', `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.`);
   else if (m.payNote) pdfPara(k, 'Payment terms', m.payNote);
-  if (m.privacy) {   // small print, always on the second page or later
-    if (doc.getNumberOfPages() < 2) { doc.addPage(); k.y = M + 8; } else { k.room(46); k.y += 10; }
+  if (m.privacy) {   // small print under everything else
+    k.room(46); k.y += 10;
     k.font('bold', 7.5, GREY); k.text('PRIVACY', M, k.y); k.y += 10;
     k.font('normal', 7.5, GREY); const pl = k.wrap(m.privacy, R - M); doc.text(pl, M, k.y, { lineHeightFactor: 1.3 }); k.y += pl.length * 10;
   }
@@ -2149,7 +2149,7 @@ function settings() {
       <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
       <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
-      <div class="f"><label for="cpv">Privacy note, small print on page 2</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
+      <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
       <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every estimate</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
