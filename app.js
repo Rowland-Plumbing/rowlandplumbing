@@ -723,7 +723,7 @@ function matRow(j, m) {
   const have = h.qty ? `have ${h.qty} in inventory` : 'none in stock';
   const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill paid">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
     : short <= 0 ? '<span class="pill paid">In stock</span>'
-    : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty ? `Short ${short}` : 'Out of stock'} · in cart</button>`;
+    : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty ? `Short ${short}` : 'Out of stock'}</button>`;
   return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${m.size ? esc(m.size) + ' · ' : ''}Need ${esc(m.qty)} ${esc(m.unit || '')}${m.used ? '' : ' · ' + have}</div></div>
     <div class="mact">${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
 }
@@ -751,7 +751,7 @@ function jobSheet(id) {
       <div class="f"><label for="jobtpl">Add a service template</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a template to add its tasks and materials…</option>${options(Object.keys(TEMPLATES).map(k => [k, k]), '')}</select></div>
     </div>
     <div class="box">
-      <h3>Materials <span class="hint">${mats.length ? `${ready} in stock, ${shortCount} in the cart` : ''}</span></h3>
+      <h3>Materials <span class="hint">${mats.length ? `${ready} in stock, ${shortCount} out of stock` : ''}</span></h3>
       <div>${mats.map(m => matRow(j, m)).join('') || '<p class="hint">No materials yet. Add them here, from a template, or from this job’s invoice.</p>'}</div>
       ${ready ? `<div class="acts"><button class="btn p" data-act="usemats" data-id="${esc(id)}">Mark ${ready} used</button></div><p class="hint">Takes them out of inventory now. Or mark the job Completed and you can check off what was used.</p>` : ''}
       <details class="more" data-k="addmat:${esc(id)}"${isOpen('addmat:' + id, false) ? ' open' : ''}><summary>Add material</summary><div>${pkHTML(pid)}</div></details>
