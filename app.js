@@ -2035,16 +2035,45 @@ function qbSheets() {
   return [
     { name: 'Invoices for QuickBooks', widths: [10, 22, 12, 12, 13, 30, 20, 34, 11, 11, 11, 8, 8, 12], rows: [QB_HEAD.map(B), ...inv] },
     { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, x.note, r2(x.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.collected), b: true }]] },
-    { name: 'Payroll hours', widths: [22, 12, 12, 12, 13, 14, 12, 10, 12], rows: [PAY_HEAD.map(B), ...payrollRows(-1), ...payrollRows(0), [], ['Hours are after breaks. Overtime is time and a half past 40 hours in a Wednesday-to-Tuesday week. The current pay period is still adding up.']] }
+    { name: 'Payroll hours', widths: [22, 12, 12, 12, 13, 14, 12, 10, 12], rows: [PAY_HEAD.map(B), ...(isOwner() ? [...payrollRows(-1), ...payrollRows(0)] : []), [], ['Hours are after breaks. Overtime is time and a half past 40 hours in a Wednesday-to-Tuesday week. The current pay period is still adding up.']] },
+    { name: 'Customers', widths: [24, 14, 26, 16, 26, 14, 7, 9, 8, 30], rows: [QB_CUST_HEAD.map(B), ...qbCustomerRows()] },
+    { name: 'Material receipts', widths: [12, 20, 28, 24, 30, 12], rows: [['Date', 'Store', 'Job', 'Customer', 'Note', 'Amount'].map(B), ...d.expenses.map(e => [usDate(e.date), e.vendor, e.job, e.customer, e.note, r2(e.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.expenses), b: true }]] },
+    { name: 'Sales tax', widths: [14, 10, 14, 18, 18, 14], rows: (st => [['Month', 'Invoices', 'Gross sales', 'Exempt (labor, other)', 'Taxable (materials)', 'Tax collected'].map(B), ...st,
+      [B('Total'), st.reduce((x, r) => x + r[1], 0), ...[2, 3, 4, 5].map(i => ({ v: r2(st.reduce((x, r) => x + r[i], 0)), b: true }))], [],
+      [`Tax rate ${num(S.cfg.tax)}% on materials only, as charged on the invoices. Figures by invoice date, for the Florida sales and use tax return (DR-15). Check with your accountant before filing.`]])(salesTaxRows()) }
   ];
+}
+/* Customers on this period's invoices, in QuickBooks Online's customer import layout. Import these before the invoices. */
+const QB_CUST_HEAD = ['Name', 'Company', 'Email', 'Phone', 'Street', 'City', 'State', 'ZIP', 'Country', 'Notes'];
+function splitAddr(a) {
+  const m = /^\s*(.+?),\s*([^,]+?),\s*([A-Za-z]{2})\.?\s*(\d{5}(?:-\d{4})?)?\s*$/.exec(a || '');
+  return m ? [m[1], m[2], m[3].toUpperCase(), m[4] || ''] : [String(a || '').trim(), '', '', ''];
+}
+function qbCustomerRows() {
+  const names = new Set(qbInvoiceRows().map(r => nameKey(r[1]))), out = [];
+  allCustomers().filter(c => names.has(nameKey(c.name))).forEach(c => {
+    const j = custJobs(c)[0] || {}, addr = c.address || j.address || '';
+    out.push([c.name, '', c.email || '', c.phone || j.phone || '', ...splitAddr(addr), 'USA', (c.notes || '').replace(/\s+/g, ' ').slice(0, 2000)]);
+  });
+  return out;
+}
+/* Florida sales and use tax return (DR-15) figures by month: gross sales, exempt (labor and other), taxable (materials), tax collected. */
+function salesTaxRows() {
+  const [a, b] = repRange(), m = new Map();
+  S.invoices.filter(v => !isQuote(v) && v.status !== 'void' && v.status !== 'draft' && dayOf(v.date) >= a && dayOf(v.date) <= b).forEach(v => {
+    const t = invTotals(v), k = (v.date || '').slice(0, 7), r = m.get(k) || { k, gross: 0, exempt: 0, taxable: 0, tax: 0, n: 0 };
+    r.gross += t.total - t.tax; r.taxable += t.mats; r.exempt += t.total - t.tax - t.mats; r.tax += t.tax; r.n++; m.set(k, r);
+  });
+  return [...m.values()].sort((x, y) => x.k.localeCompare(y.k)).map(r => [monthName(r.k), r.n, r2(r.gross), r2(r.exempt), r2(r.taxable), r2(r.tax)]);
 }
 const qbMonth = () => repRange()[0].slice(0, 7);
 function qbBox() {
   if (!canDL()) return '';
   const n = qbInvoiceRows(), invs = new Set(n.map(r => r[0])).size;
   return `<div class="box qb"><h3>QuickBooks Export</h3>
-    <p class="hint">${plural(invs, 'invoice')} and ${plural(n.length, 'line')} for the period above. In QuickBooks Online, open Settings (the gear), choose Import data, then Invoices, and upload the CSV.</p>
-    <div class="acts"><button class="btn p" data-act="qbcsv">Invoices for QuickBooks (CSV)</button>${isOwner() ? '<button class="btn" data-act="qbpay">Payroll Hours (CSV)</button>' : ''}<button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
+    <p class="hint">${plural(invs, 'invoice')} and ${plural(n.length, 'line')} for the period above. In QuickBooks Online, open Settings (the gear) and choose Import data.</p>
+    <div class="acts"><button class="btn" data-act="qbcust">1. Customers (CSV)</button><button class="btn p" data-act="qbcsv">2. Invoices (CSV)</button>${isOwner() ? '<button class="btn" data-act="qbpay">Payroll Hours (CSV)</button>' : ''}<button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
+    <p class="hint">Upload Customers first, then Invoices, so every invoice finds its customer. The Excel file adds payments, material receipts, payroll hours and a sales tax summary by month.</p>
     <details class="more" data-k="qbhelp"><summary>First time setup in QuickBooks</summary><div class="hint"><p>Before the first import, add four items in QuickBooks under Sales, then Products and services: <b>Labor</b> (service, not taxable), <b>Materials</b> (non-inventory, taxable), <b>Other charges</b> and <b>Discount</b>. The import matches lines to those names.</p><p>The file uses Customer names as they appear here. New names become new customers in QuickBooks. Check that the totals match after importing, since QuickBooks may figure sales tax its own way.</p><p>Record payments in QuickBooks as they clear the bank. The Payments tab in the Excel file lists them to match deposits.</p></div></details></div>`;
 }
 
@@ -2627,6 +2656,7 @@ const A = {
   newequip: el => equipForm(null, el.dataset.id), equip: el => equipForm(el.dataset.id),
   cleareqphoto: () => { if (EQP) EQP.photo = ''; const b = $('#eqphoto'); if (b) b.innerHTML = equipPhotoHTML(); },
   delequip: el => { if (!sure(el, 'Tap again to delete')) return; drop('equip', el.dataset.id); back(); toast('Equipment removed.'); },
+  qbcust: el => download(el, async () => csvBlob([QB_CUST_HEAD, ...qbCustomerRows()]), `QuickBooks-customers-${repLabel()}.csv`),
   qbcsv: el => download(el, async () => csvBlob([QB_HEAD, ...qbInvoiceRows()]), `QuickBooks-invoices-${repLabel()}.csv`),
   qbpay: el => { if (isOwner()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
