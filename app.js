@@ -420,6 +420,8 @@ function payHandles() {
 const SIMPLE = () => S.cfg.simple !== false;
 function render() {
   document.body.classList.toggle('simple', SIMPLE());
+  document.body.classList.toggle('crewview', !isOwner());
+  document.body.classList.toggle('lockedout', removedMe());
   payHandles();
   applyPriceBook();
   seedServices();
@@ -431,7 +433,7 @@ function render() {
   drafts.forEach(v => { v.status = 'unpaid'; });
   const view = $('#view'), focus = keepFocus(view);
   setTimeout(paintCartBadge, 0);
-  view.innerHTML = mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)();
+  view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)());
   restoreFocus(focus);
   $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === UI.tab ? 'page' : 'false'));
   syncLabel();
@@ -493,6 +495,7 @@ function vHome() {
     </div>
   </div></section>
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
+  ${clockCard()}
   ${S.cfg.sample ? '<p class="sample">Sample jobs, invoices and stock are loaded so you can try everything. Clear them in Settings when you’re ready for real data.</p>' : ''}
   <div class="grid2"><div>
     <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">View All</button></div>
@@ -2240,10 +2243,13 @@ const inviteLink = m => `${window.claude || !/^https?:$/.test(location.protocol)
 const inviteMsg = m => `Hi ${m.name.split(/\s+/)[0]}, ${(S.cfg.owner || '').split(/\s+/)[0] || 'we'} added you to RP Management for ${S.cfg.company} as ${m.role}. Open this link to set up your account: ${inviteLink(m)}`;
 function teamBox() {
   const list = team();
-  return `<div class="box"><h3>Team</h3>
-    <p class="hint">Invite your crew to use RP Management. Everyone has the same access for now.</p>
-    <div class="list">${list.map(m => `<button type="button" class="row" data-act="teammate" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc(m.contact || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${m.status === 'joined' ? 'Joined' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
-      || '<div class="empty">No one invited yet.</div>'}</div>
+  const live = list.filter(m => m.status !== 'removed'), gone = list.filter(m => m.status === 'removed');
+  return `<div class="box"><h3>Users and Time Cards <button type="button" class="btn sm" data-act="timecards">Time Cards</button></h3>
+    <p class="hint">Only you, the owner, can see Settings, invite people, view everyone’s hours and remove access. Crew clock in and out from their Home screen.</p>
+    <div class="list"><button type="button" class="row" data-act="person" data-id="owner"><span class="grow"><span class="t">${esc(S.cfg.owner || 'Owner')}</span><span class="s">You · ${esc(clockState('owner'))}</span></span><span class="rt"><span class="pill paid">Owner</span><span class="s">${fmtHM(cardHrs('owner').day)} today</span></span></button>
+    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc(m.contact || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
+      }</div>
+    ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
     <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Invite User</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
 }
 let INV = null;
@@ -2256,8 +2262,8 @@ function inviteForm(id) {
     <div class="f"><label for="tmcontact">Phone or email <b>*</b></label><input id="tmcontact" data-keep value="${esc(INV.contact)}" placeholder="(407) 555-0100 or name@email.com" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="tmrole">Position</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select></div>
       <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div></div>
-    <p class="hint">Position is a label for now. Everyone keeps the same access until you decide some people should see less.</p>
-    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create Invite'}</button></div>
+    <p class="hint">Everyone can use jobs, invoices and inventory. Only the owner sees Settings, everyone’s time cards and who has access. Pick Owner to give someone the same control.</p>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove User</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create Invite'}</button></div>
     ${ex ? `<div class="box"><h3>Invite link</h3>${inviteSendHTML(ex)}</div>` : ''}
   </form>`, { form: true });
 }
@@ -2267,6 +2273,87 @@ function inviteSendHTML(m) {
     <div class="acts">${tel ? `<a class="btn p" href="sms:${esc(tel)}?&body=${body}">Text invite</a>` : `<a class="btn" href="sms:?&body=${body}">Text invite</a>`}<a class="btn${email ? ' p' : ''}" href="mailto:${email ? esc(m.contact) : ''}?subject=${encodeURIComponent('Join ' + S.cfg.company + ' on RP Management')}&body=${body}">Email invite</a><button type="button" class="btn" data-act="copyinvite" data-id="${esc(m.id)}">Copy link</button></div>`;
 }
 function saveTeam(list) { S.cfg.team = list; putCfg(); }
+
+/* ================= people and time cards =================
+   The owner is whoever set the app up. Crew members join through an invite link; this device remembers who is using it.
+   Removing someone keeps their time history but locks them out. */
+const ME_KEY = 'rp-me', PREV_KEY = 'rp-preview';
+const meId = () => { try { return localStorage.getItem(ME_KEY) || 'owner'; } catch (e) { return 'owner'; } };
+const setMe = id => { try { if (id === 'owner') localStorage.removeItem(ME_KEY); else localStorage.setItem(ME_KEY, id); } catch (e) { /* private mode */ } };
+const previewing = () => { try { return sessionStorage.getItem(PREV_KEY) === '1' && meId() !== 'owner'; } catch (e) { return false; } };
+const ownerP = () => ({ id: 'owner', name: S.cfg.owner || 'Owner', role: 'Owner', status: 'joined' });
+const people = () => [ownerP(), ...team().filter(m => m.status !== 'removed')];
+const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === id);
+const me = () => personById(meId()) || ownerP();
+const removedMe = () => { if (meId() === 'owner' || mode === 'loading' || !team().length) return false; const m = team().find(x => x.id === meId()); return !m || m.status === 'removed'; };
+const isOwner = () => { if (meId() === 'owner') return true; const m = team().find(x => x.id === meId()); return !!(m && m.status !== 'removed' && m.role === 'Owner'); };
+const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'them';
+const punches = () => Array.isArray(S.cfg.punches) ? S.cfg.punches : [];
+const openPunch = who => punches().find(p => p.who === who && !p.out);
+const msOf = t => new Date(t).getTime();
+function punchHrs(who, from, to) {
+  const now = Date.now();
+  return punches().filter(p => p.who === who).reduce((a, p) => a + Math.max(0, Math.min(p.out ? msOf(p.out) : now, to) - Math.max(msOf(p.in), from)), 0) / 36e5;
+}
+function periodStarts() {
+  const n = new Date(), d = new Date(n.getFullYear(), n.getMonth(), n.getDate()), w = new Date(d);
+  w.setDate(d.getDate() - (d.getDay() + 6) % 7);   // weeks start Monday
+  return { day: d.getTime(), week: w.getTime(), month: new Date(n.getFullYear(), n.getMonth(), 1).getTime() };
+}
+const cardHrs = who => { const st = periodStarts(), end = Date.now() + 1; return { day: punchHrs(who, st.day, end), week: punchHrs(who, st.week, end), month: punchHrs(who, st.month, end) }; };
+const fmtHM = h => { let m = Math.round(h * 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+const clockTime = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const clockState = who => { const o = openPunch(who); return o ? `On the clock since ${clockTime(o.in)}` : 'Off the clock'; };
+function doClock(who) {
+  const p = personById(who); if (!p) return;
+  if (!isOwner() && who !== meId()) return toast('You can only clock yourself in and out.');
+  const o = openPunch(who), now = new Date().toISOString();
+  if (o) o.out = now;
+  else S.cfg.punches = [...punches().filter(x => !x.out || msOf(x.out) > Date.now() - 400 * 864e5), { id: uid(), who, in: now }];
+  putCfg(); render(); repaintTop();
+  toast(o ? `${firstName(p.name)} clocked out. ${fmtHM(cardHrs(who).day)} today.` : `${firstName(p.name)} clocked in at ${clockTime(now)}.`);
+}
+function clockCard() {
+  if (mode === 'loading') return '';
+  if (!isOwner()) {
+    const m = me(), on = !!openPunch(m.id), h = cardHrs(m.id);
+    return `<section class="card clockc"><div class="ch"><h2>Time Card</h2><span class="pill ${on ? 'paid' : ''}">${on ? 'On the clock' : 'Off the clock'}</span></div>
+      <p class="hint">${esc(m.name)} · ${esc(clockState(m.id))}</p>
+      <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(h.month)}</b><span>This month</span></div></div>
+      <button class="btn big ${on ? 'd' : 'ok'}" data-act="punch" data-who="${esc(m.id)}">${on ? 'Clock Out' : 'Clock In'}</button></section>`;
+  }
+  const list = people();
+  return `<section class="sec"><div class="sh"><h2>Time Card</h2><button class="link" data-act="timecards">View All</button></div>
+    <div class="list">${list.map(p => { const on = !!openPunch(p.id); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
+      <button class="btn sm ${on ? '' : 'ok'}" data-act="punch" data-who="${esc(p.id)}">${on ? 'Clock Out' : 'Clock In'}</button></div>`; }).join('')}</div></section>`;
+}
+function timeCards() {
+  openSheet(() => sheetHead('Time Cards') + `<div class="sb">
+    <p class="hint">Hours from each person’s clock in and clock out. Weeks start Monday. Tap a name for their full time card.</p>
+    <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
+    ${people().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div>
+    <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Invite User</button></div></div>`, { live: true });
+}
+function personSheet(id) {
+  openSheet(() => {
+    const p = personById(id); if (!p) return gone('Person');
+    const h = cardHrs(id), on = !!openPunch(id), st = periodStarts(), owner = isOwner();
+    const mine = punches().filter(x => x.who === id && (!x.out || msOf(x.out) >= st.month - 31 * 864e5)).sort((a, b) => msOf(b.in) - msOf(a.in));
+    const days = new Map(); mine.forEach(x => { const k = dayOf(x.in); if (!days.has(k)) days.set(k, []); days.get(k).push(x); });
+    return sheetHead(p.name) + `<div class="sb">
+      <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : p.role)}</span><span class="hint">${esc(clockState(id))}</span></div>
+      <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(h.month)}</b><span>This month</span></div></div>
+      ${p.status === 'removed' ? '' : `<button class="btn big ${on ? 'd' : 'ok'}" data-act="punch" data-who="${esc(id)}">${on ? 'Clock Out' : 'Clock In'}</button>`}
+      <div class="box"><h3>Time entries <span class="hint">last 2 months</span></h3>
+        ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + ((x.out ? msOf(x.out) : Date.now()) - msOf(x.in)) / 36e5, 0))}</span></div>
+          ${list.map(x => `<div class="tent"><span>${esc(clockTime(x.in))} to ${x.out ? esc(clockTime(x.out)) : '<b>now</b>'}</span><span class="num">${fmtHM(((x.out ? msOf(x.out) : Date.now()) - msOf(x.in)) / 36e5)}</span>${owner ? `<button class="x" data-act="delpunch" data-id="${esc(x.id)}" aria-label="Delete this entry">×</button>` : ''}</div>`).join('')}</div>`).join('') || '<p class="hint">No time yet.</p>'}
+      </div>
+      ${owner && id !== 'owner' ? `<div class="acts">${p.status === 'removed' ? `<button class="btn p" data-act="restoreuser" data-id="${esc(id)}">Restore Access</button>` : `<button class="btn" data-act="teammate" data-id="${esc(id)}">Edit or Remove</button><button class="btn" data-act="previewas" data-id="${esc(id)}">See the App as ${esc(firstName(p.name))}</button>`}</div>` : ''}
+    </div>`;
+  }, { live: true });
+}
+const vRemoved = () => `<div class="empty lockmsg"><h2>Your access was removed</h2><p>Talk to ${esc(S.cfg.owner || 'the owner')} at ${esc(S.cfg.phone || '')} if this is a mistake.</p></div>`;
+const previewBar = () => previewing() ? `<div class="banner q"><span class="grow">You’re seeing the app as <b>${esc(me().name)}</b>. Settings and other owner tools are hidden.</span><button class="btn sm p" data-act="previewend">Back to Owner</button></div>` : '';
 
 /* ================= settings ================= */
 function settings() {
@@ -2311,9 +2398,9 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
-  settings, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
+  settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
   customers: () => { UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => openCust(el.dataset.id), newcust: () => custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
@@ -2363,14 +2450,21 @@ const A = {
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
   taxreport: taxSheet, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
-  invite: () => inviteForm(), teammate: el => inviteForm(el.dataset.id),
+  invite: () => isOwner() && inviteForm(), teammate: el => isOwner() && inviteForm(el.dataset.id),
   copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
-  delteam: el => { if (!sure(el, 'Tap again to remove')) return; saveTeam(team().filter(m => m.id !== el.dataset.id)); back(); toast('Removed from the team.'); },
+  delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
+  restoreuser: el => { if (!isOwner()) return; saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: x.joinedOn ? 'joined' : 'invited', removedOn: undefined } : x)); repaintTop(); render(); toast('Access restored.'); },
+  punch: el => doClock(el.dataset.who),
+  person: el => { if (!isOwner() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
+  timecards: () => { if (isOwner()) timeCards(); },
+  delpunch: el => { if (!isOwner() || !sure(el, 'Tap again')) return; S.cfg.punches = punches().filter(x => x.id !== el.dataset.id); putCfg(); repaintTop(); render(); toast('Time entry deleted.'); },
+  previewas: el => { if (!isOwner()) return; setMe(el.dataset.id); try { sessionStorage.setItem(PREV_KEY, '1'); } catch (e) { /* ok */ } closeSheet(); go('home'); render(); },
+  previewend: () => { try { sessionStorage.removeItem(PREV_KEY); } catch (e) { /* ok */ } setMe('owner'); render(); toast('Back to the owner view.'); },
   authpreview: () => { AUTH.preview = true; AUTH.mode = 'in'; AUTH.err = ''; AUTH.msg = ''; AUTH.invite = null; closeSheet(); showAuth(true); },
   authmode: el => { AUTH.mode = el.dataset.m; AUTH.err = ''; paintAuth(); },
   passshow: el => { const i = $('#authpass'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; el.textContent = on ? 'Hide' : 'Show'; el.setAttribute('aria-pressed', on); },
   authforgot: () => { AUTH.err = ''; AUTH.msg = 'Password reset emails start working once accounts are switched on.'; paintAuth(); },
-  authskip: () => { showAuth(false); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the link */ } },
+  authskip: () => { const inv = AUTH.invite, m = inv && team().find(x => x.code === inv.code); if (m && m.status !== 'removed') { setMe(m.id); saveTeam(team().map(x => x.id === m.id ? { ...x, status: 'joined', joinedOn: x.joinedOn || today() } : x)); } showAuth(false); render(); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the link */ } },
   dirtab: el => { UI.dir = el.dataset.k; saveUI(); render(); },
   newsvc: () => serviceForm(), svc: el => serviceForm(el.dataset.id),
   svcaddmat: () => {
