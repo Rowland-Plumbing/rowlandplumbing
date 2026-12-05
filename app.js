@@ -1119,13 +1119,14 @@ function paidHow(v) {
   return ms.length > 1 ? 'Multiple payments' : (ms[0] || '') + ref;
 }
 function payWays(c, num, tiles) {
-  const out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
-  if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card', v: tiles ? 'Secure Square checkout' + ((c.cardFee || '').trim() ? '. ' + c.cardFee.trim().replace(/\.$/, '') : '') : 'Pay securely with Square.' + ((c.cardFee || '').trim() ? ' ' + c.cardFee.trim() : '') + ' Link:', link: c.payLink });
-  if ((c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
-  const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
-  const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
-  const to = (c.checkTo || c.company || '').trim(); if (to) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
-  if (c.cash !== false) out.push({ k: 'Cash', v: tiles ? 'In person, with a receipt' : 'In person. We give you a receipt.' });
+  const off = c.payOff || {}, out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
+  if (!off.card) { const has = /^https:\/\//.test(c.payLink || ''); out.push(has ? { k: 'Card', v: (tiles ? 'Secure Square checkout' : 'Pay securely with Square.') + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') + (tiles ? '' : ' Link:'), link: c.payLink }
+    : { k: 'Card', v: (tiles ? `Secure Square checkout. Call or text ${c.phone || 'us'} for your card link` : `Call or text ${c.phone || 'us'} and we’ll send a secure Square card link.`) + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') }); }
+  if (!off.zelle && (c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
+  const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh && !off.venmo) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
+  const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct && !off.cashapp) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
+  const to = (c.checkTo || c.company || '').trim(); if (to && !off.check) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
+  if (c.cash !== false && !off.cash) out.push({ k: 'Cash', v: tiles ? 'In person, with a receipt' : 'In person. We give you a receipt.' });
   const order = ['Card', 'Check', 'Cash', 'Cash App', 'Venmo', 'Zelle'];
   out.sort((x, y) => order.indexOf(x.k) - order.indexOf(y.k));
   return tiles ? out.map(w => ({ ...w, v: w.v.replace(/\.$/, '') })) : out;
@@ -1312,26 +1313,26 @@ function priceBookList(query) {
 }
 /* The pay-option fields, shared by Settings and the Ways to Pay sheet on the Invoices tab. */
 /* The pay options as numbered slots, in the same order as the tiles on invoices. */
-const slot = (n, title, on, body) => `<div class="payslot${on ? ' on' : ''}"><div class="psh"><span class="psn">${n}</span><b>${title}</b><span class="pill${on ? ' paid' : ''}">${on ? 'On invoices' : 'Hidden'}</span></div>${body}</div>`;
+const slot = (n, title, key, on, body) => `<div class="payslot${on ? ' on' : ''}" data-key="${key}"><div class="psh"><span class="psn">${n}</span><b>${title}</b><label class="pon"><input type="checkbox" id="pon-${key}"${on ? ' checked' : ''}> On invoices</label></div>${body}</div>`;
+const payOn = (c, key) => !(c.payOff || {})[key] && (key !== 'cash' || c.cash !== false);
 const payFieldsHTML = c => `<div class="payslots">
-      <div class="payslot on" data-fixed="1"><div class="psh"><span class="psn">1</span><b>Card, through Square</b><span class="pill paid">On invoices</span></div>
+      ${slot(1, 'Card, through Square', 'card', payOn(c, 'card'), `
         <p class="hint">Every unpaid invoice gets its own secure Square checkout for the exact balance. When the customer pays, the payment is recorded and the invoice marks itself paid.</p>
         <p class="hint sqline" id="sqcheck">${esc(SQ.check || '')}</p><div class="acts"><button type="button" class="btn sm" data-act="sqcheck">Check Square Connection</button></div>
-        <div class="f"><label for="cfee">Card fee note</label><input id="cfee" value="${esc(c.cardFee == null ? CARD_FEE : c.cardFee)}" autocomplete="off"><span class="hint">Printed on the Card tile. Square’s online rate is 3.3% + $0.30. Leave blank to hide it.</span></div></div>
-      ${slot(2, 'Check', !!(c.checkTo || c.company || '').trim(), `<div class="f"><label for="cck">Made payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div><div class="f"><label for="ccm">Mail to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>`)}
-      ${slot(3, 'Cash', c.cash !== false, `<label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>`)}
-      ${slot(4, 'Cash App', !!(c.cashapp || '').trim(), `<div class="f"><label for="cca">$Cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div>`)}
-      ${slot(5, 'Venmo', !!(c.venmo || '').trim(), `<div class="f"><label for="cvm">Username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div>`)}
-      ${slot(6, 'Zelle', !!(c.zelle || '').trim(), `<div class="f"><label for="czl">Phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div><div class="f"><label for="czn">Name customers see (optional)</label><input id="czn" value="${esc(c.zelleName || '')}" placeholder="Michael Rowland" autocomplete="off"></div>`)}
+        <div class="f"><label for="cfee">Card fee note</label><input id="cfee" value="${esc(c.cardFee == null ? CARD_FEE : c.cardFee)}" autocomplete="off"><span class="hint">Printed on the Card tile. Square’s online rate is 3.3% + $0.30. Leave blank to hide it.</span></div>`)}
+      ${slot(2, 'Check', 'check', payOn(c, 'check'), `<div class="f"><label for="cck">Made payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div><div class="f"><label for="ccm">Mail to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>`)}
+      ${slot(3, 'Cash', 'cash', payOn(c, 'cash'), `<p class="hint">Paid in person. You give a receipt.</p>`)}
+      ${slot(4, 'Cash App', 'cashapp', payOn(c, 'cashapp'), `<div class="f"><label for="cca">$Cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div>`)}
+      ${slot(5, 'Venmo', 'venmo', payOn(c, 'venmo'), `<div class="f"><label for="cvm">Username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div>`)}
+      ${slot(6, 'Zelle', 'zelle', payOn(c, 'zelle'), `<div class="f"><label for="czl">Phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div><div class="f"><label for="czn">Name customers see (optional)</label><input id="czn" value="${esc(c.zelleName || '')}" placeholder="Michael Rowland" autocomplete="off"></div>`)}
     </div>`;
 /* Keep a slot's On invoices / Hidden tag current while typing. */
 function paintSlot(el) {
-  const sl = el.closest && el.closest('.payslot'); if (!sl || sl.dataset.fixed) return;
-  const on = [...sl.querySelectorAll('input')].some(i => i.type === 'checkbox' ? i.checked && i.id === 'ccash' : i.id === 'cpl' ? /^https:\/\//.test(i.value.trim()) : i.id !== 'ccm' && i.id !== 'czn' && i.value.trim()) || (!!sl.querySelector('#cck') && !!S.cfg.company);
-  sl.classList.toggle('on', on); const pl = sl.querySelector('.pill'); pl.textContent = on ? 'On invoices' : 'Hidden'; pl.classList.toggle('paid', on);
+  const sl = el.closest && el.closest('.payslot'), cb = sl && sl.querySelector('.pon input'); if (!cb) return;
+  sl.classList.toggle('on', cb.checked);
 }
 document.addEventListener('input', e => paintSlot(e.target)); document.addEventListener('change', e => paintSlot(e.target));
-const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
+const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: true, payOff: Object.fromEntries(['card', 'check', 'cash', 'cashapp', 'venmo', 'zelle'].map(k => [k, !!$('#pon-' + k) && !$('#pon-' + k).checked]).filter(x => x[1])) });
 /* Erasing everything needs the owner's password (or typing ERASE where there are no accounts). */
 function doWipe() { replaceAll(freshData(S.flat.length ? S.flat : tplServices(), { ...S.cfg })); UI.loc = 'all'; closeSheet(); toast('Jobs, invoices, customers, stock and time cards cleared. Services and settings kept.'); }
 function wipeSheet() {
@@ -3102,7 +3103,7 @@ const F = {
     const web = $('#cwe').value.trim();
     Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: ($('#cem') || {}).value ? $('#cem').value.trim() : '', web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
-      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
+      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), privacy: $('#cpv').value.trim(),
       wage: num($('#cwg').value) || '',
       zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     if ($('#cfee')) Object.assign(S.cfg, readPayFields());
