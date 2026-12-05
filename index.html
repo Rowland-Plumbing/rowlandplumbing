@@ -395,6 +395,18 @@ details.more>div{margin-top:8px}
 .paper .defs{border-top:1px solid #dee3ec;margin-top:14px;padding-top:10px;display:grid;gap:6px}
 .paper .def{display:grid;grid-template-columns:96px 1fr;gap:8px;font-size:12px;line-height:1.4}.paper .def b{color:#566275}
 .paper .thanks{text-align:center;font-weight:700;color:#1d417d;margin:14px 0 4px}
+[data-simple]{display:none}.simple [data-simple]{display:inline}.simple [data-adv]{display:none!important}
+.btn.wide{width:100%;justify-content:center;margin-bottom:10px}
+.next{margin:14px 0;padding:14px 16px;border-left:5px solid var(--brand,#1f5fa8)}
+.next .nh{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.next .nt{display:block;text-align:left;border:0;background:none;padding:8px 0 12px;font:inherit;width:100%;cursor:pointer}
+.next .nt b{display:block;font-size:20px}.next .nt span{color:var(--mute)}
+.nbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nbtns .btn{justify-content:center;min-height:52px;font-size:16px}
+@media(max-width:560px){.nbtns{grid-template-columns:1fr 1fr}.nbtns .ok{grid-column:1/-1}}
+.lvl{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none;background:var(--bg)}
+.lvl button{border:0;background:none;font:inherit;font-size:13px;font-weight:700;padding:0 9px;min-height:40px;color:var(--mute)}
+.lvl button+button{border-left:1px solid var(--line)}
+.lvl .l-full[aria-pressed=true]{background:#e3f4ea;color:#1b7a4a}.lvl .l-low[aria-pressed=true]{background:#fdf0dc;color:#9a5b00}.lvl .l-out[aria-pressed=true]{background:#fde4e1;color:#b42318}
 .payslots{display:grid;gap:10px}
 .payslot{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--bg)}
 .payslot.on{border-color:#b9d9c6}
@@ -449,9 +461,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612050950"></script>
-<script src="catalog.js?v=202612050950"></script>
-<script src="content.js?v=202612050950"></script>
-<script src="app.js?v=202612050950"></script>
+<script src="assets.js?v=202612051718"></script>
+<script src="catalog.js?v=202612051718"></script>
+<script src="content.js?v=202612051718"></script>
+<script src="app.js?v=202612051718"></script>
 </body>
 </html>
