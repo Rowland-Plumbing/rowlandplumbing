@@ -419,7 +419,6 @@ function payHandles() {
   if (!(S.cfg.venmo || '').trim()) S.cfg.venmo = 'Mike-Rowland-21';
   if (!(S.cfg.cashapp || '').trim()) S.cfg.cashapp = 'michaellrowland';
   if (!(S.cfg.email || '').trim()) S.cfg.email = 'mikerowlandplumbing@gmail.com';
-  if (!(S.cfg.payLink || '').trim()) S.cfg.payLink = STRIPE_PLACEHOLDER;
   if (S.cfg.cardFee == null) S.cfg.cardFee = CARD_FEE;
   setTimeout(putCfg, 0);
 }
@@ -971,8 +970,7 @@ function totRows(v, t) {
 }
 function reminderText(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), c = S.cfg, first = (j.customer || '').trim().split(/\s+/)[0];
-  const ways = payWays(c, v.num).map(w => `${w.k}: ${w.v}${w.link ? ' ' + w.link : ''}`).join('\n');
-  return `Hi${first ? ' ' + first : ''}, this is ${c.owner || 'Mike'} with ${c.company}. A friendly reminder that invoice #${v.num} for ${j.title || 'your plumbing work'} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.${ways ? `\n\nWays to pay:\n${ways}` : ''}\n\nThank you!`;
+  return `Hello${first ? ' ' + first : ''},\n\nThis is ${(c.owner || 'Mike').split(/\s+/)[0]} with ${c.company}. A friendly reminder that invoice #${v.num} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\nWays to pay are at the bottom of your invoice. Reply here if you'd like it sent again.\n\nThank you!`;
 }
 function invSheet(id) {
   const v = invById(id); if (!v) return gone('Invoice');
@@ -1150,7 +1148,7 @@ function sqStatus(v) {
   return say ? `<p class="hint sqline" id="sqmsg">${say}</p>` : '';
 }
 function docModel(v) {
-  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = { ...S.cfg, payLink: sqLinkFor(v) || S.cfg.payLink }, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
+  const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = { ...S.cfg, payLink: sqLinkFor(v) || (S.cfg.payLink === STRIPE_PLACEHOLDER ? '' : S.cfg.payLink) }, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
   if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
   if (v.detail === 'lump' || t.adjusted) { if (t.mats) rows.push(['Materials and parts', '', '', usd(t.mats)]); }
   else (v.lines || []).forEach(l => rows.push([l.name + (l.size ? ', ' + l.size : ''), `${l.qty} ${l.unit || ''}`.trim(), usd(l.price), usd(num(l.qty) * num(l.price))]));
@@ -1204,12 +1202,13 @@ function invoiceText(v) {
 }
 /* The short note that goes in the text or email beside the PDF. */
 function invMessage(v) {
-  const m = docModel(v), { j, t, c } = m, hi = `Hi${j.customer ? ' ' + j.customer.trim().split(/\s+/)[0] : ''},`, me = `${(c.owner || '').split(/\s+/)[0] || c.company}, ${c.company}`, n = v.num ? ' #' + v.num : '';
-  const ask = `Call or text ${c.phone} with any questions.`;
-  if (m.q) return `${hi} here is your estimate${n} for ${j.title || 'the work we discussed'}: ${usd(t.total)}, good until ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
-  if (m.paidFull) return `${hi} thank you for your payment of ${usd(t.total)}, received ${m.stamp.date}. Invoice${n} for ${j.title || 'your plumbing work'} is paid in full, and your receipt stamped PAID is attached. We appreciate your business.\n\nThank you,\n${me}`;
-  if (isOverdue(v)) return `${hi} a friendly reminder that invoice${n} for ${usd(t.balance)} was due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
-  return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}. ${ask}${m.ways.length ? '\n\nWays to pay:\n' + m.ways.map(w => `${w.k}: ${w.v}${w.link ? ' ' + w.link : ''}`).join('\n') : ''}\n\nThank you,\n${me}`;
+  const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, me = `${(c.owner || '').split(/\s+/)[0] || c.company}\n${c.company}`, n = v.num ? ' #' + v.num : '';
+  const work = j.title ? ` for ${j.title}` : '', ask = `Questions? Call or text ${c.phone}.`, end = `\n\n${ask}\n\nThank you,\n${me}`;
+  if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
+  if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
+  const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
+  const pay = m.ways.length ? '\n\nTo pay, see Ways to Pay at the bottom of the invoice. It has a link for each option.' : '';
+  return `${hi}\n\nPlease find invoice${n}${work} attached.\n\n${due}${pay}${end}`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
