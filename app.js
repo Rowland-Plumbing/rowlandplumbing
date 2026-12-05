@@ -62,7 +62,7 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This quote covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
-const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '' };
+const DEF_CFG = { company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: '', cashapp: '', checkTo: '', checkMail: '' };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
@@ -708,7 +708,7 @@ function invSheet(id) {
       <div><div class="lab">Job</div>${j ? `<button class="link" style="padding:0" data-act="job" data-id="${esc(j.id)}">${esc(j.title)}</button>` : '<span class="hint">Removed</span>'}<div class="hint">Dated ${esc(fmtDay(v.date))}, ${q ? 'valid until' : 'due'} ${esc(fmtDay(v.due))}</div></div></div>
       <div class="tot">${totRows(v, t)}</div>
       ${q && (v.options || []).length ? `<div class="box"><h3>Your options, choose one</h3>${v.options.map(o => `<div class="mline"><div class="tx"><div class="t">${esc(o.name)}</div></div><b class="num">${usd(t.total + num(o.amount))}</b></div>`).join('')}</div>` : ''}
-      ${!q && t.balance > 0 && /^https:\/\//.test(S.cfg.payLink || '') ? `<p class="hint">Pay online link on this invoice: <a href="${esc(S.cfg.payLink)}" target="_blank" rel="noopener">${esc(S.cfg.payLink)}</a></p>` : ''}
+      ${!q && !isVoid && t.balance > 0 ? `<p class="hint">${payWays(S.cfg).length > 1 ? `Ways to pay on this invoice: ${esc(payWays(S.cfg).map(w => w.k).join(', '))}.` : 'Add Zelle, Venmo, Cash App or a card link in Settings and they print on every invoice.'}</p>` : ''}
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
     ${payBox}
@@ -819,6 +819,15 @@ function paidHow(v) {
   const ref = ms.length === 1 && ms[0] === 'Check' && last && /^\s*(check\s*)?(#|no\.?\s*)?\d+\s*$/i.test(last.note || '') ? ' #' + last.note.replace(/\D/g, '') : '';
   return ms.length > 1 ? 'Multiple payments' : (ms[0] || '') + ref;
 }
+function payWays(c, num) {
+  const out = [], memo = num ? ` Put invoice #${num} in the memo.` : '';
+  if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card or bank', v: 'Pay online, secure checkout:', link: c.payLink });
+  if ((c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}.${memo}` });
+  const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
+  const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
+  const to = (c.checkTo || c.company || '').trim(); if (to) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num ? ` Write invoice #${num} on the check.` : ''}` });
+  return out;
+}
 function docModel(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = S.cfg, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
   if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
@@ -837,7 +846,7 @@ function docModel(v) {
     party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Quote total' : isVoid ? 'Void' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null,
-    opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '',
+    opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
     foot: [c.company, c.owner ? c.owner + ', owner' : '', c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
 function invoicePaper(v) {
@@ -854,11 +863,11 @@ function invoicePaper(v) {
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
-    ${m.payLink ? `<div><div class="k">Pay online</div><a href="${esc(m.payLink)}" target="_blank" rel="noopener">${esc(m.payLink)}</a></div>` : ''}
+    ${m.ways.length ? `<div class="ways"><div class="k">Ways to pay</div>${m.ways.map(w => `<div class="way"><b>${esc(w.k)}</b><span>${esc(w.v)}${w.link ? ` <a href="${esc(w.link)}" target="_blank" rel="noopener">${esc(w.link.replace(/^https:\/\//, ''))}</a>` : ''}</span></div>`).join('')}</div>` : ''}
     ${v.notes ? `<div><div class="k">Notes</div>${esc(v.notes)}</div>` : ''}
     ${q ? `${m.terms ? `<div><div class="k">Terms</div>${esc(m.terms)}</div>` : ''}<div><div class="k">Acceptance</div>I accept this quote and authorize the work described above.
       ${m.sig ? `<div class="sig"><img src="${esc(m.sig.data)}" alt="Signature"></div>` : ''}<div class="sign"><div>Signature${m.sig ? ': ' + esc(m.sig.name || '') : ''}</div><div>Date${m.sig ? ': ' + esc(fmtLong(m.sig.date)) : ''}</div></div></div>`
-      : m.payNote ? `<div><div class="k">Payment</div>${esc(m.payNote)}</div>` : ''}
+      : m.payNote && !m.paidFull ? `<div><div class="k">Payment terms</div>${esc(m.payNote)}</div>` : ''}
     <div class="note">${esc(m.foot.join(' · '))}</div>
   </div>`;
 }
@@ -869,7 +878,7 @@ function invoiceText(v) {
     ...(j.desc ? ['', (q ? 'Scope of work: ' : 'Work performed: ') + j.desc] : []), '',
     ...m.rows.map(r => `  ${r[0]}${r[1] ? `, ${r[1]}` : ''}${r[2] ? ` at ${r[2]}` : ''}: ${r[3]}`), '',
     ...m.sums.map(s => `${s[0]}: ${s[1]}`), ...m.pays.map(s => `${s[0]}: ${s[1]}`), `${m.balLabel.toUpperCase()}: ${m.balValue}`,
-    ...(v.notes ? ['', 'Notes: ' + v.notes] : []), ...(q && m.terms ? ['', 'Terms: ' + m.terms] : []), ...(!q && m.payNote ? ['', m.payNote] : []), '', m.foot.join(' | ')].join('\n');
+    ...(v.notes ? ['', 'Notes: ' + v.notes] : []), ...(q && m.terms ? ['', 'Terms: ' + m.terms] : []), ...(m.ways.length ? ['', 'Ways to pay:', ...m.ways.map(w => `${w.k}: ${w.v}${w.link ? ' ' + w.link : ''}`)] : []), ...(!q && m.payNote && !m.paidFull ? ['', m.payNote] : []), '', m.foot.join(' | ')].join('\n');
 }
 /* The short note that goes in the text or email beside the PDF. */
 function invMessage(v) {
@@ -878,7 +887,7 @@ function invMessage(v) {
   if (m.q) return `${hi} here is your quote${n} for ${j.title || 'the work we discussed'}: ${usd(t.total)}, good until ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
   if (m.paidFull) return `${hi} thank you for your payment of ${usd(t.total)}, received ${m.stamp.date}. Invoice${n} for ${j.title || 'your plumbing work'} is paid in full, and your receipt stamped PAID is attached. We appreciate your business.\n\nThank you,\n${me}`;
   if (invState(v) === 'overdue') return `${hi} a friendly reminder that invoice${n} for ${usd(t.balance)} was due ${fmtLong(v.due)}. ${ask}\n\nThank you,\n${me}`;
-  return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}.${m.payLink ? ' Pay online: ' + m.payLink : ''} ${ask}\n\nThank you,\n${me}`;
+  return `${hi} here is invoice${n} for ${j.title || 'your plumbing work'}. ${t.paid > 0 ? `Balance due: ${usd(t.balance)}` : `Total: ${usd(t.total)}`}, due ${fmtLong(v.due)}. ${ask}${m.ways.length ? '\n\nWays to pay:\n' + m.ways.map(w => `${w.k}: ${w.v}${w.link ? ' ' + w.link : ''}`).join('\n') : ''}\n\nThank you,\n${me}`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
@@ -1032,7 +1041,17 @@ async function invoicePDF(v) {
     k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 50;
   }
   if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 112);
-  if (m.payLink) { k.room(34); k.label('Pay online', M, k.y); k.y += 14; k.font('normal', 10, NAVY); doc.textWithLink(pdfSafe(m.payLink), M, k.y, { url: m.payLink }); k.y += 22; }
+  if (m.ways.length) {
+    const rows = m.ways.map(w => { k.font('normal', 10); return { w, lines: k.wrap(w.v, R - M - 96) }; });
+    k.room(rows.reduce((a, r) => a + r.lines.length * 13 + (r.w.link ? 13 : 0) + 5, 26)); k.label('Ways to pay', M, k.y); k.y += 15;
+    rows.forEach(({ w, lines }) => {
+      k.font('bold', 10); k.text(w.k, M, k.y); k.font('normal', 10);
+      lines.forEach((ln, i) => k.text(ln, M + 96, k.y + i * 13)); k.y += lines.length * 13;
+      if (w.link) { k.font('normal', 10, NAVY); doc.textWithLink(pdfSafe(w.link.replace(/^https:\/\//, '')), M + 96, k.y, { url: w.link }); k.y += 13; }
+      k.y += 5;
+    });
+    k.y += 8;
+  }
   if (v.notes) pdfPara(k, 'Notes', v.notes);
   if (q) {
     if (m.terms) pdfPara(k, 'Terms', m.terms);
@@ -1046,7 +1065,7 @@ async function invoicePDF(v) {
     doc.setDrawColor(...INK); doc.setLineWidth(0.8);
     [[M, 220, 'Signature'], [M + 244, 170, 'Printed name'], [M + 438, R - M - 438, 'Date']].forEach(([x, w, lab]) => { doc.line(x, k.y, x + w, k.y); k.font('normal', 8.5, GREY); k.text(lab, x, k.y + 11); });
   } else if (m.paidFull) pdfPara(k, 'Thank you', `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.`);
-  else if (m.payNote) pdfPara(k, 'Payment', m.payNote);
+  else if (m.payNote) pdfPara(k, 'Payment terms', m.payNote);
   pdfFooter(k, m.foot.join('  |  '));
   if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
   return doc.output('blob');
@@ -1789,8 +1808,15 @@ function settings() {
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
       <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on quotes and invoices" autocomplete="off"></div></div>
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
-      <div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://… from Stripe, Square or similar" autocomplete="off"><span class="hint">Make a payment link in your card processor and paste it here. It prints on unpaid invoices and goes in the message.</span></div>
-      <div class="f"><label for="cpn">How to pay, printed on every invoice</label><textarea id="cpn" rows="3" placeholder="Who to make checks out to, Zelle or card details, late fee terms">${esc(c.payNote)}</textarea></div></div>
+    </div>
+    <div class="box"><h3>Ways customers can pay</h3>
+      <p class="hint">Every unpaid invoice prints a Ways to pay section with whatever you fill in here, and the text or email message lists them too. Leave a line blank to skip it.</p>
+      <div class="f"><label for="cpl">Card or bank, pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">Make a payment link in Stripe (or Square) and paste it here.</span></div>
+      <div class="f"><label for="czl">Zelle, phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div>
+      <div class="two"><div class="f"><label for="cvm">Venmo username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div><div class="f"><label for="cca">Cash App $cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div></div>
+      <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
+      <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
+      <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div></div>
     <div class="box"><h3>Quotes and reports</h3>
       <div class="f"><label for="cqd">Quotes are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every quote</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
@@ -2069,7 +2095,8 @@ const F = {
     Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value), crew: $('#ccr').value.split('\n').map(s => s.trim()).filter(Boolean),
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
       invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(),
-      payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '' });
+      payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
+      zelle: $('#czl').value.trim(), venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     putCfg(); closeSheet(); toast('Settings saved.');
   }
 };
