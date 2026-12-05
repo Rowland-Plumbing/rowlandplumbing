@@ -85,9 +85,9 @@ const QUOTE_TERMS = 'This estimate covers the work and materials listed. Materia
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
 const CARD_FEE = '2.9% + $0.30 card fee applies.', STRIPE_PLACEHOLDER = 'https://buy.stripe.com/test_rowlandplumbing';
 const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
-const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
+const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
-let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
+let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], cfg: { ...DEF_CFG } };
 
 let mode = 'loading';            // loading | cloud | local
 let DB = null, DL = null;        // shared database and downloads, when this view has them
@@ -170,7 +170,10 @@ function drop(col, id) {
   S[col] = S[col].filter(x => x.id !== id);
   write(`${col}/${id}`, null); saveLocal();
 }
-function putCfg() { write('meta/settings', S.cfg); saveLocal(); }
+function putCfg() {
+  if (SB.client) { if (!isOwner()) return; const { team: t, punches: _p, ...rest } = S.cfg; write('meta/settings', rest); write('meta/team', { list: t || [] }); return; }
+  write('meta/settings', S.cfg); saveLocal();
+}
 function replaceAll(next) {
   S.jobs.forEach(j => dropJobPhotos(j.id));
   COLS.forEach(c => {
@@ -423,6 +426,7 @@ function render() {
   document.body.classList.toggle('crewview', !isOwner());
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
+  movePunches();
   applyPriceBook();
   seedServices();
   oneInventory();
@@ -2288,6 +2292,10 @@ function readInvite() {
 }
 function authHTML() {
   const up = AUTH.mode === 'up', inv = AUTH.invite, c = S.cfg;
+  if (AUTH.mode === 'reset') return `<div class="auth-in"><div class="auth-logo"><img src="${LOGO}" alt="Rowland Plumbing"></div><h1>Set a new password</h1>
+    ${AUTH.err ? `<p class="cerr" role="alert">${esc(AUTH.err)}</p>` : ''}
+    <form id="authform" class="auth-form" novalidate><div class="f"><label for="authpass">New password</label><span class="passbox"><input id="authpass" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="passeye" data-act="passshow" aria-pressed="false" aria-label="Show password">Show</button></span></div>
+    <button type="submit" class="btn p big">Save Password</button></form></div>`;
   return `<div class="auth-in">
     <div class="auth-logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
     ${up ? '<h1>Create your account</h1>' : ''}
@@ -2351,23 +2359,33 @@ function inviteSendHTML(m) {
   return `<p class="hint" style="word-break:break-all">${esc(inviteLink(m))}</p>
     <div class="acts">${tel ? `<a class="btn p" href="sms:${esc(tel)}?&body=${body}">Text invite</a>` : `<a class="btn" href="sms:?&body=${body}">Text invite</a>`}<a class="btn${email ? ' p' : ''}" href="mailto:${email ? esc(m.contact) : ''}?subject=${encodeURIComponent('Join ' + S.cfg.company + ' on RP Management')}&body=${body}">Email invite</a><button type="button" class="btn" data-act="copyinvite" data-id="${esc(m.id)}">Copy link</button></div>`;
 }
-function saveTeam(list) { S.cfg.team = list; putCfg(); }
+function saveTeam(list) {
+  const before = new Map(team().map(m => [m.id, JSON.stringify(m)]));
+  S.cfg.team = list; putCfg();
+  if (SB.client) list.filter(m => before.get(m.id) !== JSON.stringify(m)).forEach(syncMember);
+}
 
 /* ================= people and time cards =================
    The owner is whoever set the app up. Crew members join through an invite link; this device remembers who is using it.
    Removing someone keeps their time history but locks them out. */
 const ME_KEY = 'rp-me', PREV_KEY = 'rp-preview';
-const meId = () => { try { return localStorage.getItem(ME_KEY) || 'owner'; } catch (e) { return 'owner'; } };
+const meId = () => { if (SB.me) return SB.me.member_id; try { return localStorage.getItem(ME_KEY) || 'owner'; } catch (e) { return 'owner'; } };
 const setMe = id => { try { if (id === 'owner') localStorage.removeItem(ME_KEY); else localStorage.setItem(ME_KEY, id); } catch (e) { /* private mode */ } };
 const previewing = () => { try { return sessionStorage.getItem(PREV_KEY) === '1' && meId() !== 'owner'; } catch (e) { return false; } };
 const ownerP = () => ({ id: 'owner', name: S.cfg.owner || 'Owner', role: 'Owner', status: 'joined' });
 const people = () => [ownerP(), ...team().filter(m => m.status !== 'removed')];
-const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === id);
-const me = () => personById(meId()) || ownerP();
-const removedMe = () => { if (meId() === 'owner' || mode === 'loading' || !team().length) return false; const m = team().find(x => x.id === meId()); return !m || m.status === 'removed'; };
-const isOwner = () => { if (meId() === 'owner') return true; const m = team().find(x => x.id === meId()); return !!(m && m.status !== 'removed' && m.role === 'Owner'); };
+const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === id) || (SB.me && id === SB.me.member_id ? { id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : undefined);
+const me = () => personById(meId()) || (SB.me ? { id: SB.me.member_id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : ownerP());
+const removedMe = () => { if (SB.me) return SB.me.status === 'removed'; if (meId() === 'owner' || mode === 'loading' || !team().length) return false; const m = team().find(x => x.id === meId()); return !m || m.status === 'removed'; };
+const isOwner = () => { if (SB.me) return !!SB.me.is_owner && SB.me.status === 'active'; if (meId() === 'owner') return true; const m = team().find(x => x.id === meId()); return !!(m && m.status !== 'removed' && m.role === 'Owner'); };
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'them';
-const punches = () => Array.isArray(S.cfg.punches) ? S.cfg.punches : [];
+const punches = () => S.punches || [];
+/* Older versions kept time cards inside settings. Move them to their own records once. */
+function movePunches() {
+  if (!Array.isArray(S.cfg.punches) || mode === 'loading' || readOnly) return;
+  const old = S.cfg.punches; delete S.cfg.punches;
+  setTimeout(() => { old.forEach(x => { if (!punches().some(y => y.id === x.id)) put('punches', x); }); putCfg(); }, 0);
+}
 const openPunch = who => punches().find(p => p.who === who && !p.out);
 const openBreak = p => p && (p.breaks || []).find(b => !b.e);
 const msOf = t => new Date(t).getTime();
@@ -2442,10 +2460,11 @@ function doClock(who, what) {
     o.out = now; toast(`${fn} clocked out. ${fmtHM(cardHrs(who).day)} today.`);
   } else {
     if (!owner && doneToday(who)) return toast('You already clocked out for today. You can clock in again tomorrow.');
-    S.cfg.punches = [...punches().filter(x => !x.out || msOf(x.out) > Date.now() - 400 * DAY_MS), { id: uid(), who, in: now, breaks: [] }];
+    put('punches', { id: uid(), who, in: now, breaks: [] });
     toast(`${fn} clocked in at ${clockTime(now)}.`);
+    render(); repaintTop(); return;
   }
-  putCfg(); render(); repaintTop();
+  put('punches', o); render(); repaintTop();
 }
 /* The buttons someone sees: clock in, then break or clock out. Crew who clocked out are done until tomorrow. */
 function clockBtns(who, big) {
@@ -2463,7 +2482,7 @@ function clockCard() {
       <p class="hint">${esc(m.name)} · ${esc(clockState(m.id))}</p>
       <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(h.month)}</b><span>This month</span></div></div>
       <div class="clockbtns">${clockBtns(m.id, true)}</div>
-      <p class="hint">Breaks don’t count toward your hours. If a time is wrong, ask ${esc(firstName(S.cfg.owner || 'the owner'))} to fix it. <button class="link" data-act="person" data-id="${esc(m.id)}">See My Time Card</button></p></section>`;
+      <p class="hint">Breaks don’t count toward your hours. If a time is wrong, ask ${esc(firstName(S.cfg.owner || 'the owner'))} to fix it. <button class="link" data-act="person" data-id="${esc(m.id)}">See My Time Card</button>${SB.client ? ' · <button class="link" data-act="signout">Sign Out</button>' : ''}</p></section>`;
   }
   return `<section class="sec"><div class="sh"><h2>Time Card</h2><button class="link" data-act="timecards">View All</button></div>
     <div class="list">${people().map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
@@ -2513,12 +2532,12 @@ function punchForm(who, pid) {
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delpunch" data-id="${esc(ex.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
   </form>`, { form: true });
 }
-const vRemoved = () => `<div class="empty lockmsg"><h2>Your access was removed</h2><p>Talk to ${esc(S.cfg.owner || 'the owner')} at ${esc(S.cfg.phone || '')} if this is a mistake.</p></div>`;
+const vRemoved = () => `<div class="empty lockmsg"><h2>Your access was removed</h2><p>Talk to ${esc(S.cfg.owner || 'the owner')} at ${esc(S.cfg.phone || '')} if this is a mistake.</p>${SB.client ? '<button class="btn" data-act="signout">Sign Out</button>' : ''}</div>`;
 const previewBar = () => previewing() ? `<div class="banner q"><span class="grow">You’re seeing the app as <b>${esc(me().name)}</b>. Settings and other owner tools are hidden.</span><button class="btn sm p" data-act="previewend">Back to Owner</button></div>` : '';
 
 /* ================= settings ================= */
 function settings() {
-  const c = S.cfg, where = mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
+  const c = S.cfg, where = SB.client ? 'Saved to Rowland Plumbing’s secure online database. Everyone signed in sees the same jobs, invoices and stock on any device, and changes show up live.' : mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
   openSheet(() => sheetHead('Settings') + `<form class="sb" id="cfgform">
     <div class="box"><h3>Simple Mode</h3>
       <label class="chk"><input type="checkbox" id="csimple"${c.simple !== false ? ' checked' : ''}> Keep the app simple</label>
@@ -2554,6 +2573,7 @@ function settings() {
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
       <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
       <div class="acts"><button type="button" class="btn" data-act="loadsample">Reset to sample data</button><button type="button" class="btn d" data-act="wipe">Clear all data</button></div></div>
+    ${SB.client && SB.session ? `<div class="box"><h3>Account</h3><p class="hint">Signed in as ${esc(SB.session.user.email || '')}${SB.me && SB.me.is_owner ? ', owner' : ''}.</p><div class="acts"><button type="button" class="btn" data-act="signout">Sign Out</button></div></div>` : ''}
   </form>`, { form: true });
 }
 
@@ -2619,13 +2639,20 @@ const A = {
   punchedit: el => punchForm(el.dataset.who, el.dataset.id),
   person: el => { if (!isOwner() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
   timecards: () => { if (isOwner()) timeCards(); },
-  delpunch: el => { if (!isOwner() || !sure(el, 'Tap again to delete')) return; S.cfg.punches = punches().filter(x => x.id !== el.dataset.id); putCfg(); back(); repaintTop(); render(); toast('Time entry deleted.'); },
+  delpunch: el => { if (!isOwner() || !sure(el, 'Tap again to delete')) return; drop('punches', el.dataset.id); back(); repaintTop(); render(); toast('Time entry deleted.'); },
   previewas: el => { if (!isOwner()) return; setMe(el.dataset.id); try { sessionStorage.setItem(PREV_KEY, '1'); } catch (e) { /* ok */ } closeSheet(); go('home'); render(); },
   previewend: () => { try { sessionStorage.removeItem(PREV_KEY); } catch (e) { /* ok */ } setMe('owner'); render(); toast('Back to the owner view.'); },
   authpreview: () => { AUTH.preview = true; AUTH.mode = 'in'; AUTH.err = ''; AUTH.msg = ''; AUTH.invite = null; closeSheet(); showAuth(true); },
   authmode: el => { AUTH.mode = el.dataset.m; AUTH.err = ''; paintAuth(); },
   passshow: el => { const i = $('#authpass'), on = i.type === 'password'; i.type = on ? 'text' : 'password'; el.textContent = on ? 'Hide' : 'Show'; el.setAttribute('aria-pressed', on); },
-  authforgot: () => { AUTH.err = ''; AUTH.msg = 'Password reset emails start working once accounts are switched on.'; paintAuth(); },
+  authforgot: async () => {
+    const em = (($('#authemail') || {}).value || '').trim(); AUTH.email = em; AUTH.err = ''; AUTH.msg = '';
+    if (!SB.client || AUTH.preview) AUTH.msg = 'Password reset emails start working once accounts are switched on.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) AUTH.err = 'Type your email above first.';
+    else { const { error } = await SB.client.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname }); if (error) AUTH.err = error.message; else AUTH.msg = `If ${em} has an account, a reset link is on its way.`; }
+    paintAuth();
+  },
+  signout: async () => { if (SB.client) await SB.client.auth.signOut(); },
   authskip: () => { const inv = AUTH.invite, m = inv && team().find(x => x.code === inv.code); if (m && m.status !== 'removed') { setMe(m.id); saveTeam(team().map(x => x.id === m.id ? { ...x, status: 'joined', joinedOn: x.joinedOn || today() } : x)); } showAuth(false); render(); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the link */ } },
   dirtab: el => { UI.dir = el.dataset.k; saveUI(); render(); },
   newsvc: () => serviceForm(), svc: el => serviceForm(el.dataset.id),
@@ -2881,8 +2908,7 @@ const F = {
     const rec = { ...(ex || { id: uid(), who: f.dataset.who }), in: tin.toISOString(), out: tout ? tout.toISOString() : undefined, edited: true };
     if (!ex || brk !== breakMins(ex)) { rec.breakMin = brk; rec.breaks = []; }
     if (!rec.out) { delete rec.out; if (punches().some(x => x.who === rec.who && !x.out && x.id !== rec.id)) { toast('They already have an open shift. Add a clock out time.'); return; } }
-    S.cfg.punches = ex ? punches().map(x => x.id === id ? rec : x) : [...punches(), rec];
-    putCfg(); back(); repaintTop(); render(); toast(ex ? 'Time updated.' : 'Time added.');
+    put('punches', rec); back(); repaintTop(); render(); toast(ex ? 'Time updated.' : 'Time added.');
   },
   inviteform: () => {
     const name = $('#tmname').value.trim(), contact = $('#tmcontact').value.trim();
@@ -2895,10 +2921,16 @@ const F = {
     back(); inviteForm(m.id); toast('Invite ready. Send it by text or email.');
   },
   authform: () => {
-    const em = $('#authemail').value.trim(), pw = $('#authpass').value; AUTH.email = em; AUTH.msg = ''; AUTH.err = '';
+    const em = ($('#authemail') || { value: '' }).value.trim(), pw = $('#authpass').value; AUTH.email = em; AUTH.msg = ''; AUTH.err = '';
+    if (AUTH.mode === 'reset') { if (pw.length < 8) { AUTH.err = 'Use a password with at least 8 characters.'; paintAuth(); return; } supaAuth('reset', '', pw).then(r => { AUTH.err = r.err || ''; if (r.err) paintAuth(); }); return; }
     if (AUTH.mode === 'up' && !($('#authname').value || '').trim()) AUTH.err = 'Add your name.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) AUTH.err = 'That email doesn’t look right.';
     else if (pw.length < (AUTH.mode === 'up' ? 8 : 1)) AUTH.err = AUTH.mode === 'up' ? 'Use a password with at least 8 characters.' : 'Enter your password.';
+    else if (SB.client && !AUTH.preview) {
+      const btn = $('#authform button[type=submit]'); if (btn) { btn.disabled = true; btn.textContent = 'One moment…'; }
+      supaAuth(AUTH.mode, em, pw, ($('#authname') || {}).value ? $('#authname').value.trim() : '').then(r => { AUTH.err = r.err || ''; AUTH.msg = r.msg || ''; if (r.err || r.msg) paintAuth(); });
+      return;
+    }
     else AUTH.msg = 'Accounts switch on once RP Management is connected to its shared database. Tap Continue to use the app on this phone for now.';
     paintAuth();
     if (AUTH.msg) { const f = $('#authform'); if (f && !$('[data-act=authskip]')) f.insertAdjacentHTML('afterend', '<button class="btn" data-act="authskip">Continue</button>'); }
@@ -3030,6 +3062,119 @@ document.addEventListener('pointermove', e => { if (!SIG.on || e.target.id !== '
 $('#scrim').addEventListener('click', e => { const top = STACK[STACK.length - 1]; if (e.target.id === 'scrim' && top && !top.form) closeSheet(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== UI.tab) { UI.tab = h; render(); } });
 
+/* ================= Supabase: shared data and sign-in on the website =================
+   Everything is stored in one table of documents, addressed by path, so the rest of the app reads and writes the same way
+   it does in the other modes. Security lives in the database (see supabase-setup.sql in the repository). */
+const SUPA = { url: 'https://nocsbsddrpklglxpuqjc.supabase.co', key: window.RP_SUPA_KEY || '' };
+const SB = { client: null, me: null, session: null };
+const TEAM_DOC = { list: [] };
+const INVITE_KEY = 'rp-invite';
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+function supaDB(sb) {
+  const subs = new Map();   // col -> Set of listeners
+  const cache = new Map();  // col -> Map(path -> row)
+  const err = e => { const x = new Error(e && e.message || 'Request failed'); x.code = e && (e.code === '42501' || /row-level security|permission/i.test(e.message || '')) ? 'not_granted' : 'network'; return x; };
+  const colOf = path => path.split('/').slice(0, -1).join('/');
+  const snapOf = (id, data) => ({ id, exists: data !== undefined, data: () => data, metadata: { fromCache: false, hasPendingWrites: false } });
+  async function load(col) {
+    const out = new Map(); let from = 0;
+    for (;;) {
+      const { data, error } = await sb.from('docs').select('path,data').eq('col', col).range(from, from + 999);
+      if (error) throw err(error);
+      data.forEach(r => out.set(r.path, r.data)); if (data.length < 1000) break; from += 1000;
+    }
+    cache.set(col, out); return out;
+  }
+  const emit = col => (subs.get(col) || new Set()).forEach(f => f());
+  sb.channel('docs-live').on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, ev => {
+    const row = ev.new && ev.new.path ? ev.new : ev.old || {}, col = row.col || colOf(row.path || ''), m = cache.get(col);
+    if (!m) return;
+    if (ev.eventType === 'DELETE') m.delete(row.path); else m.set(row.path, ev.new.data);
+    emit(col);
+  }).subscribe();
+  return {
+    doc(path) {
+      const id = path.split('/').pop(), col = colOf(path);
+      return { id, path,
+        async set(d) { const { error } = await sb.from('docs').upsert({ path, col, data: d }); if (error) throw err(error); const m = cache.get(col); if (m) { m.set(path, d); emit(col); } },
+        async delete() { const { error } = await sb.from('docs').delete().eq('path', path); if (error) throw err(error); const m = cache.get(col); if (m) { m.delete(path); emit(col); } },
+        onSnapshot(next, fail) {
+          const f = () => next(snapOf(id, (cache.get(col) || new Map()).get(path)));
+          if (!subs.has(col)) subs.set(col, new Set()); subs.get(col).add(f);
+          (cache.has(col) ? Promise.resolve() : load(col)).then(f, e => fail && fail(e));
+          return () => subs.get(col).delete(f);
+        } };
+    },
+    collection(col) {
+      const list = () => [...(cache.get(col) || new Map()).entries()].filter(([p]) => colOf(p) === col).sort().map(([p, d]) => snapOf(p.split('/').pop(), d));
+      const pack = () => { const docs = list(); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: false, hasPendingWrites: false } }; };
+      return {
+        async get() { await load(col); return pack(); },
+        onSnapshot(next, fail) {
+          const f = () => next(pack());
+          if (!subs.has(col)) subs.set(col, new Set()); subs.get(col).add(f);
+          (cache.has(col) ? Promise.resolve() : load(col)).then(f, e => fail && fail(e));
+          return () => subs.get(col).delete(f);
+        } };
+    }
+  };
+}
+async function startSupabase() {
+  render();
+  try { if (!window.supabase) await loadScript('supabase.umd.js'); }
+  catch (e) { toast('Couldn’t reach the sign-in service. Using this device only for now.'); return startLocal(); }
+  const sb = SB.client = window.supabase.createClient(SUPA.url, SUPA.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  if (AUTH.invite) try { localStorage.setItem(INVITE_KEY, JSON.stringify(AUTH.invite)); } catch (e) { /* ok */ }
+  sb.auth.onAuthStateChange((ev, session) => {
+    if (ev === 'PASSWORD_RECOVERY') { AUTH.mode = 'reset'; AUTH.err = ''; AUTH.msg = ''; showAuth(true); }
+    if (ev === 'SIGNED_OUT') { SB.session = null; SB.me = null; location.reload(); }
+  });
+  const { data } = await sb.auth.getSession();
+  SB.session = data && data.session;
+  if (!SB.session) { AUTH.mode = AUTH.invite ? 'up' : 'in'; showAuth(true); return; }
+  enterSupabase();
+}
+/* Signed in: find (or create) this person's membership, then open the shared data. */
+async function enterSupabase() {
+  const sb = SB.client, user = SB.session.user;
+  let { data: row } = await sb.from('members').select('*').eq('user_id', user.id).maybeSingle();
+  if (!row) {
+    let inv = null; try { inv = JSON.parse(localStorage.getItem(INVITE_KEY) || 'null'); } catch (e) { /* none */ }
+    const name = (user.user_metadata && user.user_metadata.name) || '';
+    const r = inv ? await sb.rpc('accept_invite', { p_code: inv.code, p_name: name }) : await sb.rpc('claim_owner', { p_name: name || S.cfg.owner || '' });
+    if (r.error) { AUTH.mode = 'in'; AUTH.err = r.error.message; AUTH.msg = ''; showAuth(true); return; }
+    row = r.data; try { localStorage.removeItem(INVITE_KEY); } catch (e) { /* ok */ }
+  }
+  SB.me = row; showAuth(false);
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ok */ }
+  if (row.status === 'removed') { mode = 'cloud'; render(); return; }
+  const db = supaDB(sb);
+  if (row.is_owner) {
+    try { const t = await db.doc('meta/team'); await new Promise(res => { const off = t.onSnapshot(s => { TEAM_DOC.list = s.exists ? (s.data().list || []) : []; off(); res(); }, () => res()); }); } catch (e) { /* empty team */ }
+    const { data: ms } = await sb.from('members').select('member_id,status,email');
+    (ms || []).forEach(m => { const t = TEAM_DOC.list.find(x => x.id === m.member_id); if (t) { t.status = m.status === 'removed' ? 'removed' : 'joined'; t.email = m.email; } });
+  }
+  canWrite = true; readOnly = false; startCloud(db);
+}
+async function syncMember(m) {
+  if (!SB.client || !isOwner()) return;
+  const { error } = await SB.client.rpc('owner_sync_member', { p_member_id: m.id, p_name: m.name, p_is_owner: m.role === 'Owner', p_status: m.status === 'removed' ? 'removed' : 'active', p_code: m.code || uid() });
+  if (error) toast('Couldn’t update sign-in access. Check your connection and try again.');
+}
+async function supaAuth(mode, email, pass, name) {
+  const sb = SB.client;
+  if (mode === 'up') {
+    const { data, error } = await sb.auth.signUp({ email, password: pass, options: { data: { name }, emailRedirectTo: location.origin + location.pathname } });
+    if (error) return { err: error.message };
+    if (!data.session) return { msg: `Almost done. We sent a link to ${email}. Open it to confirm your email, then sign in here.` };
+    SB.session = data.session; enterSupabase(); return {};
+  }
+  if (mode === 'reset') { const { error } = await sb.auth.updateUser({ password: pass }); if (error) return { err: error.message }; AUTH.mode = 'in'; const { data } = await sb.auth.getSession(); SB.session = data.session; enterSupabase(); return {}; }
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
+  if (error) return { err: /invalid/i.test(error.message) ? 'That email and password don’t match.' : /confirm/i.test(error.message) ? 'Confirm your email first. Check your inbox for the link.' : error.message };
+  SB.session = data.session; enterSupabase(); return {};
+}
+
 /* ================= start-up ================= */
 function startLocal() {
   UNSUB.splice(0).forEach(off => { try { off(); } catch (e) { /* already closed */ } });
@@ -3051,7 +3196,7 @@ function startCloud(db) {
       entered = true; clearTimeout(slow); DB = db; mode = 'cloud'; loadSlow = false;
       COLS.forEach(c => applySnap(c, got[c]));
     } else if (key !== 'meta') applySnap(key, got[key]);
-    if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}) };
+    if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list } : {}) };
     cloudFresh = all.every(k => fresh[k]);
     cloudEmpty = cloudFresh && !got.meta && COLS.every(c => !S[c].length);
     render(); refreshSheet();
@@ -3063,8 +3208,10 @@ function startCloud(db) {
   }, failed)));
   UNSUB.push(db.doc('meta/settings').onSnapshot(snap => {
     got.meta = snap.exists ? clone(snap.data()) : null;
+    if (SB.client && got.meta) got.meta.team = TEAM_DOC.list;
     update('meta', !snap.metadata.fromCache);
   }, failed));
+  if (SB.client && isOwner()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
 }
 async function start() {
   $('#mark').src = window.RP_MARK;
@@ -3072,6 +3219,7 @@ async function start() {
   const h = location.hash.slice(1); if (TABS.includes(h)) UI.tab = h;
   const claude = window.claude;
   if (!claude && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is a bonus */ });
+  if (!claude && SUPA.key && /^https?:$/.test(location.protocol)) return startSupabase();
   if (!claude || typeof claude.use !== 'function') return startLocal();
   render();
   const use = name => Promise.resolve().then(() => claude.use(name)).catch(() => null);

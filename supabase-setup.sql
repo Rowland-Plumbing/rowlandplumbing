@@ -1,0 +1,185 @@
+-- RP Management: Supabase setup
+-- Paste this whole file into Supabase, SQL Editor, New query, then click Run. It is safe to run more than once.
+--
+-- What it creates:
+--   members  : who can sign in. The first person to sign up becomes the owner. Everyone else joins by invite.
+--   invites  : invite codes the owner creates in the app.
+--   docs     : every job, invoice, customer, item, service, photo, setting and time card entry.
+-- Security (row level security):
+--   Only active members can read or write anything. A removed member is locked out immediately.
+--   Only the owner can read or change settings, the team list, pay rates and other people's time cards.
+--   Crew can read and add only their own time card entries, can't change a clock-in time, and can't delete entries.
+
+create table if not exists public.members (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  member_id  text not null unique,
+  name       text not null default '',
+  email      text not null default '',
+  is_owner   boolean not null default false,
+  status     text not null default 'active' check (status in ('active', 'removed')),
+  joined_at  timestamptz not null default now()
+);
+
+create table if not exists public.invites (
+  code       text primary key,
+  member_id  text not null unique,
+  name       text not null default '',
+  is_owner   boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.docs (
+  path       text primary key,
+  col        text not null,
+  data       jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid default auth.uid()
+);
+create index if not exists docs_col_idx on public.docs (col);
+
+-- Helpers used by the rules. security definer so they can read members without tripping its own rules.
+create or replace function public.my_member_id() returns text
+language sql stable security definer set search_path = public as $$
+  select member_id from public.members where user_id = auth.uid() and status = 'active'
+$$;
+create or replace function public.is_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.members where user_id = auth.uid() and status = 'active')
+$$;
+create or replace function public.is_owner() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.members where user_id = auth.uid() and status = 'active' and is_owner)
+$$;
+
+alter table public.members enable row level security;
+alter table public.invites enable row level security;
+alter table public.docs    enable row level security;
+
+drop policy if exists members_read on public.members;
+create policy members_read on public.members for select to authenticated
+  using (user_id = auth.uid() or public.is_owner());
+drop policy if exists invites_owner on public.invites;
+create policy invites_owner on public.invites for all to authenticated
+  using (public.is_owner()) with check (public.is_owner());
+
+-- docs: owner-only paths are meta/* (settings and team). Time cards live in col 'punches'.
+drop policy if exists docs_read on public.docs;
+create policy docs_read on public.docs for select to authenticated using (
+  public.is_member() and (
+    public.is_owner()
+    or (col = 'meta' and path = 'meta/settings')
+    or (col = 'punches' and data->>'who' = public.my_member_id())
+    or (col not in ('meta', 'punches'))
+  ));
+drop policy if exists docs_insert on public.docs;
+create policy docs_insert on public.docs for insert to authenticated with check (
+  public.is_member() and (
+    public.is_owner()
+    or (col = 'punches' and data->>'who' = public.my_member_id())
+    or (col not in ('meta', 'punches'))
+  ));
+drop policy if exists docs_update on public.docs;
+create policy docs_update on public.docs for update to authenticated using (
+  public.is_member() and (
+    public.is_owner()
+    or (col = 'punches' and data->>'who' = public.my_member_id())
+    or (col not in ('meta', 'punches'))
+  )) with check (
+  public.is_member() and (
+    public.is_owner()
+    or (col = 'punches' and data->>'who' = public.my_member_id())
+    or (col not in ('meta', 'punches'))
+  ));
+drop policy if exists docs_delete on public.docs;
+create policy docs_delete on public.docs for delete to authenticated using (
+  public.is_member() and (public.is_owner() or col not in ('meta', 'punches')));
+
+-- Crew can clock out and take breaks, but can't move their clock-in time or change a finished shift.
+create or replace function public.guard_punch() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.col = 'punches' and not public.is_owner() then
+    if tg_op = 'INSERT' and abs(extract(epoch from ((new.data->>'in')::timestamptz - now()))) > 900 then
+      raise exception 'Clock in uses the current time' using errcode = '42501';
+    end if;
+    if tg_op = 'UPDATE' and old.data->>'out' is null and new.data->>'out' is not null
+       and abs(extract(epoch from ((new.data->>'out')::timestamptz - now()))) > 900 then
+      raise exception 'Clock out uses the current time' using errcode = '42501';
+    end if;
+    if tg_op = 'UPDATE' and (old.data->>'in' is distinct from new.data->>'in'
+        or (old.data->>'out' is not null and old.data->>'out' is distinct from new.data->>'out')) then
+      raise exception 'Only the owner can change times on a time card' using errcode = '42501';
+    end if;
+    if (new.data->'breakMin') is distinct from (case when tg_op = 'UPDATE' then old.data->'breakMin' end)
+       or (new.data->'edited') is distinct from (case when tg_op = 'UPDATE' then old.data->'edited' end) then
+      raise exception 'Only the owner can edit time entries' using errcode = '42501';
+    end if;
+  end if;
+  new.updated_at := now();
+  new.updated_by := auth.uid();
+  return new;
+end $$;
+drop trigger if exists docs_guard on public.docs;
+create trigger docs_guard before insert or update on public.docs for each row execute function public.guard_punch();
+
+-- First sign-up becomes the owner. Returns the caller's member row either way.
+create or replace function public.claim_owner(p_name text) returns public.members
+language plpgsql security definer set search_path = public as $$
+declare r public.members;
+begin
+  select * into r from public.members where user_id = auth.uid();
+  if found then return r; end if;
+  if exists (select 1 from public.members where is_owner) then
+    raise exception 'This business already has an owner. Ask them for an invite link.' using errcode = '42501';
+  end if;
+  insert into public.members (user_id, member_id, name, email, is_owner)
+    values (auth.uid(), 'owner', coalesce(nullif(p_name, ''), 'Owner'), coalesce(auth.jwt()->>'email', ''), true)
+    returning * into r;
+  return r;
+end $$;
+
+-- A crew member joins with the code from their invite link.
+create or replace function public.accept_invite(p_code text, p_name text) returns public.members
+language plpgsql security definer set search_path = public as $$
+declare i public.invites; r public.members;
+begin
+  select * into r from public.members where user_id = auth.uid();
+  if found then return r; end if;
+  select * into i from public.invites where code = p_code;
+  if not found then
+    raise exception 'That invite link was already used or was cancelled. Ask for a new one.' using errcode = '42501';
+  end if;
+  insert into public.members (user_id, member_id, name, email, is_owner)
+    values (auth.uid(), i.member_id, coalesce(nullif(p_name, ''), i.name), coalesce(auth.jwt()->>'email', ''), i.is_owner)
+    returning * into r;
+  delete from public.invites where code = p_code;
+  return r;
+end $$;
+
+-- Owner keeps sign-in access in step with the team list: invite, rename, make owner, remove, restore.
+create or replace function public.owner_sync_member(p_member_id text, p_name text, p_is_owner boolean, p_status text, p_code text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_owner() then raise exception 'Only the owner can manage the team' using errcode = '42501'; end if;
+  if p_member_id = 'owner' then return; end if;
+  if exists (select 1 from public.members where member_id = p_member_id) then
+    update public.members set name = p_name, is_owner = p_is_owner,
+      status = case when p_status = 'removed' then 'removed' else 'active' end
+      where member_id = p_member_id;
+    delete from public.invites where member_id = p_member_id;
+  elsif p_status = 'removed' then
+    delete from public.invites where member_id = p_member_id;
+  else
+    insert into public.invites (code, member_id, name, is_owner) values (p_code, p_member_id, p_name, p_is_owner)
+      on conflict (member_id) do update set code = excluded.code, name = excluded.name, is_owner = excluded.is_owner;
+  end if;
+end $$;
+
+grant execute on function public.claim_owner(text), public.accept_invite(text, text),
+  public.owner_sync_member(text, text, boolean, text, text), public.is_member(), public.is_owner(), public.my_member_id() to authenticated;
+
+-- Live updates between phones.
+alter table public.docs replica identity full;
+do $$ begin
+  alter publication supabase_realtime add table public.docs;
+exception when duplicate_object then null; end $$;
