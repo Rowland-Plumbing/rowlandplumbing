@@ -83,7 +83,8 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
-const DEF_CFG = { privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
+const CARD_FEE = '2.9% + $0.30 card fee applies.', STRIPE_PLACEHOLDER = 'https://buy.stripe.com/test_rowlandplumbing';
+const DEF_CFG = { cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
@@ -389,11 +390,13 @@ function oneInventory() {
   }, 0);
 }
 function payHandles() {
-  if (S.cfg.handles2 || mode === 'loading' || readOnly || cloudEmpty) return;
-  S.cfg.handles2 = true;
+  if (S.cfg.handles3 || mode === 'loading' || readOnly || cloudEmpty) return;
+  S.cfg.handles3 = true;
   if (!(S.cfg.venmo || '').trim()) S.cfg.venmo = 'Mike-Rowland-21';
   if (!(S.cfg.cashapp || '').trim()) S.cfg.cashapp = 'michaellrowland';
   if (!(S.cfg.email || '').trim()) S.cfg.email = 'mikerowlandplumbing@gmail.com';
+  if (!(S.cfg.payLink || '').trim()) S.cfg.payLink = STRIPE_PLACEHOLDER;
+  if (S.cfg.cardFee == null) S.cfg.cardFee = CARD_FEE;
   setTimeout(putCfg, 0);
 }
 function render() {
@@ -1016,7 +1019,7 @@ function paidHow(v) {
 }
 function payWays(c, num, tiles) {
   const out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
-  if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card or bank', v: tiles ? 'Secure online checkout' : 'Pay online, secure checkout:', link: c.payLink });
+  if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card or bank', v: tiles ? ((c.cardFee || '').trim() || 'Secure online checkout') : 'Pay online, secure checkout.' + ((c.cardFee || '').trim() ? ' ' + c.cardFee.trim() : '') + ' Link:', link: c.payLink });
   if ((c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
   const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
   const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
@@ -1160,7 +1163,7 @@ function priceBookList(query) {
 /* The pay options as numbered slots, in the same order as the tiles on invoices. */
 const slot = (n, title, on, body) => `<div class="payslot${on ? ' on' : ''}"><div class="psh"><span class="psn">${n}</span><b>${title}</b><span class="pill${on ? ' paid' : ''}">${on ? 'On invoices' : 'Hidden'}</span></div>${body}</div>`;
 const payFieldsHTML = c => `<div class="payslots">
-      ${slot(1, 'Card or Bank', /^https:\/\//.test(c.payLink || ''), `<div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">Make a payment link in Stripe (or Square) and paste it here.</span></div>`)}
+      ${slot(1, 'Card or Bank', /^https:\/\//.test(c.payLink || ''), `<div class="f"><label for="cpl">Pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">${c.payLink === STRIPE_PLACEHOLDER ? '<b>This is a placeholder.</b> Replace it with your real Stripe payment link before sending invoices.' : 'Make a payment link in Stripe and paste it here.'}</span></div><div class="f"><label for="cfee">Card fee note</label><input id="cfee" value="${esc(c.cardFee == null ? CARD_FEE : c.cardFee)}" autocomplete="off"><span class="hint">Printed on the Card or Bank tile so customers know about the fee. Leave blank to hide it.</span></div>`)}
       ${slot(2, 'Check', !!(c.checkTo || c.company || '').trim(), `<div class="f"><label for="cck">Made payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div><div class="f"><label for="ccm">Mail to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>`)}
       ${slot(3, 'Cash', c.cash !== false, `<label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>`)}
       ${slot(4, 'Cash App', !!(c.cashapp || '').trim(), `<div class="f"><label for="cca">$Cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div>`)}
@@ -1174,7 +1177,7 @@ function paintSlot(el) {
   sl.classList.toggle('on', on); const pl = sl.querySelector('.pill'); pl.textContent = on ? 'On invoices' : 'Hidden'; pl.classList.toggle('paid', on);
 }
 document.addEventListener('input', e => paintSlot(e.target)); document.addEventListener('change', e => paintSlot(e.target));
-const readPayFields = () => ({ payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
+const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
 function waysSheet() {
   openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Leave a line blank to hide it.</p>
     ${payFieldsHTML(S.cfg)}
@@ -2593,6 +2596,7 @@ const F = {
       invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
       payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
       zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
+    if ($('#cpl')) Object.assign(S.cfg, readPayFields());
     putCfg(); closeSheet(); toast('Settings saved.');
   }
 };
