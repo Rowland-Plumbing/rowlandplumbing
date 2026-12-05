@@ -970,7 +970,7 @@ function totRows(v, t) {
 }
 function reminderText(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), c = S.cfg, first = (j.customer || '').trim().split(/\s+/)[0];
-  return `Hello${first ? ' ' + first : ''},\n\nThis is ${(c.owner || 'Mike').split(/\s+/)[0]} with ${c.company}. A friendly reminder that invoice #${v.num} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\nWays to pay are at the bottom of your invoice. Reply here if you'd like it sent again.\n\nThank you!`;
+  return `Hello${first ? ' ' + first : ''},\n\nA friendly reminder that invoice #${v.num} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\nWays to pay are at the bottom of your invoice. Reply here if you'd like it sent again.\n\nThank you!`;
 }
 function invSheet(id) {
   const v = invById(id); if (!v) return gone('Invoice');
@@ -1202,8 +1202,8 @@ function invoiceText(v) {
 }
 /* The short note that goes in the text or email beside the PDF. */
 function invMessage(v) {
-  const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, me = `${(c.owner || '').split(/\s+/)[0] || c.company}\n${c.company}`, n = v.num ? ' #' + v.num : '';
-  const work = j.title ? ` for ${j.title}` : '', ask = `Questions? Call or text ${c.phone}.`, end = `\n\n${ask}\n\nThank you,\n${me}`;
+  const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, n = v.num ? ' #' + v.num : '';
+  const work = j.title ? ` for ${j.title}` : '', end = '\n\nThank you!';
   if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
   if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
