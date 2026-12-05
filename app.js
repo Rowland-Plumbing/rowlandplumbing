@@ -1909,7 +1909,7 @@ function authHTML() {
   const up = AUTH.mode === 'up', inv = AUTH.invite, c = S.cfg;
   return `<div class="auth-in">
     <div class="auth-logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
-    <h1>${up ? 'Create your account' : 'Welcome to RP Management'}</h1>
+    ${up ? '<h1>Create your account</h1>' : ''}
     ${inv ? `<p class="cnote"><b>You’re invited to join ${esc(c.company)}${inv.role ? ' as ' + esc(inv.role) : ''}.</b> ${up ? 'Create your account to join the team.' : 'Sign in, or create an account, to join.'}</p>`
       : `<p>${up ? 'Everyone on the team uses their own email and password.' : 'Sign in to see your jobs, invoices and stock.'}</p>`}
     ${AUTH.msg ? `<p class="cnote">${esc(AUTH.msg)}</p>` : ''}${AUTH.err ? `<p class="cerr" role="alert">${esc(AUTH.err)}</p>` : ''}
