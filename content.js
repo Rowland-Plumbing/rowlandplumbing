@@ -160,7 +160,7 @@ window.RP_CONTENT = {
     const jobs = [
       { id: 'job-heater', ts: 1, title: 'Water heater swap, 50 gal gas', customer: 'Sarah Bennett', phone: '(407) 555-0142', address: '418 Oak Ridge Dr, Sanford, FL 32771',
         desc: 'Old 40 gal tank is leaking at the base. Replace with a 50 gal gas unit, add an expansion tank and new drain pan. Haul away the old heater.',
-        status: 'active', start: h.at(0, 8), end: h.at(0, 14), crew: ['Mike', 'Luis'], loc: MAIN, tasks: tasks(heater.tasks, 4), mats: mats(heater.mats) },
+        status: 'scheduled', start: h.at(0, 8), end: h.at(0, 14), crew: ['Mike', 'Luis'], loc: MAIN, tasks: tasks(heater.tasks, 4), mats: mats(heater.mats) },
       { id: 'job-bath', ts: 2, title: 'Upstairs bath rough-in', customer: 'Dan and Amy Hendricks', phone: '(407) 555-0188', address: '2207 Lakeview Ct, Lake Mary, FL 32746',
         desc: 'Bathroom remodel: new alcove tub and shower, vanity and toilet. Rough in drains, vents and PEX supplies ahead of the inspection.',
         status: 'scheduled', start: h.at(1, 7, 30), end: h.at(2, 16), crew: ['Mike', 'John'], loc: MAIN, tasks: tasks(rough.tasks, 0), mats: mats(rough.mats) },
@@ -169,7 +169,7 @@ window.RP_CONTENT = {
         status: 'scheduled', start: h.at(2, 10), end: h.at(2, 12), crew: ['John'], loc: JOHN, tasks: tasks(disposal.tasks, 0), mats: mats(disposal.mats) },
       { id: 'job-drain', ts: 4, title: 'Main line backup with camera', customer: 'Priya Nair', phone: '(407) 555-0177', address: '1450 Alafaya Woods Blvd, Oviedo, FL 32765',
         desc: 'Recurring backup in the main. Line cleared; camera shows roots at 42 ft. On hold until the customer approves a spot repair.',
-        status: 'hold', start: h.at(-3, 9), end: h.at(-3, 12), crew: ['Luis'], loc: JOHN, tasks: tasks(drain.tasks, 3), mats: [] },
+        status: 'open', start: '', end: '', crew: ['Luis'], loc: JOHN, tasks: tasks(drain.tasks, 3), mats: [] },
       { id: 'job-bibs', ts: 5, title: 'Hose bibs and expansion tank', customer: 'Walt Jennings', phone: '(407) 555-0130', address: '800 Mellonville Ave, Sanford, FL 32771',
         desc: 'Replace two leaking hose bibs and add a thermal expansion tank on the water heater.',
         status: 'done', start: h.at(-8, 9), end: h.at(-8, 13), crew: ['Mike'], loc: MAIN,
@@ -178,14 +178,14 @@ window.RP_CONTENT = {
 
     const invoices = [
       { id: 'inv-1043', ts: 4, num: '1043', jobId: 'job-heater', date: h.today(), due: h.addDays(14), status: 'unpaid', hours: 6.25, rate: 125, notes: 'Includes haul-away of the old unit.', lines: lines(heater.mats) },
-      { id: 'inv-draft', ts: 3, num: '', jobId: 'job-bath', date: h.today(), due: h.addDays(30), status: 'draft', hours: 15, rate: 125, notes: 'Rough-in only. Finish trim is billed separately.', lines: lines(rough.mats) },
+      { id: 'inv-draft', ts: 3, num: '1042', jobId: 'job-bath', date: h.today(), due: h.addDays(30), status: 'unpaid', hours: 15, rate: 125, notes: 'Rough-in only. Finish trim is billed separately.', lines: lines(rough.mats) },
       { id: 'inv-1041', ts: 2, num: '1041', jobId: 'job-drain', date: h.addDays(-3), due: h.addDays(-1), status: 'unpaid', hours: 3, rate: 125, notes: 'Camera footage sent to the customer.', lines: [] },
       { id: 'inv-1040', ts: 1, num: '1040', jobId: 'job-bibs', date: h.addDays(-8), due: h.addDays(-8), status: 'paid', paidOn: h.addDays(-6), hours: 2.75, rate: 125, notes: '', lines: lines(bibMats) }
     ];
 
     invoices[0].payments = [{ id: 'p1', amount: 500, date: h.today(), method: 'Check', note: 'Deposit, check 2217' }];
     invoices[0].fees = [{ id: 'f1', name: 'Haul-away and disposal', amount: 45 }];
-    invoices.push({ id: 'inv-quote', ts: 5, num: 'Q-104', jobId: 'job-drain', date: h.addDays(-2), due: h.addDays(28), status: 'quote', hours: 5, rate: 125,
+    invoices.push({ id: 'inv-quote', ts: 5, num: 'E-104', jobId: 'job-drain', date: h.addDays(-2), due: h.addDays(28), status: 'quote', hours: 5, rate: 125,
       notes: 'Spot repair of the main line at 42 ft: dig down, cut out the root-damaged section, replace it with new PVC and add a cleanout.',
       lines: lines([['PVC Sch 40 DWV foam core, 10 ft', '3', 1], ['DWV wye', '3', 1], ['PVC primer, purple', '16 oz', 1], ['PVC cement, medium-body clear', '16 oz', 1]]) });
     const notes = { 'job-drain': 'Prefers a text before we head over. Cleanout is on the left side of the house.', 'job-bibs': 'Gate code 2418. Friendly dog in the back yard.' };

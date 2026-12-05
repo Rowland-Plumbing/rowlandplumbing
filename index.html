@@ -95,7 +95,10 @@ main{max-width:1152px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-ri
 .x:hover{background:var(--panel2);color:var(--red)}
 .pill{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;white-space:nowrap;background:var(--panel2);color:var(--mute)}
 .pill.active{background:color-mix(in srgb,var(--brand) 14%,transparent);color:var(--brand)}
-.pill.scheduled{color:var(--ink)}
+.pill.scheduled{background:color-mix(in srgb,var(--brand) 14%,transparent);color:var(--brand)}
+.pill.open{color:var(--ink)}
+.pill.cancelled{color:var(--mute);text-decoration:line-through}
+.pill.void{color:var(--mute)}
 .pill.hold,.pill.unpaid{background:var(--warnbg);color:var(--warn)}
 .pill.done,.pill.paid{background:var(--okbg);color:var(--ok)}
 .pill.overdue,.pill.short{background:var(--redbg);color:var(--red)}
@@ -380,9 +383,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612050400"></script>
-<script src="catalog.js?v=202612050400"></script>
-<script src="content.js?v=202612050400"></script>
-<script src="app.js?v=202612050400"></script>
+<script src="assets.js?v=202612050430"></script>
+<script src="catalog.js?v=202612050430"></script>
+<script src="content.js?v=202612050430"></script>
+<script src="app.js?v=202612050430"></script>
 </body>
 </html>
