@@ -183,3 +183,7 @@ alter table public.docs replica identity full;
 do $$ begin
   alter publication supabase_realtime add table public.docs;
 exception when duplicate_object then null; end $$;
+
+-- The Square webhook runs as service_role (no signed-in person). Let it read and record payments on invoices.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.docs, public.members, public.invites to service_role;
