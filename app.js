@@ -2250,6 +2250,7 @@ function teamBox() {
     ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc(m.contact || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       }</div>
     ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
+    <div class="f"><label for="cpayday">Next payday</label><input id="cpayday" type="date" value="${esc(ymd(payPeriod(0).payday))}"><span class="hint">Payroll runs every other Wednesday. Each pay period is the two weeks that end the Tuesday before payday.</span></div>
     <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Invite User</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
 }
 let INV = null;
@@ -2262,6 +2263,7 @@ function inviteForm(id) {
     <div class="f"><label for="tmcontact">Phone or email <b>*</b></label><input id="tmcontact" data-keep value="${esc(INV.contact)}" placeholder="(407) 555-0100 or name@email.com" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="tmrole">Position</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select></div>
       <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div></div>
+    <div class="f"><label for="tmpay">Pay rate, $ per hour</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(INV.pay || '')}" placeholder="Used for payroll totals"><span class="hint">Only you see this.</span></div>
     <p class="hint">Everyone can use jobs, invoices and inventory. Only the owner sees Settings, everyone’s time cards and who has access. Pick Owner to give someone the same control.</p>
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove User</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Create Invite'}</button></div>
     ${ex ? `<div class="box"><h3>Invite link</h3>${inviteSendHTML(ex)}</div>` : ''}
@@ -2290,67 +2292,149 @@ const isOwner = () => { if (meId() === 'owner') return true; const m = team().fi
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'them';
 const punches = () => Array.isArray(S.cfg.punches) ? S.cfg.punches : [];
 const openPunch = who => punches().find(p => p.who === who && !p.out);
+const openBreak = p => p && (p.breaks || []).find(b => !b.e);
 const msOf = t => new Date(t).getTime();
-function punchHrs(who, from, to) {
-  const now = Date.now();
-  return punches().filter(p => p.who === who).reduce((a, p) => a + Math.max(0, Math.min(p.out ? msOf(p.out) : now, to) - Math.max(msOf(p.in), from)), 0) / 36e5;
+const DAY_MS = 864e5;
+/* Worked time inside [from, to): time on the clock minus breaks. An owner-entered break total replaces the break list. */
+function workedMs(p, from, to) {
+  const now = Date.now(), s = msOf(p.in), e = p.out ? msOf(p.out) : now, a = Math.max(s, from), z = Math.min(e, to);
+  if (z <= a) return 0;
+  let brk;
+  if (p.breakMin != null && p.breakMin !== '') brk = num(p.breakMin) * 6e4 * ((z - a) / Math.max(1, e - s));
+  else brk = (p.breaks || []).reduce((t, b) => t + Math.max(0, Math.min(b.e ? msOf(b.e) : now, z) - Math.max(msOf(b.s), a)), 0);
+  return Math.max(0, z - a - brk);
 }
+const punchHrs = (who, from, to) => punches().filter(p => p.who === who).reduce((a, p) => a + workedMs(p, from, to), 0) / 36e5;
+const breakMins = p => p.breakMin != null && p.breakMin !== '' ? num(p.breakMin) : Math.round((p.breaks || []).reduce((t, b) => t + ((b.e ? msOf(b.e) : Date.now()) - msOf(b.s)), 0) / 6e4);
 function periodStarts() {
   const n = new Date(), d = new Date(n.getFullYear(), n.getMonth(), n.getDate()), w = new Date(d);
   w.setDate(d.getDate() - (d.getDay() + 6) % 7);   // weeks start Monday
   return { day: d.getTime(), week: w.getTime(), month: new Date(n.getFullYear(), n.getMonth(), 1).getTime() };
 }
 const cardHrs = who => { const st = periodStarts(), end = Date.now() + 1; return { day: punchHrs(who, st.day, end), week: punchHrs(who, st.week, end), month: punchHrs(who, st.month, end) }; };
-const fmtHM = h => { let m = Math.round(h * 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+const fmtHM = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 const clockTime = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const clockState = who => { const o = openPunch(who); return o ? `On the clock since ${clockTime(o.in)}` : 'Off the clock'; };
-function doClock(who) {
+const clockState = who => { const o = openPunch(who), b = openBreak(o); return b ? `On break since ${clockTime(b.s)}` : o ? `On the clock since ${clockTime(o.in)}` : doneToday(who) ? 'Clocked out for today' : 'Off the clock'; };
+const doneToday = who => !openPunch(who) && punches().some(p => p.who === who && p.out && msOf(p.in) >= periodStarts().day);
+
+/* ---- payroll: paid every other Wednesday. A pay period is the 14 days that end the day before payday. ---- */
+function nextWed(from) { const d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d.setDate(d.getDate() + (3 - d.getDay() + 7) % 7); return d; }
+const fromYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+const PAY_START = '2026-12-09';   // first payroll Wednesday, then every other Wednesday
+const payAnchor = () => fromYmd(/^\d{4}-\d{2}-\d{2}$/.test(S.cfg.payday || '') ? S.cfg.payday : PAY_START);
+function payPeriod(offset = 0) {   // 0 is the period being worked now, -1 the one before
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const pay = payAnchor(), days = Math.round((t - pay) / DAY_MS);
+  const k = Math.floor(days / 14) + 1 + offset;   // payday that closes the current period
+  const payday = new Date(pay); payday.setDate(pay.getDate() + k * 14);
+  const start = new Date(payday); start.setDate(payday.getDate() - 14);
+  const end = new Date(payday); end.setDate(payday.getDate() - 1);
+  return { start, end, payday, from: start.getTime(), to: payday.getTime() };
+}
+const payRate = p => num(p.pay) || 0;
+/* Federal overtime: time and a half past 40 hours in a workweek. Workweeks run Wednesday to Tuesday, in step with the pay period. */
+function payFor(p, per) {
+  const mid = new Date(per.start); mid.setDate(mid.getDate() + 7);
+  const w1 = punchHrs(p.id, per.from, mid.getTime()), w2 = punchHrs(p.id, mid.getTime(), per.to);
+  const reg = Math.min(40, w1) + Math.min(40, w2), ot = Math.max(0, w1 - 40) + Math.max(0, w2 - 40), rate = payRate(p);
+  return { hrs: w1 + w2, reg, ot, rate, gross: Math.round((reg * rate + ot * rate * 1.5) * 100) / 100 };
+}
+const fmtPer = per => `${fmtDay(ymd(per.start))} to ${fmtDay(ymd(per.end))}`;
+function payrollBox(offset) {
+  const per = payPeriod(offset), crew = people().filter(p => p.id !== 'owner' || payRate(p)), rows = crew.map(p => ({ p, x: payFor(p, per) }));
+  const total = rows.reduce((a, r) => a + r.x.gross, 0), noRate = rows.filter(r => !r.x.rate && r.x.hrs > 0);
+  return `<div class="box payroll"><h3>${offset ? 'Last Pay Period' : 'This Pay Period'} <span class="hint">payday ${esc(fmtDay(ymd(per.payday)))}</span></h3>
+    <p class="hint">${esc(fmtPer(per))}${offset ? '' : ', still adding up'}</p>
+    <div class="tc"><div class="tch pr"><span>Name</span><span>Hours</span><span>Overtime</span><span>Pay</span></div>
+    ${rows.map(({ p, x }) => `<button class="tcr pr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}<small>${x.rate ? usd(x.rate) + ' an hour' : 'No pay rate set'}</small></span><span class="num">${fmtHM(x.hrs)}</span><span class="num">${x.ot ? fmtHM(x.ot) : '-'}</span><span class="num"><b>${x.rate ? usd(x.gross) : '-'}</b></span></button>`).join('') || '<p class="hint" style="padding:10px 12px">No crew yet.</p>'}
+    <div class="tcr pr tot"><span class="t">Total</span><span class="num">${fmtHM(rows.reduce((a, r) => a + r.x.hrs, 0))}</span><span class="num">${fmtHM(rows.reduce((a, r) => a + r.x.ot, 0))}</span><span class="num"><b>${usd(total)}</b></span></div></div>
+    <p class="hint">Gross pay before taxes. Over 40 hours in a Wednesday-to-Tuesday week is paid at time and a half.${noRate.length ? ` Add a pay rate for ${esc(noRate.map(r => firstName(r.p.name)).join(', '))} under Edit or Remove.` : ''}</p></div>`;
+}
+
+function doClock(who, what) {
   const p = personById(who); if (!p) return;
-  if (!isOwner() && who !== meId()) return toast('You can only clock yourself in and out.');
-  const o = openPunch(who), now = new Date().toISOString();
-  if (o) o.out = now;
-  else S.cfg.punches = [...punches().filter(x => !x.out || msOf(x.out) > Date.now() - 400 * 864e5), { id: uid(), who, in: now }];
+  const owner = isOwner();
+  if (!owner && who !== meId()) return toast('You can only clock yourself in and out.');
+  const o = openPunch(who), now = new Date().toISOString(), b = openBreak(o), fn = firstName(p.name);
+  if (what === 'break') {
+    if (!o) return;
+    if (b) { b.e = now; toast(`${fn} is back from break.`); }
+    else { o.breaks = [...(o.breaks || []), { s: now }]; toast(`${fn} started a break at ${clockTime(now)}.`); }
+  } else if (o) {
+    if (b) b.e = now;
+    o.out = now; toast(`${fn} clocked out. ${fmtHM(cardHrs(who).day)} today.`);
+  } else {
+    if (!owner && doneToday(who)) return toast('You already clocked out for today. You can clock in again tomorrow.');
+    S.cfg.punches = [...punches().filter(x => !x.out || msOf(x.out) > Date.now() - 400 * DAY_MS), { id: uid(), who, in: now, breaks: [] }];
+    toast(`${fn} clocked in at ${clockTime(now)}.`);
+  }
   putCfg(); render(); repaintTop();
-  toast(o ? `${firstName(p.name)} clocked out. ${fmtHM(cardHrs(who).day)} today.` : `${firstName(p.name)} clocked in at ${clockTime(now)}.`);
+}
+/* The buttons someone sees: clock in, then break or clock out. Crew who clocked out are done until tomorrow. */
+function clockBtns(who, big) {
+  const o = openPunch(who), b = openBreak(o), sz = big ? 'big' : 'sm', id = esc(who);
+  if (b) return `<button class="btn ${sz} p" data-act="punch" data-who="${id}" data-w="break">End Break</button>${big ? `<button class="btn ${sz}" data-act="punch" data-who="${id}">Clock Out</button>` : ''}`;
+  if (o) return `${big ? `<button class="btn ${sz}" data-act="punch" data-who="${id}" data-w="break">Start Break</button>` : ''}<button class="btn ${sz} d" data-act="punch" data-who="${id}">Clock Out</button>`;
+  if (doneToday(who) && !isOwner()) return `<button class="btn ${sz}" disabled>Done for Today</button>`;
+  return `<button class="btn ${sz} ok" data-act="punch" data-who="${id}">Clock In</button>`;
 }
 function clockCard() {
   if (mode === 'loading') return '';
   if (!isOwner()) {
-    const m = me(), on = !!openPunch(m.id), h = cardHrs(m.id);
-    return `<section class="card clockc"><div class="ch"><h2>Time Card</h2><span class="pill ${on ? 'paid' : ''}">${on ? 'On the clock' : 'Off the clock'}</span></div>
+    const m = me(), o = openPunch(m.id), b = openBreak(o), h = cardHrs(m.id);
+    return `<section class="card clockc"><div class="ch"><h2>Time Card</h2><span class="pill ${b ? 'unpaid' : o ? 'paid' : ''}">${b ? 'On break' : o ? 'On the clock' : doneToday(m.id) ? 'Done for today' : 'Off the clock'}</span></div>
       <p class="hint">${esc(m.name)} · ${esc(clockState(m.id))}</p>
       <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(h.month)}</b><span>This month</span></div></div>
-      <button class="btn big ${on ? 'd' : 'ok'}" data-act="punch" data-who="${esc(m.id)}">${on ? 'Clock Out' : 'Clock In'}</button></section>`;
+      <div class="clockbtns">${clockBtns(m.id, true)}</div>
+      <p class="hint">Breaks don’t count toward your hours. If a time is wrong, ask ${esc(firstName(S.cfg.owner || 'the owner'))} to fix it. <button class="link" data-act="person" data-id="${esc(m.id)}">See My Time Card</button></p></section>`;
   }
-  const list = people();
   return `<section class="sec"><div class="sh"><h2>Time Card</h2><button class="link" data-act="timecards">View All</button></div>
-    <div class="list">${list.map(p => { const on = !!openPunch(p.id); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
-      <button class="btn sm ${on ? '' : 'ok'}" data-act="punch" data-who="${esc(p.id)}">${on ? 'Clock Out' : 'Clock In'}</button></div>`; }).join('')}</div></section>`;
+    <div class="list">${people().map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
+      <span class="rowbtns">${clockBtns(p.id, false)}</span></div>`; }).join('')}</div></section>`;
 }
 function timeCards() {
-  openSheet(() => sheetHead('Time Cards') + `<div class="sb">
-    <p class="hint">Hours from each person’s clock in and clock out. Weeks start Monday. Tap a name for their full time card.</p>
+  openSheet(() => sheetHead('Time Cards and Payroll') + `<div class="sb">
+    ${payrollBox(0)}
+    <div class="box"><h3>Hours</h3><p class="hint">Breaks are taken out. Weeks start Monday.</p>
     <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
-    ${people().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div>
+    ${people().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
+    ${payrollBox(-1)}
     <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Invite User</button></div></div>`, { live: true });
 }
 function personSheet(id) {
   openSheet(() => {
     const p = personById(id); if (!p) return gone('Person');
-    const h = cardHrs(id), on = !!openPunch(id), st = periodStarts(), owner = isOwner();
-    const mine = punches().filter(x => x.who === id && (!x.out || msOf(x.out) >= st.month - 31 * 864e5)).sort((a, b) => msOf(b.in) - msOf(a.in));
+    const h = cardHrs(id), st = periodStarts(), owner = isOwner(), per = payPeriod(0), pp = payFor(p, per);
+    const mine = punches().filter(x => x.who === id && msOf(x.in) >= Math.min(st.month, per.from) - 31 * DAY_MS).sort((a, b) => msOf(b.in) - msOf(a.in));
     const days = new Map(); mine.forEach(x => { const k = dayOf(x.in); if (!days.has(k)) days.set(k, []); days.get(k).push(x); });
+    const dur = x => workedMs(x, 0, Infinity) / 36e5;
     return sheetHead(p.name) + `<div class="sb">
       <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : p.role)}</span><span class="hint">${esc(clockState(id))}</span></div>
-      <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(h.month)}</b><span>This month</span></div></div>
-      ${p.status === 'removed' ? '' : `<button class="btn big ${on ? 'd' : 'ok'}" data-act="punch" data-who="${esc(id)}">${on ? 'Clock Out' : 'Clock In'}</button>`}
-      <div class="box"><h3>Time entries <span class="hint">last 2 months</span></h3>
-        ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + ((x.out ? msOf(x.out) : Date.now()) - msOf(x.in)) / 36e5, 0))}</span></div>
-          ${list.map(x => `<div class="tent"><span>${esc(clockTime(x.in))} to ${x.out ? esc(clockTime(x.out)) : '<b>now</b>'}</span><span class="num">${fmtHM(((x.out ? msOf(x.out) : Date.now()) - msOf(x.in)) / 36e5)}</span>${owner ? `<button class="x" data-act="delpunch" data-id="${esc(x.id)}" aria-label="Delete this entry">×</button>` : ''}</div>`).join('')}</div>`).join('') || '<p class="hint">No time yet.</p>'}
+      <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(pp.hrs)}</b><span>Pay period</span></div></div>
+      ${owner && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
+      ${p.status === 'removed' ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}
+      <div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
+        ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + dur(x), 0))}</span></div>
+          ${list.map(x => { const bm = breakMins(x); return `<div class="tent"><span>${esc(clockTime(x.in))} to ${x.out ? esc(clockTime(x.out)) : '<b>now</b>'}${bm ? `<small> · ${bm} min break</small>` : ''}${x.edited ? '<small class="edited"> · edited</small>' : ''}</span><span class="num">${fmtHM(dur(x))}</span>${owner ? `<button class="link" data-act="punchedit" data-who="${esc(id)}" data-id="${esc(x.id)}">Edit</button>` : ''}</div>`; }).join('')}</div>`).join('') || '<p class="hint">No time yet.</p>'}
+        ${owner ? '' : `<p class="hint">Only ${esc(firstName(S.cfg.owner || 'the owner'))} can change times.</p>`}
       </div>
       ${owner && id !== 'owner' ? `<div class="acts">${p.status === 'removed' ? `<button class="btn p" data-act="restoreuser" data-id="${esc(id)}">Restore Access</button>` : `<button class="btn" data-act="teammate" data-id="${esc(id)}">Edit or Remove</button><button class="btn" data-act="previewas" data-id="${esc(id)}">See the App as ${esc(firstName(p.name))}</button>`}</div>` : ''}
     </div>`;
   }, { live: true });
+}
+/* Owner only: fix a time entry or add one that was missed. */
+const localDT = t => { const d = new Date(t); return `${ymd(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function punchForm(who, pid) {
+  if (!isOwner()) return;
+  const ex = pid && punches().find(x => x.id === pid), p = personById(who) || {};
+  const start = new Date(); start.setHours(7, 0, 0, 0); const end = new Date(); end.setHours(15, 30, 0, 0);
+  openSheet(() => sheetHead(ex ? 'Edit Time' : 'Add Time') + `<form class="sb" id="punchform" data-who="${esc(who)}" data-id="${esc(pid || '')}">
+    <p class="hint">${esc(p.name || '')}. Changes are marked as edited on the time card.</p>
+    <div class="f"><label for="pin">Clocked in</label><input id="pin" type="datetime-local" required value="${esc(localDT(ex ? ex.in : start))}"></div>
+    <div class="f"><label for="pout">Clocked out</label><input id="pout" type="datetime-local" value="${esc(ex ? (ex.out ? localDT(ex.out) : '') : localDT(end))}"><span class="hint">Leave blank if they’re still on the clock.</span></div>
+    <div class="f"><label for="pbrk">Break, minutes</label><input id="pbrk" type="number" inputmode="numeric" min="0" step="5" value="${esc(ex ? breakMins(ex) : 30)}"></div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delpunch" data-id="${esc(ex.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`, { form: true });
 }
 const vRemoved = () => `<div class="empty lockmsg"><h2>Your access was removed</h2><p>Talk to ${esc(S.cfg.owner || 'the owner')} at ${esc(S.cfg.phone || '')} if this is a mistake.</p></div>`;
 const previewBar = () => previewing() ? `<div class="banner q"><span class="grow">You’re seeing the app as <b>${esc(me().name)}</b>. Settings and other owner tools are hidden.</span><button class="btn sm p" data-act="previewend">Back to Owner</button></div>` : '';
@@ -2398,7 +2482,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2454,10 +2538,11 @@ const A = {
   copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
   delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
   restoreuser: el => { if (!isOwner()) return; saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: x.joinedOn ? 'joined' : 'invited', removedOn: undefined } : x)); repaintTop(); render(); toast('Access restored.'); },
-  punch: el => doClock(el.dataset.who),
+  punch: el => doClock(el.dataset.who, el.dataset.w),
+  punchedit: el => punchForm(el.dataset.who, el.dataset.id),
   person: el => { if (!isOwner() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
   timecards: () => { if (isOwner()) timeCards(); },
-  delpunch: el => { if (!isOwner() || !sure(el, 'Tap again')) return; S.cfg.punches = punches().filter(x => x.id !== el.dataset.id); putCfg(); repaintTop(); render(); toast('Time entry deleted.'); },
+  delpunch: el => { if (!isOwner() || !sure(el, 'Tap again to delete')) return; S.cfg.punches = punches().filter(x => x.id !== el.dataset.id); putCfg(); back(); repaintTop(); render(); toast('Time entry deleted.'); },
   previewas: el => { if (!isOwner()) return; setMe(el.dataset.id); try { sessionStorage.setItem(PREV_KEY, '1'); } catch (e) { /* ok */ } closeSheet(); go('home'); render(); },
   previewend: () => { try { sessionStorage.removeItem(PREV_KEY); } catch (e) { /* ok */ } setMe('owner'); render(); toast('Back to the owner view.'); },
   authpreview: () => { AUTH.preview = true; AUTH.mode = 'in'; AUTH.err = ''; AUTH.msg = ''; AUTH.invite = null; closeSheet(); showAuth(true); },
@@ -2704,12 +2789,26 @@ const F = {
     put('flat', { ...SVC, name, price: r2($('#svprice').value), hrs: num($('#svhrs').value) || '', note: $('#svnote').value.trim() });
     SVC = null; back(); toast('Service saved.');
   },
+  punchform: f => {
+    if (!isOwner()) return;
+    const tin = new Date($('#pin').value), tout = $('#pout').value ? new Date($('#pout').value) : null;
+    if (isNaN(tin)) { $('#pin').focus(); return; }
+    if (tout && tout <= tin) { toast('Clock out has to be after clock in.'); $('#pout').focus(); return; }
+    const brk = Math.max(0, Math.round(num($('#pbrk').value)));
+    if (tout && brk * 6e4 >= tout - tin) { toast('The break is longer than the shift.'); $('#pbrk').focus(); return; }
+    const id = f.dataset.id, ex = id && punches().find(x => x.id === id);
+    const rec = { ...(ex || { id: uid(), who: f.dataset.who }), in: tin.toISOString(), out: tout ? tout.toISOString() : undefined, edited: true };
+    if (!ex || brk !== breakMins(ex)) { rec.breakMin = brk; rec.breaks = []; }
+    if (!rec.out) { delete rec.out; if (punches().some(x => x.who === rec.who && !x.out && x.id !== rec.id)) { toast('They already have an open shift. Add a clock out time.'); return; } }
+    S.cfg.punches = ex ? punches().map(x => x.id === id ? rec : x) : [...punches(), rec];
+    putCfg(); back(); repaintTop(); render(); toast(ex ? 'Time updated.' : 'Time added.');
+  },
   inviteform: () => {
     const name = $('#tmname').value.trim(), contact = $('#tmcontact').value.trim();
     if (!name) { $('#tmname').focus(); return; }
     if (!contact) { toast('Add a phone number or email so you can send the invite.'); $('#tmcontact').focus(); return; }
     const sel = $('#tmrole').value, role = sel === 'Other' ? ($('#tmother').value.trim() || 'Other') : sel;
-    const was = team().some(m => m.id === INV.id), m = { ...INV, name, contact, role };
+    const was = team().some(m => m.id === INV.id), m = { ...INV, name, contact, role, pay: num(($('#tmpay') || {}).value) || '' };
     saveTeam(was ? team().map(x => x.id === m.id ? m : x) : [...team(), m]);
     if (was) { back(); toast('Saved.'); return; }
     back(); inviteForm(m.id); toast('Invite ready. Send it by text or email.');
@@ -2792,6 +2891,7 @@ const F = {
       zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     if ($('#cpl')) Object.assign(S.cfg, readPayFields());
     if ($('#csimple')) S.cfg.simple = $('#csimple').checked;
+    if ($('#cpayday') && /^\d{4}-\d{2}-\d{2}$/.test($('#cpayday').value)) S.cfg.payday = $('#cpayday').value;
     putCfg(); closeSheet(); toast('Settings saved.');
   }
 };
