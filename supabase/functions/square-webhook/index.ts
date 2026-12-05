@@ -12,22 +12,27 @@ const SQ = Deno.env.get('SQUARE_ENV') === 'sandbox' ? 'https://connect.squareups
 const VERSION = '2026-11-18';
 const ok = (msg = 'ok') => new Response(msg, { status: 200 });
 
-async function validSignature(body: string, sig: string) {
-  const key = Deno.env.get('SQUARE_WEBHOOK_SIGNATURE_KEY') || '';
-  const url = Deno.env.get('SQUARE_WEBHOOK_URL') || `${Deno.env.get('SUPABASE_URL')}/functions/v1/square-webhook`;
-  if (!key || !sig) return false;
+async function sign(key: string, text: string) {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(url + body)));
-  const want = btoa(String.fromCharCode(...mac));
-  if (want.length !== sig.length) return false;
-  let diff = 0; for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
-  return diff === 0;
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(text)))));
+}
+const same = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+// Square signs (the exact notification URL saved in Square) + (the raw body). Try the likely spellings of that URL.
+async function validSignature(body: string, sig: string, reqUrl: string) {
+  const key = (Deno.env.get('SQUARE_WEBHOOK_SIGNATURE_KEY') || '').trim();
+  if (!key) return 'SQUARE_WEBHOOK_SIGNATURE_KEY is missing in Supabase secrets';
+  if (!sig) return 'no x-square-hmacsha256-signature header';
+  const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
+  const urls = new Set([Deno.env.get('SQUARE_WEBHOOK_URL') || '', `${base}/functions/v1/square-webhook`, `${base}/functions/v1/square-webhook/`, reqUrl, reqUrl.replace(/^http:/, 'https:')].filter(Boolean));
+  for (const u of urls) if (same(await sign(key, u + body), sig)) return '';
+  return 'signature does not match. Re-copy the Signature key from the Square webhook into SQUARE_WEBHOOK_SIGNATURE_KEY';
 }
 
 Deno.serve(async req => {
   if (req.method !== 'POST') return ok('RP Management Square webhook is running.');
   const body = await req.text();
-  if (!(await validSignature(body, req.headers.get('x-square-hmacsha256-signature') || ''))) return new Response('bad signature', { status: 401 });
+  const bad = await validSignature(body, req.headers.get('x-square-hmacsha256-signature') || '', req.url);
+  if (bad) { console.log('square-webhook rejected:', bad); return new Response('RP Management: ' + bad, { status: 401 }); }
 
   const ev = JSON.parse(body);
   const pay = ev?.data?.object?.payment;
