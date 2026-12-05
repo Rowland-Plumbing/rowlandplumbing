@@ -540,7 +540,7 @@ function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="taxreport">Reports</button><button class="btn" data-act="newquote">${ICON.plus}Estimate</button><button class="btn p" data-act="newinv">${ICON.plus}Create invoice</button></div></div>
+  return `<div class="head"><h1>Invoices</h1><div class="acts"><button class="btn" data-act="taxreport">Reports</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="newquote">${ICON.plus}Estimate</button><button class="btn p" data-act="newinv">${ICON.plus}Create invoice</button></div></div>
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
@@ -1015,7 +1015,7 @@ function paidHow(v) {
 function payWays(c, num, tiles) {
   const out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
   if (/^https:\/\//.test(c.payLink || '')) out.push({ k: 'Card or bank', v: tiles ? 'Secure online checkout' : 'Pay online, secure checkout:', link: c.payLink });
-  if ((c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}.${memo}` });
+  if ((c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
   const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
   const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
   const to = (c.checkTo || c.company || '').trim(); if (to) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
@@ -1039,7 +1039,7 @@ function docModel(v) {
   const stamp = paidFull ? { date: fmtLong(v.paidOn || v.date), how: paidHow(v), amount: usd(t.total) } : null;
   return { j, t, q, c, rows, sums, pays, isVoid, paidFull, stamp, title: q ? 'Estimate' : paidFull ? 'Paid receipt' : 'Invoice',
     meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
-    party: [j.customer || '', j.phone || '', cust.email || ''].filter(Boolean),
+    party: [j.customer || '', cust.address || j.address || '', j.phone || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null, tiles: payWays(c, v.num, true),
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
@@ -1153,6 +1153,19 @@ function priceBookList(query) {
     }).join('');
     return body ? `<details class="grp"${words.length ? ' open' : ''}><summary>${esc(cat)}<span>${plural(types.length, 'type')}</span></summary>${body}</details>` : '';
   }).join('') || '<div class="empty">Nothing in the price book matches that.</div>';
+}
+/* The pay-option fields, shared by Settings and the Ways to Pay sheet on the Invoices tab. */
+const payFieldsHTML = c => `      <div class="f"><label for="cpl">Card or bank, pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">Make a payment link in Stripe (or Square) and paste it here.</span></div>
+      <div class="f"><label for="czl">Zelle, phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div><div class="f"><label for="czn">Name customers see on Zelle (optional)</label><input id="czn" value="${esc(c.zelleName || '')}" placeholder="Michael Rowland" autocomplete="off"></div>
+      <div class="two"><div class="f"><label for="cvm">Venmo username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div><div class="f"><label for="cca">Cash App $cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div></div>
+      <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
+      <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
+      <label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>`;
+const readPayFields = () => ({ payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: !!($('#ccash') || {}).checked });
+function waysSheet() {
+  openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Leave a line blank to hide it.</p>
+    ${payFieldsHTML(S.cfg)}
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div></form>`, { form: true });
 }
 let PBQ = '', PBE = null;
 /* Edit one price book item: your own price per size, or a whole item you added. */
@@ -2175,12 +2188,7 @@ function settings() {
     </div>
     <div class="box"><h3>Ways customers can pay</h3>
       <p class="hint">Every unpaid invoice prints a Ways to pay section with whatever you fill in here, and the text or email message lists them too. Leave a line blank to skip it.</p>
-      <div class="f"><label for="cpl">Card or bank, pay-online link</label><input id="cpl" type="url" value="${esc(c.payLink)}" placeholder="https://buy.stripe.com/…" autocomplete="off"><span class="hint">Make a payment link in Stripe (or Square) and paste it here.</span></div>
-      <div class="f"><label for="czl">Zelle, phone or email</label><input id="czl" value="${esc(c.zelle)}" placeholder="(407) 555-0100 or pay@yourbusiness.com" autocomplete="off"></div>
-      <div class="two"><div class="f"><label for="cvm">Venmo username</label><input id="cvm" value="${esc(c.venmo)}" placeholder="@Rowland-Plumbing" autocomplete="off"></div><div class="f"><label for="cca">Cash App $cashtag</label><input id="cca" value="${esc(c.cashapp)}" placeholder="$RowlandPlumbing" autocomplete="off"></div></div>
-      <div class="f"><label for="cck">Checks payable to</label><input id="cck" value="${esc(c.checkTo)}" placeholder="${esc(c.company)}" autocomplete="off"></div>
-      <div class="f"><label for="ccm">Mail checks to (optional)</label><input id="ccm" value="${esc(c.checkMail)}" placeholder="PO Box or street address" autocomplete="off"></div>
-      <label class="chk"><input type="checkbox" id="ccash"${c.cash !== false ? ' checked' : ''}> Accept cash in person</label>
+      ${payFieldsHTML(c)}
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
@@ -2363,6 +2371,7 @@ const A = {
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
+  ways: waysSheet,
   matqty: el => { const j = jobById(el.dataset.id), m = j && (j.mats || []).find(x => x.id === el.dataset.m); if (!m || m.used) return; m.qty = Math.max(0, round(num(m.qty) + num(el.dataset.d))); if (!m.qty) j.mats = j.mats.filter(x => x !== m); put('jobs', j); refreshSheet(); },
   svcaddtask: () => { const n = $('#svtname').value.trim(); if (!n) { $('#svtname').focus(); return; } SVC.tasks.push({ id: uid(), name: n, diff: $('#svtdiff').value, hrs: num($('#svthrs').value) || DIFF[$('#svtdiff').value].hrs }); $('#svtname').value = ''; $('#svthrs').value = ''; $('#svtasks').innerHTML = svcTasksHTML(); $('#svtname').focus(); },
   svcdeltask: el => { SVC.tasks = SVC.tasks.filter(t => t.id !== el.dataset.t); $('#svtasks').innerHTML = svcTasksHTML(); },
@@ -2466,6 +2475,7 @@ function syncJobMats(j, v) {
   (v.lines || []).forEach(l => { const m = j.mats.find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); if (!m) j.mats.push({ id: uid(), name: l.name, size: l.size, qty: num(l.qty), unit: l.unit, used: false }); else if (!m.used && num(l.qty) > num(m.qty)) m.qty = num(l.qty); });
 }
 const F = {
+  waysform: () => { Object.assign(S.cfg, readPayFields()); putCfg(); back(); refreshSheet(); render(); toast('Ways to pay saved.'); },
   pbform: () => {
     pbRead();
     if (PBE.builtin) {
@@ -2569,7 +2579,7 @@ const F = {
       quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
       invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), cash: !!($('#ccash') || {}).checked, privacy: $('#cpv').value.trim(),
       payLink: /^https:\/\//.test($('#cpl').value.trim()) ? $('#cpl').value.trim() : '', wage: num($('#cwg').value) || '',
-      zelle: $('#czl').value.trim(), venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
+      zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
     putCfg(); closeSheet(); toast('Settings saved.');
   }
 };
