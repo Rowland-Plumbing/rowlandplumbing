@@ -82,3 +82,50 @@ const CATALOG=[
  ["Consumables",["Shop rags, 50 ct|box|=14","Nitrile gloves, 100 ct|box|=16","Drop cloth, canvas|ea|=19","Drain cleaning cable|ea|25 ft=49","Enzyme drain maintenance|btl|32 oz=19","Batteries, AA 8 pk|pk|=9.90"]]
 ]]
 ];
+/* Tools, equipment and safety gear. Same shape as the materials above, with a fourth field for the kind. */
+CATALOG.push(
+["tool-power","Power tools",[
+ ["Drills & drivers",["Cordless drill/driver, 18V|ea|=149","Cordless impact driver, 18V|ea|=159","Cordless hammer drill, 18V|ea|=199","Right-angle drill|ea|=279","Rotary hammer, SDS|ea|=249","Hole saw kit, plumber's|kit|=89"]],
+ ["Saws & cutters",["Reciprocating saw, cordless|ea|=179","Oscillating multi-tool|ea|=129","Portable band saw|ea|=329","Circular saw, cordless|ea|=169","Cordless pipe cutter|ea|=249"]],
+ ["Press, crimp & expansion",["Press tool, copper and PEX|ea|=2899","Press jaw set, copper|set|1/2 to 1 in=899","PEX expansion tool, cordless|ea|=449","PEX crimp tool, cordless|ea|=499"]],
+ ["Batteries & chargers",["Battery, 18V 5.0 Ah|ea|=129","Battery, 18V 2.0 Ah|ea|=69","Rapid charger, 18V|ea|=79"]]
+],"tool"],
+["tool-hand","Hand tools",[
+ ["Wrenches",["Pipe wrench, aluminum|ea|14 in=49,18 in=69,24 in=99","Basin wrench|ea|=29","Adjustable wrench|ea|8 in=19,10 in=24,12 in=29","Faucet and sillcock key|ea|=12","Strap wrench|ea|=24","Internal pipe wrench|ea|=29"]],
+ ["Cutters & deburring",["Tubing cutter|ea|mini=14,standard=24","PVC ratchet cutter|ea|=29","PEX cutter|ea|=19","Hacksaw|ea|=19","Deburring tool|ea|=12","Cable cutter|ea|=29"]],
+ ["PEX & crimp, manual",["PEX crimp tool, manual|ea|1/2 to 1 in=89","Cinch clamp tool|ea|=69","Crimp ring removal tool|ea|=39","Go/no-go gauge|ea|=9"]],
+ ["Pliers & general",["Tongue-and-groove pliers|ea|10 in=29,12 in=34","Screwdriver set|set|=29","Utility knife|ea|=12","Hammer, 16 oz|ea|=24","Pry bar|ea|=19","Flashlight, LED|ea|=29","Headlamp|ea|=24"]],
+ ["Measuring & layout",["Tape measure|ea|25 ft=19","Torpedo level|ea|=15","Level, 24 in|ea|=29","Pipe marker|pk|=8","Stud finder|ea|=29"]],
+ ["Soldering & brazing",["Torch kit, MAP-Pro|kit|=79","Self-igniting torch head|ea|=59","Flame protector cloth|ea|=19","Fitting brush|ea|1/2=6,3/4=7","Solder sweat tool|ea|=12"]]
+],"tool"],
+["tool-drain","Drain & sewer tools",[
+ ["Augers & snakes",["Closet auger|ea|3 ft=49,6 ft=69","Drum auger, hand|ea|25 ft=59","Drum machine, cordless|ea|=599","Drum machine, 75 ft|ea|=1499","Sectional drain machine|ea|=3299"]],
+ ["Cameras & locating",["Sewer inspection camera|ea|=3999","Pipe locator|ea|=1499","Handheld inspection scope|ea|=129"]],
+ ["Plungers & jetting",["Flange plunger|ea|=19","Cup plunger|ea|=14","Water jetter|ea|=3999","Drain bladder|ea|1-1/2 to 3 in=39,3 to 6 in=69"]]
+],"tool"],
+["tool-test","Testing & diagnostic",[
+ ["Pressure & leaks",["Hydrostatic test pump|ea|=299","Water pressure gauge|ea|=19","Test gauge, 0 to 15 psi|ea|=39","Combustible gas leak detector|ea|=199","Digital manometer|ea|=149","Test plug|ea|2 in=19,3 in=24,4 in=29"]],
+ ["Electrical & temperature",["Multimeter|ea|=79","Non-contact voltage tester|ea|=24","Infrared thermometer|ea|=39","Thermal camera|ea|=399","Moisture meter|ea|=49"]]
+],"tool"],
+["equip-access","Ladders & moving",[
+ ["Ladders",["Step ladder, fiberglass|ea|6 ft=149,8 ft=219","Extension ladder, fiberglass|ea|24 ft=329","Multi-position ladder|ea|=249"]],
+ ["Carts & lifts",["Appliance hand truck|ea|=229","Moving dolly|ea|=39","Furniture straps|set|=24","Water heater lift strap|ea|=29"]]
+],"equipment"],
+["equip-power","Pumps, power & lighting",[
+ ["Pumps & vacuums",["Utility pump, 1/4 hp|ea|=169","Submersible sump pump, spare|ea|=199","Wet/dry vac|ea|12 gal=149","Shop vac, cordless|ea|=179"]],
+ ["Power & lighting",["Generator, 3500 W|ea|=599","Extension cord, 12 ga|ea|50 ft=59,100 ft=99","Work light, LED|ea|=79","GFCI cord adapter|ea|=39"]]
+],"equipment"],
+["equip-truck","Truck & job site",[
+ ["Storage",["Parts organizer|ea|=29","Tool bag|ea|=59","Rolling tool box|ea|=129","Pipe tube, truck mount|ea|=149"]],
+ ["Job site",["Floor protection runner|roll|=39","Wet floor sign|ea|=19","Traffic cone|ea|=14","Tarp, 10 x 12|ea|=24"]]
+],"equipment"],
+["safety-ppe","Personal protection",[
+ ["Eyes, ears & breathing",["Safety glasses|pr|=9","Safety goggles|pr|=14","Ear plugs, 50 pr|box|=19","Ear muffs|pr|=24","N95 respirators, 20 pk|box|=29","Half-face respirator|ea|=39"]],
+ ["Hands, knees & feet",["Work gloves|pr|M=15,L=15,XL=15","Cut-resistant gloves|pr|=19","Knee pads|pr|=39","Shoe covers, 100 ct|box|=24","Rubber boots|pr|=49"]],
+ ["Visibility & head",["Hard hat|ea|=29","Bump cap|ea|=19","Hi-vis vest|ea|=12"]]
+],"safety"],
+["safety-site","Job site safety",[
+ ["Emergency",["First aid kit|kit|=39","Fire extinguisher, ABC|ea|=59","Eye wash bottle|ea|=12"]],
+ ["Hazards",["Confined space gas monitor|ea|=399","Caution tape|roll|=12","Lockout/tagout kit|kit|=79"]]
+],"safety"]
+);

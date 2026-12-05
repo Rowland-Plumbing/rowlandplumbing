@@ -158,6 +158,18 @@ body.authing{overflow:hidden}
 .authseg button{border:0;background:none;min-height:42px;border-radius:10px;font-size:15px;font-weight:700;color:var(--mute)}
 .authseg button[aria-pressed=true]{background:var(--bg);color:var(--brand);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .btn.big{min-height:52px;font-size:17px;width:100%;justify-content:center}
+.cartbtn{position:relative}
+@media (max-width:430px){.sync{font-size:0;gap:0}.top .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.cartbtn .badge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--cu);color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center}
+.clist{display:grid}
+.crow{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.crow:first-child{border-top:0}
+.crow label{display:flex;align-items:center;gap:12px;flex:1;min-width:0;cursor:pointer}
+.crow input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--brand)}
+.crow .grow{min-width:0}.crow .t{display:block;font-weight:600}.crow .s{display:block;font-size:13px;color:var(--mute)}
+.cq{display:flex;align-items:center;gap:4px;flex:none}
+.cq input{width:64px;text-align:center;padding:8px 6px}
+.cq small{color:var(--mute);font-size:12px;min-width:24px}
 .dirtabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--panel2);padding:4px;border-radius:14px;margin-bottom:14px}
 .dirtabs button{border:0;background:none;border-radius:10px;min-height:42px;font-weight:700;font-size:15px;color:var(--mute);white-space:nowrap}
 .dirtabs button .c{font-weight:600;font-size:12px;opacity:.7}
@@ -393,6 +405,7 @@ details.more>div{margin-top:8px}
   <div><div class="nm">RP Management</div><div class="sub">Rowland Plumbing</div></div>
   <div class="grow"></div>
   <div class="sync" id="sync" aria-live="polite"></div>
+  <button class="ib cartbtn" data-act="cart" aria-label="Shopping cart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L21 7.5H6"/></svg><span class="badge" id="cartn" hidden></span></button>
   <button class="ib" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
 
@@ -409,9 +422,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612051240"></script>
-<script src="catalog.js?v=202612051240"></script>
-<script src="content.js?v=202612051240"></script>
-<script src="app.js?v=202612051240"></script>
+<script src="assets.js?v=202612051320"></script>
+<script src="catalog.js?v=202612051320"></script>
+<script src="content.js?v=202612051320"></script>
+<script src="app.js?v=202612051320"></script>
 </body>
 </html>

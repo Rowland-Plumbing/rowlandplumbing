@@ -51,10 +51,11 @@ const ICON = {
 
 /* ================= price book ================= */
 const FLAT = [], BYNAME = {};
-CATALOG.forEach(([, cat, types], ci) => types.forEach(([sub, items], si) => items.forEach(str => {
+const KINDS = { material: 'Material', tool: 'Tool', equipment: 'Equipment', safety: 'Safety gear' };
+CATALOG.forEach(([, cat, types, kind], ci) => types.forEach(([sub, items], si) => items.forEach(str => {
   const [n, u, sizeStr] = str.split('|');
   const sizes = sizeStr.split(',').map(p => { const i = p.lastIndexOf('='); return { z: p.slice(0, i), p: num(p.slice(i + 1)) }; });
-  const it = { fi: FLAT.length, ci, si, n, u, sizes, cat, sub, hay: [n, sub, cat, sizes.map(s => s.z).join(' ')].join(' ').toLowerCase() };
+  const it = { fi: FLAT.length, ci, si, n, u, sizes, cat, sub, kind: kind || 'material', hay: [n, sub, cat, sizes.map(s => s.z).join(' ')].join(' ').toLowerCase() };
   FLAT.push(it); BYNAME[n.toLowerCase()] = it;
 })));
 const catalogItem = name => BYNAME[String(name || '').toLowerCase()];
@@ -324,6 +325,7 @@ function render() {
   if (drafts.length && mode !== 'loading' && !readOnly) setTimeout(() => drafts.forEach(v => { v.status = 'unpaid'; if (!v.num) v.num = nextNum(false); v.sentOn = v.sentOn || today(); put('invoices', v); }), 0);
   drafts.forEach(v => { v.status = 'unpaid'; });
   const view = $('#view'), focus = keepFocus(view);
+  setTimeout(paintCartBadge, 0);
   view.innerHTML = mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)();
   restoreFocus(focus);
   $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === UI.tab ? 'page' : 'false'));
@@ -477,7 +479,7 @@ function itemGroups() {
   if (!S.locs.length) return '<div class="card empty">Create an inventory first, like Main Truck or Home Garage.</div>';
   const items = visibleItems(), groups = {};
   items.forEach(i => { (groups[i.cat || 'Other'] = groups[i.cat || 'Other'] || []).push(i); });
-  const order = [...CATALOG.map(c => c[1]), ...Object.keys(groups).filter(g => g !== 'Tools' && !CATALOG.some(c => c[1] === g)), 'Tools'];
+  const order = [...CATALOG.filter(c => catKind(c) === 'material').map(c => c[1]), ...Object.keys(groups).filter(g => !CATALOG.some(c => c[1] === g)), ...CATALOG.filter(c => catKind(c) !== 'material').map(c => c[1])];
   const searching = !!UI.itemQuery.trim();
   return order.filter(c => groups[c]).map(c => `<details class="grp" data-k="cat:${esc(c)}"${searching || isOpen('cat:' + c, true) ? ' open' : ''}><summary>${esc(c)}<span>${plural(groups[c].length, 'item')}</span></summary>
     <div class="list">${groups[c].sort((a, b) => a.name.localeCompare(b.name) || String(a.size).localeCompare(String(b.size), 'en', { numeric: true })).map(itemRow).join('')}</div></details>`).join('')
@@ -631,12 +633,13 @@ function sure(el, label) {
 /* ================= material picker ================= */
 /* Search the price book or drill down: category, type, item, size. Used on jobs, invoices and inventory. */
 const PK = {}, PKCB = {};
-function pkInit(id, opts = {}) { PK[id] = { c: '', s: '', i: '', z: '', q: 1, custom: '', unit: 'ea', query: '', inline: false, onPick: null, ...opts }; }
+function pkInit(id, opts = {}) { PK[id] = { c: '', s: '', i: '', z: '', q: 1, custom: '', unit: 'ea', query: '', inline: false, onPick: null, kind: 'material', ...opts }; }
+const catKind = c => (c && c[3]) || 'material';
 const pkItem = p => p.i !== '' && p.i !== 'x' ? FLAT[p.i] : null;
 function pkResults(id) {
   const words = PK[id].query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.join('').length < 2) return '';
-  const hits = FLAT.filter(it => words.every(w => it.hay.includes(w))).slice(0, 8);
+  const hits = FLAT.filter(it => it.kind === (PK[id].kind || 'material') && words.every(w => it.hay.includes(w))).slice(0, 8);
   return `<div class="res">${hits.map(it => `<button type="button" data-act="pkpick" data-pid="${esc(id)}" data-i="${it.fi}">${esc(it.n)}<small>${esc(it.cat)} › ${esc(it.sub)}</small></button>`).join('') || '<div class="empty">No match. Pick a category and type below, then choose “Other”.</div>'}</div>`;
 }
 function pkHTML(id) {
@@ -644,10 +647,10 @@ function pkHTML(id) {
   const items = type ? type[1].map(s => catalogItem(s.split('|')[0])) : [];
   const stock = it ? onHand(it.n, p.z) : null;
   return `<div class="pk" id="pk-${e}">
-    <div class="search">${ICON.search}<input id="${e}-query" data-pkq="${e}" type="search" placeholder="Search the price book, like 3/4 elbow" value="${esc(p.query)}" autocomplete="off" aria-label="Search the price book"></div>
+    <div class="search">${ICON.search}<input id="${e}-query" data-pkq="${e}" type="search" placeholder="${p.kind && p.kind !== 'material' ? 'Search ' + esc(KINDS[p.kind].toLowerCase()) + ', like ' + ({ tool: 'pipe wrench', equipment: 'ladder', safety: 'gloves' }[p.kind] || '') : 'Search the price book, like 3/4 elbow'}" value="${esc(p.query)}" autocomplete="off" aria-label="Search the price book"></div>
     <div id="pkr-${e}">${pkResults(id)}</div>
     <div class="two">
-      <div class="f"><label for="${e}-c">Category</label><select id="${e}-c" data-pk="${e}" data-k="c"><option value="">Choose…</option>${options(CATALOG.map((c, i) => [i, c[1]]), p.c)}</select></div>
+      <div class="f"><label for="${e}-c">Category</label><select id="${e}-c" data-pk="${e}" data-k="c"><option value="">Choose…</option>${options(CATALOG.map((c, i) => [i, c[1], catKind(c)]).filter(x => x[2] === (p.kind || 'material')).map(x => [x[0], x[1]]), p.c)}</select></div>
       <div class="f"><label for="${e}-s">Type</label><select id="${e}-s" data-pk="${e}" data-k="s"${cat ? '' : ' disabled'}><option value="">Choose…</option>${cat ? options(cat[2].map((s, i) => [i, s[0]]), p.s) : ''}</select></div>
     </div>
     <div class="f"><label for="${e}-i">Item</label><select id="${e}-i" data-pk="${e}" data-k="i"${type ? '' : ' disabled'}><option value="">Choose…</option>${options(items.map(x => [x.fi, x.n]), p.i)}${type ? `<option value="x"${p.i === 'x' ? ' selected' : ''}>Other, type it in…</option>` : ''}</select></div>
@@ -663,7 +666,7 @@ function pkValue(id) {
   const p = PK[id], cat = CATALOG[p.c];
   if (p.i === 'x') {
     if (!p.custom.trim()) return null;
-    return { name: p.custom.trim(), size: String(p.z || '').trim(), unit: p.unit, qty: num(p.q), price: 0, cat: cat ? cat[1] : 'Other', sub: cat && cat[2][p.s] ? cat[2][p.s][0] : '' };
+    return { name: p.custom.trim(), size: String(p.z || '').trim(), unit: p.unit, qty: num(p.q), price: 0, cat: cat ? cat[1] : p.kind && p.kind !== 'material' ? KINDS[p.kind] : 'Other', sub: cat && cat[2][p.s] ? cat[2][p.s][0] : '' };
   }
   const it = pkItem(p); if (!it) return null;
   const size = it.sizes.some(s => s.z === p.z) ? p.z : it.sizes[0].z;
@@ -1021,10 +1024,10 @@ function locForm(id) {
 }
 function itemForm(id) {
   if (!S.locs.length) { toast('Create an inventory first, like Main Truck.'); locForm(); return; }
-  const ex = id && itemById(id), known = ex && catalogItem(ex.name), locs = sortedLocs(), isTool = !!(ex && ex.kind === 'tool');
-  pkInit('item', { inline: true });
+  const ex = id && itemById(id), known = ex && catalogItem(ex.name), locs = sortedLocs(), kind = ex && KINDS[ex.kind] ? ex.kind : 'material';
+  pkInit('item', { inline: true, kind });
   if (known) Object.assign(PK.item, { c: known.ci, s: known.si, i: known.fi, z: ex.size, q: ex.qty });
-  else if (ex) { const ci = Math.max(0, CATALOG.findIndex(c => c[1] === ex.cat)), si = Math.max(0, CATALOG[ci][2].findIndex(t => t[0] === ex.sub)); Object.assign(PK.item, { c: ci, s: si, i: 'x', custom: ex.name, z: ex.size, unit: ex.unit || 'ea', q: ex.qty }); }
+  else if (ex) { const byKind = CATALOG.findIndex(c => catKind(c) === kind && c[1] === ex.cat), ci = byKind >= 0 ? byKind : Math.max(0, CATALOG.findIndex(c => catKind(c) === kind)), si = Math.max(0, CATALOG[ci][2].findIndex(t => t[0] === ex.sub)); Object.assign(PK.item, { c: ci, s: si, i: 'x', custom: ex.name, z: ex.size, unit: ex.unit || 'ea', q: ex.qty }); }
   if (!ex) PK.item.onPick = () => { /* prefill cost and stick or coil length from the price book */
     const it = pkItem(PK.item); if (!it) return;
     const cost = $('#icost'), len = $('#ilen'), feet = /(\d+) ft/.exec(it.n);
@@ -1034,11 +1037,10 @@ function itemForm(id) {
   const startLoc = ex ? ex.loc : (UI.loc !== 'all' && locById(UI.loc) ? UI.loc : locs[0].id);
   openSheet(() => sheetHead(ex ? 'Edit item' : 'Add item') + `<form class="sb" id="itemform" data-id="${esc(id || '')}">
     <div class="f"><label for="iloc">Location <b>*</b></label><select id="iloc">${locOptions(startLoc)}</select></div>
-    <div class="f"><span class="lab">Kind</span><div class="acts"><button type="button" class="chip" data-act="itemkind" data-k="material" aria-pressed="${!isTool}">Material</button><button type="button" class="chip" data-act="itemkind" data-k="tool" aria-pressed="${isTool}">Tool</button></div><input type="hidden" id="ikind" value="${isTool ? 'tool' : 'material'}"></div>
-    <div id="pkwrap"${isTool ? ' hidden' : ''}>${pkHTML('item')}</div>
-    <div id="toolwrap"${isTool ? '' : ' hidden'}><div class="three"><div class="f span2"><label for="tname">Tool</label><input id="tname" value="${esc(isTool ? ex.name : '')}" placeholder="Milwaukee M18 press tool, drain snake" autocomplete="off"></div><div class="f"><label for="tqty">How many</label><input id="tqty" type="number" inputmode="numeric" min="0" step="1" value="${esc(isTool ? ex.qty : 1)}"></div></div>
-      <div class="f"><label for="tserial">Serial number</label><input id="tserial" value="${esc(isTool ? ex.serial || '' : '')}" autocomplete="off"></div></div>
-    <div class="three"><div class="f"><label for="imin">Low alert at</label><input id="imin" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.min || '' : '')}" placeholder="5"></div><div class="f"><label for="ilen">Length, ft each</label><input id="ilen" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex && num(ex.len) ? ex.len : '')}" placeholder="Pipe"></div><div class="f"><label for="icost">Cost each, $</label><input id="icost" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(ex ? ex.cost : '')}"></div></div>
+    <div class="f"><label for="ikind">Kind</label><select id="ikind" data-change="itemkind">${options(Object.entries(KINDS), kind)}</select></div>
+    ${pkHTML('item')}
+    <div class="f" id="iserialf"${kind === 'material' ? ' hidden' : ''}><label for="iserial">Serial number</label><input id="iserial" value="${esc(ex ? ex.serial || '' : '')}" autocomplete="off"></div>
+    <div class="three"><div class="f"><label for="imin">Low alert at</label><input id="imin" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.min || '' : '')}" placeholder="5"></div><div class="f" id="ilenf"${kind === 'material' ? '' : ' hidden'}><label for="ilen">Length, ft each</label><input id="ilen" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex && num(ex.len) ? ex.len : '')}" placeholder="Pipe"></div><div class="f"><label for="icost">Cost each, $</label><input id="icost" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(ex ? ex.cost : '')}"></div></div>
     <div class="f"><label for="ibin">Bin or shelf</label><input id="ibin" value="${esc(ex ? ex.bin : '')}" placeholder="Drawer 2, Bin A1, roof rack" autocomplete="off"></div>
     ${ex && locs.length > 1 ? `<div class="box"><h3>Move to another inventory</h3><div class="three"><div class="f span2"><label for="moveto">To</label><select id="moveto">${options(locs.filter(l => l.id !== ex.loc).map(l => [l.id, l.name]), '')}</select></div><div class="f"><label for="moveqty">Quantity</label><input id="moveqty" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex.qty)}"></div></div><div class="acts"><button type="button" class="btn" data-act="move" data-id="${esc(id)}">Move</button></div></div>` : ''}
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delitem" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Save item'}</button></div>
@@ -1064,6 +1066,39 @@ function shoppingSheet() {
     ${need.length ? `<div class="two" style="align-items:end"><div class="f"><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div><button class="btn" data-act="copyshop">Copy list</button></div>` : ''}
     <div class="list">${need.map(n => `<div class="row"><span class="grow"><span class="t">${esc(n.name)}</span><span class="s">${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}</span></span><button class="btn sm cu" data-act="buyneed" data-k="${esc(n.key)}">Bought ${n.short}</button></div>`).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}</div></div>`; }, { live: true });
 }
+/* ================= shopping cart ================= */
+/* What open jobs need plus what's running low. Check an item off as it's picked up and it goes into inventory. */
+const CART = { got: [] };
+function cartLists() {
+  const need = toBuy(), keys = new Set(need.map(n => n.key));
+  const low = lowStock().filter(i => !keys.has(keyOf(i.name, i.size)));
+  return { need, low };
+}
+const cartCount = () => { const { need, low } = cartLists(); return need.length + low.length; };
+const cartId = k => 'cq-' + k.replace(/[^a-z0-9]/gi, '_');
+function cartSheet() {
+  openSheet(() => {
+    const { need, low } = cartLists(), any = need.length || low.length;
+    const row = (k, name, sub, qty, unit) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
+      <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span></div>`;
+    return sheetHead('Shopping cart') + `<div class="sb">
+    <p class="hint">Check items off as you pick them up. Change the amount first if you bought more or less, and it goes straight into inventory.</p>
+    ${need.length ? `<div class="box"><h3>Needed for jobs <span class="hint">${need.length}</span></h3>
+      <div class="f"><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
+      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit)).join('')}</div></div>` : ''}
+    ${low.length ? `<div class="box"><h3>Running low <span class="hint">${low.length}</span></h3>
+      <div class="clist">${low.map(i => row('low:' + i.id, i.name, `${i.size ? esc(i.size) + ' · ' : ''}${esc(locName(i.loc))}${i.bin ? ', ' + esc(i.bin) : ''} · have ${esc(i.qty)}, alert at ${esc(i.min)}`, restockQty(i), i.unit)).join('')}</div></div>` : ''}
+    ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
+    ${CART.got.length ? `<div class="box"><h3>Picked up</h3>${CART.got.map((g, i) => `<div class="mline"><div class="tx"><div class="t">✓ ${esc(g.name)}</div><div class="s">${esc(g.qty)} ${esc(g.unit || 'ea')} into ${esc(locName(g.loc))}</div></div><div class="mact"><button class="btn sm" data-act="cartundo" data-i="${i}">Undo</button></div></div>`).join('')}</div>` : ''}
+    ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
+  </div>`;
+  }, { live: true });
+}
+function paintCartBadge() {
+  const b = $('#cartn'); if (!b) return;
+  const n = mode === 'loading' ? 0 : cartCount(); b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
+}
+
 /* ================= sharing the business, PDFs ================= */
 const bizMessage = () => { const c = S.cfg; return `${c.company}\n${BIZ.tagline}\n\n${c.owner}, owner. Fully licensed and insured, serving ${c.area}.\n\nServices: ${SERVICES.map(s => s[0]).join(', ')}.\n\nCall or text ${c.phone}\n${c.web}`; };
 function shareBiz() {
@@ -2007,9 +2042,9 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
-  settings, pricebook: priceBook, sharebiz: shareBiz, shopping: shoppingSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
+  settings, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
   customers: () => { UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => openCust(el.dataset.id), newcust: () => custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
@@ -2077,7 +2112,6 @@ const A = {
   },
   svcdelmat: el => { SVC.mats = SVC.mats.filter(m => m.id !== el.dataset.m); $('#svmats').innerHTML = svcMatsHTML(); },
   delsvc: el => { if (!sure(el, 'Tap again to delete')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
-  itemkind: el => { $('#ikind').value = el.dataset.k; $$('[data-act=itemkind]').forEach(b => b.setAttribute('aria-pressed', b === el)); $('#pkwrap').hidden = el.dataset.k === 'tool'; $('#toolwrap').hidden = el.dataset.k !== 'tool'; },
   calmonth: el => { const d = num(el.dataset.d); UI.calMonth = d ? UI.calMonth + d : 0; UI.calDay = d ? '' : today(); render(); },
   jobview: el => { UI.jobView = el.dataset.k; saveUI(); render(); },
   calday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); render(); },
@@ -2169,8 +2203,15 @@ const A = {
   pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'summary'}.pdf`); },
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
+  cart: cartSheet,
+  cartundo: el => {
+    const g = CART.got[+el.dataset.i]; if (!g) return;
+    const row = S.items.find(x => x.loc === g.loc && keyOf(x.name, x.size) === keyOf(g.name, g.size));
+    if (row) { row.qty = round(Math.max(0, num(row.qty) - g.qty)); put('items', row); }
+    CART.got.splice(+el.dataset.i, 1); refreshSheet(); render(); toast('Undone.');
+  },
   buyneed: el => { const n = toBuy().find(x => x.key === el.dataset.k); if (n) buy($('#buyloc').value, n, n.short); refreshSheet(); },
-  copyshop: () => copyText(`${S.cfg.company} shopping list\n` + toBuy().map(n => `- ${n.short} ${n.unit} ${n.name}${n.size ? ', ' + n.size : ''}`).join('\n'), 'Shopping list copied.'),
+  copyshop: () => { const { need, low } = cartLists(); copyText(`${S.cfg.company} shopping list\n` + [...need.map(n => `- ${n.short} ${n.unit} ${n.name}${n.size ? ', ' + n.size : ''} (for jobs)`), ...low.map(i => `- ${restockQty(i)} ${i.unit || 'ea'} ${i.name}${i.size ? ', ' + i.size : ''} (restock ${locName(i.loc)})`)].join('\n'), 'Shopping list copied.'); },
   move: el => {
     const i = itemById(el.dataset.id), to = $('#moveto').value, q = Math.min(num($('#moveqty').value), num(i ? i.qty : 0));
     if (!i || !locById(to) || q <= 0) { toast('Enter how many to move.'); return; }
@@ -2209,13 +2250,29 @@ const C = {
   repperiod: el => { repRange(); REP.period = el.value; refreshSheet(); },
   repdates: () => { REP.from = $('#repfrom').value; REP.to = $('#repto').value; refreshSheet(); },
   invtot: () => paintTotals(),
+  itemkind: el => { const p = PK.item; if (!p) return; Object.assign(p, { kind: el.value, c: '', s: '', i: '', z: '', query: '', custom: '' }); pkPaint('item'); const f = $('#iserialf'); if (f) f.hidden = el.value === 'material'; const l = $('#ilenf'); if (l) l.hidden = el.value !== 'material'; },
+  cartcheck: el => {
+    if (!el.checked) return;
+    const k = el.dataset.k, q = num(($('#' + cartId(k)) || {}).value);
+    if (q <= 0) { el.checked = false; toast('Enter how many you picked up.'); return; }
+    if (k.startsWith('job:')) {
+      const n = toBuy().find(x => x.key === k.slice(4)), loc = $('#buyloc').value; if (!n) return;
+      if (!buy(loc, n, q)) { el.checked = false; return; }
+      CART.got.unshift({ name: n.name, size: n.size, unit: n.unit, qty: q, loc });
+    } else {
+      const i = itemById(k.slice(4)); if (!i) return;
+      i.qty = round(num(i.qty) + q); put('items', i); toast(`Added ${q} ${i.unit || ''} to ${locName(i.loc)}.`);
+      CART.got.unshift({ name: i.name, size: i.size, unit: i.unit, qty: q, loc: i.loc });
+    }
+    setTimeout(() => { refreshSheet(); render(); }, 250);
+  },
   tmrole: el => { const f = $('#tmotherf'); if (f) f.hidden = el.value !== 'Other'; },
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
   formtemplate: el => { const t = $('#jtitle'); if (el.value && !t.value.trim()) t.value = el.value; },
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
-const CHANGE_SAVES = new Set(['jobstatus', 'tasktoggle', 'jobtemplate']);
+const CHANGE_SAVES = new Set(['cartcheck', 'jobstatus', 'tasktoggle', 'jobtemplate']);
 const viewOnly = () => { toast('You have view-only access. Ask the owner for edit access to make changes.'); };
 
 /* F: form submits. */
@@ -2300,14 +2357,9 @@ const F = {
     put('locs', l); UI.loc = l.id; saveUI(); closeSheet(); if (UI.tab !== 'inventory') go('inventory'); toast('Inventory saved.');
   },
   itemform: f => {
-    if ($('#ikind').value === 'tool') {
-      const name = $('#tname').value.trim(); if (!name) { $('#tname').focus(); return; }
-      const id = f.dataset.id, fields = { loc: $('#iloc').value, kind: 'tool', name, size: '', qty: Math.max(0, Math.round(num($('#tqty').value))), unit: 'ea', cat: 'Tools', sub: '', min: num($('#imin').value), len: 0, cost: num($('#icost').value), bin: $('#ibin').value.trim(), serial: $('#tserial').value.trim() };
-      put('items', id ? { ...itemById(id), ...fields } : { id: uid(), ...fields }); toast(id ? 'Tool saved.' : `Tool added to ${locName(fields.loc)}.`); closeSheet(); return;
-    }
     const val = pkValue('item'); if (!val) { toast('Pick an item, or choose Other and type its name.'); return; }
     const id = f.dataset.id, loc = $('#iloc').value;
-    const fields = { loc, name: val.name, size: val.size, qty: round(Math.max(0, val.qty)), unit: val.unit, cat: val.cat, sub: val.sub, min: num($('#imin').value), len: num($('#ilen').value), cost: num($('#icost').value) || val.price, bin: $('#ibin').value.trim() };
+    const fields = { loc, name: val.name, size: val.size, qty: round(Math.max(0, val.qty)), unit: val.unit, cat: val.cat, sub: val.sub, min: num($('#imin').value), len: num($('#ilen').value), kind: $('#ikind').value, serial: ($('#iserial') || {}).value || '', cost: num($('#icost').value) || val.price, bin: $('#ibin').value.trim() };
     const same = S.items.find(x => x.id !== id && x.loc === loc && keyOf(x.name, x.size) === keyOf(val.name, val.size));
     if (id) { if (same) { toast(`${locName(loc)} already has this item. Use Move to combine them.`); return; } put('items', { ...itemById(id), ...fields }); toast('Item saved.'); }
     else if (same) { same.qty = round(num(same.qty) + fields.qty); if (fields.min) same.min = fields.min; if (fields.bin) same.bin = fields.bin; put('items', same); toast(`Added ${fields.qty} to the ${val.name} already in ${locName(loc)}.`); }
