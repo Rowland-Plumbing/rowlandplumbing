@@ -83,7 +83,7 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 /* ================= state and saving ================= */
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
-const DEF_CFG = { privacy: PRIVACY, company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: '', cashapp: '', checkTo: '', checkMail: '', team: [] };
+const DEF_CFG = { privacy: PRIVACY, company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: ['Mike', 'John', 'Luis'], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: '', checkMail: '', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], cfg: { ...DEF_CFG } };
@@ -388,7 +388,15 @@ function oneInventory() {
     UI.loc = 'all'; ONE_INV_BUSY = false; render();
   }, 0);
 }
+function payHandles() {
+  if (S.cfg.handles1 || mode === 'loading' || readOnly || cloudEmpty) return;
+  S.cfg.handles1 = true;
+  if (!(S.cfg.venmo || '').trim()) S.cfg.venmo = 'Mike-Rowland-21';
+  if (!(S.cfg.cashapp || '').trim()) S.cfg.cashapp = 'michaellrowland';
+  setTimeout(putCfg, 0);
+}
 function render() {
+  payHandles();
   applyPriceBook();
   seedServices();
   oneInventory();
