@@ -15,7 +15,7 @@ const SQ = Deno.env.get('SQUARE_ENV') === 'sandbox' ? 'https://connect.squareups
 const VERSION = '2026-11-18';
 
 async function square(path: string, init: RequestInit = {}) {
-  const res = await fetch(SQ + path, { ...init, headers: { 'Square-Version': VERSION, Authorization: `Bearer ${Deno.env.get('SQUARE_ACCESS_TOKEN')}`, 'Content-Type': 'application/json' } });
+  const res = await fetch(SQ + path, { ...init, headers: { 'Square-Version': VERSION, Authorization: `Bearer ${(Deno.env.get('SQUARE_ACCESS_TOKEN') || '').trim()}`, 'Content-Type': 'application/json' } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((body.errors || []).map((e: { detail?: string; code?: string }) => e.detail || e.code).join('; ') || `Square said ${res.status}`);
   return body;
@@ -30,6 +30,13 @@ async function locationId() {
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'GET') {
+    // Open this URL in a browser to check the Square side without showing any keys.
+    let sq = 'not checked';
+    if (!Deno.env.get('SQUARE_ACCESS_TOKEN')) sq = 'SQUARE_ACCESS_TOKEN is MISSING in Supabase secrets';
+    else try { const { locations = [] } = await square('/v2/locations'); sq = 'ok, locations: ' + locations.map((l: { name: string; status: string }) => `${l.name} (${l.status})`).join(', '); } catch (e) { sq = 'NOT working: ' + (e as Error).message; }
+    return new Response(`RP Management square-link is running.\nSquare (${SQ.includes('sandbox') ? 'sandbox' : 'production'}): ${sq}`, { headers: CORS });
+  }
   try {
     if (!Deno.env.get('SQUARE_ACCESS_TOKEN')) return json({ error: 'Square is not connected yet. Add SQUARE_ACCESS_TOKEN in Supabase Edge Function secrets.' }, 400);
     // Check the caller with their own sign-in, so the database rules decide (no admin key needed).
@@ -41,7 +48,13 @@ Deno.serve(async req => {
     if (mErr) return json({ error: `Couldn't check your account (${mErr.message}). Sign out and back in, then try again.` }, 401);
     if (!isMember) return json({ error: 'Only team members can make payment links.' }, 403);
 
-    const { invoiceId, amount, num, customer } = await req.json();
+    const body = await req.json().catch(() => ({}));
+    if (body.check) {
+      const { locations = [] } = await square('/v2/locations');
+      const loc = locations.find((l: { status: string }) => l.status === 'ACTIVE') || locations[0];
+      return json({ ok: true, location: loc ? loc.name : '' });
+    }
+    const { invoiceId, amount, num, customer } = body;
     const cents = Math.round(Number(amount) * 100);
     if (!invoiceId || !(cents >= 100)) return json({ error: 'The invoice needs a balance of at least $1.00.' }, 400);
     const { data: row, error: rErr } = await db.from('docs').select('path').eq('path', `invoices/${invoiceId}`).maybeSingle();

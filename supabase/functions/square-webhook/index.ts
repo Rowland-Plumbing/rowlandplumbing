@@ -48,7 +48,7 @@ Deno.serve(async req => {
   if (!/^payment\.(created|updated)$/.test(ev?.type || '') || !pay || pay.status !== 'COMPLETED' || !pay.order_id) return ok('ignored');
 
   // The payment link's order carries the invoice id as its reference.
-  const res = await fetch(`${SQ}/v2/orders/${pay.order_id}`, { headers: { 'Square-Version': VERSION, Authorization: `Bearer ${Deno.env.get('SQUARE_ACCESS_TOKEN')}` } });
+  const res = await fetch(`${SQ}/v2/orders/${pay.order_id}`, { headers: { 'Square-Version': VERSION, Authorization: `Bearer ${(Deno.env.get('SQUARE_ACCESS_TOKEN') || '').trim()}` } });
   const invoiceId = res.ok ? (await res.json())?.order?.reference_id : '';
   if (!invoiceId) return ok('not an RP Management invoice');
 

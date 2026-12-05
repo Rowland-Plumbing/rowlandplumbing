@@ -32,10 +32,8 @@ Never send anyone the Square login, the access token or the signature key. They 
 ## Part C: The app (Mike, on the website)
 
 10. Open https://solomonrowland.github.io/rowlandplumbing/ and sign in.
-11. Tap the gear, open **Ways Customers Can Pay**, and in **Card or Bank** check **Make a Square card link for each invoice**.
-12. Change **Card fee note** to Square's online rate, `3.3% + $0.30 card fee applies.`, or clear it to hide it.
-13. Optional backup: in Square Dashboard, make a payment link where the customer enters the amount and paste it into **Pay-online link** in place of the placeholder. It's used only if a Square invoice link can't be made.
-14. Save.
+11. Tap the gear. In **Ways Customers Can Pay**, card 1 is **Card, through Square**. Tap **Check Square Connection**. It should say "Connected to Square".
+12. Square is the only card option, so there is no link to paste.
 
 ## Part D: Test with $1
 
