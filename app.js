@@ -227,18 +227,22 @@ function onHand(name, size) {
   const level = rows.some(r => trackOf(r) === 'level');
   return { qty: level ? LEVEL_QTY : round(rows.reduce((a, r) => a + num(r.qty), 0)), rows, level };
 }
+const whereOf = i => [S.locs.length > 1 ? locName(i.loc) : '', i.bin || ''].filter(Boolean).join(', ');
+const stockText = i => trackOf(i) === 'level' ? (levelOf(i) === 'out' ? 'out' : 'running low') : `have ${i.qty}, alert at ${i.min}`;
 const haveText = h => h.level ? 'on the shelf' : h.qty ? `have ${h.qty} in inventory` : 'none in stock';
 /* Every figure on an invoice comes from here. Tax is on materials only; a void invoice owes nothing. */
 function invTotals(v) {
   const c = n => Math.round(n * 100) / 100;   // every figure is rounded to the cent so reports add up exactly
   const labor = c(num(v.hours) * num(v.rate));
-  const mats = c((v.lines || []).reduce((a, l) => a + c(num(l.qty) * num(l.price)), 0));
+  const matsAuto = c((v.lines || []).reduce((a, l) => a + c(num(l.qty) * num(l.price)), 0));
+  const adjusted = v.matsTotal !== undefined && v.matsTotal !== null && v.matsTotal !== '' && c(num(v.matsTotal)) !== matsAuto;   // a hand-set materials total wins over the line items
+  const mats = adjusted ? c(Math.max(0, num(v.matsTotal))) : matsAuto;
   const fees = c((v.fees || []).reduce((a, f) => a + num(f.amount), 0));
   const sub = c(labor + mats + fees);
   const discount = c(Math.min(sub, Math.max(0, v.discType === 'pct' ? sub * num(v.discount) / 100 : num(v.discount))));
   const tax = c(mats * num(S.cfg.tax) / 100), total = c(sub - discount + tax);
   const pays = v.payments || [], paid = v.status === 'paid' && !pays.length ? total : c(pays.reduce((a, p) => a + num(p.amount), 0));
-  return { labor, mats, fees, sub, discount, tax, total, paid, balance: v.status === 'void' || v.status === 'quote' ? 0 : c(Math.max(0, total - paid)) };
+  return { labor, mats, matsAuto, adjusted, fees, sub, discount, tax, total, paid, balance: v.status === 'void' || v.status === 'quote' ? 0 : c(Math.max(0, total - paid)) };
 }
 function invState(v) { return v.status === 'draft' ? 'unpaid' : INV_STATUS[v.status] ? v.status : 'unpaid'; }
 const invLabel = v => v.num ? '#' + v.num : 'No number yet';
@@ -461,11 +465,11 @@ function vHome() {
 
   const jobRow = j => { const p = progress(j); return `<button class="row" data-act="job" data-id="${esc(j.id)}">
     <span class="when">${esc(fmtTime(j.start) || 'Any time')}<small>${esc(shortDay(j.start))}</small></span>
-    <span class="grow"><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? ' · ' + esc(j.crew.join(', ')) : ''}</span>${pipe(p.pct)}</span>
-    <span class="pill ${esc(j.status)}">${p.pct}%</span></button>`; };
+    <span class="grow"><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? `<span data-adv> · ${esc(j.crew.join(', '))}</span>` : ''}</span><span data-adv>${pipe(p.pct)}</span></span>
+    <span class="pill ${esc(j.status)}" data-adv>${p.pct}%</span><span class="chev" data-simple aria-hidden="true">›</span></button>`; };
   const needRow = n => `<button class="row" data-act="shopping"><span class="grow"><span class="t">${esc(n.name)}</span><span class="s">${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))}</span></span>
     <span class="rt num"><b class="lowdot">Buy ${n.short}</b><span class="s">have ${n.have} of ${n.qty}</span></span></button>`;
-  const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${i.size ? esc(i.size) + ' · ' : ''}${esc(locName(i.loc))}${i.bin ? ' · ' + esc(i.bin) : ''}</span></span>
+  const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${esc([i.size, whereOf(i)].filter(Boolean).join(' · '))}</span></span>
     <span class="rt num">${trackOf(i) === 'level' ? `<b class="lowdot">${LEVELS[levelOf(i)]}</b>` : `<b class="lowdot">${esc(i.qty)} ${esc(i.unit || '')}</b><span class="s">alert at ${esc(i.min)}</span>`}</span></button>`;
 
   return `${cloudEmpty ? `<div class="banner"><span class="grow">Nothing is saved here yet. Load the sample jobs, invoices and stock to try things out, or start adding your own.</span><button class="btn sm" data-act="loadsample">Load sample data</button></div>` : ''}
@@ -550,7 +554,7 @@ function vJobs() {
 const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState(v) === 'unpaid'], quote: ['Estimates', v => isQuote(v)], paid: ['Paid', v => v.status === 'paid'], void: ['Voided', v => v.status === 'void'] };
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
-  const main = `<span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')} <span class="pill ${s}">${INV_STATUS[s]}</span></span>
+  const main = `<span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')} <span class="pill ${s === 'unpaid' && isOverdue(v) ? 'overdue' : s}">${s === 'unpaid' && isOverdue(v) ? 'Past due' : INV_STATUS[s]}</span></span>
     <span class="s">${esc(invLabel(v))}${j ? ' · ' + esc(j.title) : ''}</span>
     <span class="s">${v.status === 'void' ? 'Voided, kept for your records' : v.status === 'paid' ? 'Paid ' + esc(fmtDay(v.paidOn || v.date)) : (isQuote(v) ? 'Valid until ' : isOverdue(v) ? 'Past due since ' : 'Due ') + esc(fmtDay(v.due)) + (!isQuote(v) && (v.payments || []).length ? ` · ${usd(invTotals(v).balance)} left` : '')}</span></span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
@@ -677,6 +681,7 @@ function openSheet(renderFn, opts = {}) {
   el.focus({ preventScroll: true });
 }
 /* Repaint a live sheet after data changes, keeping what the person is typing. */
+function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); el.scrollTop = y; } }
 function refreshSheet() {
   const top = STACK[STACK.length - 1];
   if (!top || !top.live) return;
@@ -805,8 +810,8 @@ function matRow(j, m) {
   const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill paid">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
     : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty && !h.level ? `Short ${short}` : 'Out of stock'}</button>`;
-  return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${m.size ? esc(m.size) + ' · ' : ''}Need ${esc(m.qty)} ${esc(m.unit || '')}${m.used ? '' : ' · ' + have}</div></div>
-    <div class="mact">${m.used ? '' : `<span class="step sm"><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="-1" aria-label="One less">−</button><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="1" aria-label="One more">+</button></span>`}${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
+  return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc([m.size, m.used ? `${m.qty} ${m.unit || ''}`.trim() : have].filter(Boolean).join(' · '))}</div></div>
+    <div class="mact">${m.used ? '' : `<span class="step sm"><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="-1" aria-label="One less">−</button><span>${esc(m.qty)}<small>${esc(m.unit || 'ea')}</small></span><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="1" aria-label="One more">+</button></span>`}${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
 }
 /* One tap at the end of a job: mark it done, confirm materials, build the invoice and open Send. */
 let AFTER_VERIFY = null;
@@ -939,7 +944,7 @@ function lineRow(v, j, l) {
 }
 function totRows(v, t) {
   const r = (a, b, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${a}</span><span class="num">${b}</span></div>`;
-  return r(`Labor, ${esc(v.hours || 0)} h at ${usd(v.rate)}`, usd(t.labor)) + r(`Materials, ${plural((v.lines || []).length, 'line')}`, usd(t.mats))
+  return r(`Labor, ${esc(v.hours || 0)} h at ${usd(v.rate)}`, usd(t.labor)) + r(`Materials, ${plural((v.lines || []).length, 'line')}${t.adjusted ? ', total adjusted' : ''}`, usd(t.mats))
     + (v.fees || []).map(f => r(esc(f.name || 'Other charge'), usd(f.amount))).join('')
     + (t.discount ? r(`Discount${v.discType === 'pct' ? `, ${esc(num(v.discount))}%` : ''}`, '−' + usd(t.discount)) : '')
     + r(`Tax on materials, ${esc(S.cfg.tax)}%`, usd(t.tax)) + r('Total', usd(t.total), 'g');
@@ -1052,7 +1057,9 @@ function paintOpts() {
 }
 function paintTotals() {
   const el = $('#vtotals'); if (!el) return;
-  readDraft(); el.innerHTML = totRows(DRAFT, invTotals({ ...DRAFT, payments: [] }));
+  readDraft();
+  const ls = invTotals({ ...DRAFT, matsTotal: '' }).mats; if (DRAFT._ls === undefined) DRAFT._ls = ls; else if (DRAFT._ls !== ls) delete DRAFT.matsTotal;
+  el.innerHTML = totRows(DRAFT, invTotals({ ...DRAFT, payments: [] }));
 }
 function paintJobHint() {
   const el = $('#vjobhint'); if (!el) return;
@@ -1097,7 +1104,7 @@ function payWays(c, num, tiles) {
 function docModel(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), q = isQuote(v), c = S.cfg, rows = [], cust = (j.customerId && realCust(j.customerId)) || {};
   if (num(v.hours)) rows.push(['Labor', `${v.hours} h`, usd(v.rate), usd(t.labor)]);
-  if (v.detail === 'lump') { if (t.mats) rows.push(['Materials and parts', '', '', usd(t.mats)]); }
+  if (v.detail === 'lump' || t.adjusted) { if (t.mats) rows.push(['Materials and parts', '', '', usd(t.mats)]); }
   else (v.lines || []).forEach(l => rows.push([l.name + (l.size ? ', ' + l.size : ''), `${l.qty} ${l.unit || ''}`.trim(), usd(l.price), usd(num(l.qty) * num(l.price))]));
   (v.fees || []).forEach(f => rows.push([f.name || 'Other charge', '', '', usd(f.amount)]));
   const sums = [['Subtotal', usd(t.sub)]];
@@ -1109,7 +1116,7 @@ function docModel(v) {
   const stamp = paidFull ? { date: fmtLong(v.paidOn || v.date), how: paidHow(v), amount: usd(t.total) } : null;
   return { j, t, q, c, rows, sums, pays, isVoid, paidFull, stamp, title: q ? 'Estimate' : paidFull ? 'Paid receipt' : 'Invoice',
     meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
-    party: [j.customer || '', cust.address || j.address || '', j.phone || '', cust.email || ''].filter(Boolean),
+    party: [j.customer || '', cust.address || j.address || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null, tiles: payWays(c, v.num, true),
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
@@ -1166,7 +1173,9 @@ function shareInvoice(id) {
     const v = invById(id); if (!v) return gone('Invoice');
     const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), msg = invMessage(v), body = encodeURIComponent(msg), what = q ? 'quote' : 'invoice';
     const paid = !q && v.status === 'paid';
-    return sheetHead(q ? 'Send estimate' : paid ? 'Send paid receipt' : 'Send invoice') + `<div class="sb">${invoicePaper(v)}
+    return sheetHead(q ? 'Send estimate' : paid ? 'Send paid receipt' : 'Send invoice') + `<div class="sb">${paid || v.status === 'void' ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
+      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
+      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${what}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}${invoicePaper(v)}
     <div class="acts">${canSend() ? `<button class="btn p" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Send PDF</button>` : ''}${canDL() ? `<button class="btn${canSend() ? '' : ' p'}" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as text</button></div>
     <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : canSend() ? `Send PDF opens your phone’s share menu with the ${what} attached, ready for Messages or Mail.` : `Download the PDF, then attach it to a text or email.`}</p>
     <div class="box"><h3>Message to go with it</h3>
@@ -1313,9 +1322,9 @@ function cartSheet() {
     <p class="hint">Check items off as you pick them up. Change the amount first if you bought more or less, and it goes straight into inventory.</p>
     ${need.length ? `<div class="box"><h3>Needed for jobs <span class="hint">${need.length}</span></h3>
       <div class="f" hidden><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
-      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}. Buy more and the extra goes to stock.`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
+      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
     ${low.length ? `<div class="box"><h3>Running low <span class="hint">${low.length}</span></h3>
-      <div class="clist">${low.map(i => row('low:' + i.id, i.name, `${i.size ? esc(i.size) + ' · ' : ''}${esc(locName(i.loc))}${i.bin ? ', ' + esc(i.bin) : ''} · have ${esc(i.qty)}, alert at ${esc(i.min)}`, restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
+      <div class="clist">${low.map(i => row('low:' + i.id, i.name, esc([i.size, whereOf(i), stockText(i)].filter(Boolean).join(' · ')), restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
     ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
     ${CART.got.length ? `<div class="box"><h3>Picked up</h3>${CART.got.map((g, i) => `<div class="mline"><div class="tx"><div class="t">✓ ${esc(g.name)}</div><div class="s">${esc(g.qty)} ${esc(g.unit || 'ea')} into ${esc(locName(g.loc))}</div></div><div class="mact"><button class="btn sm" data-act="cartundo" data-i="${i}">Undo</button></div></div>`).join('')}</div>` : ''}
     ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
@@ -1754,7 +1763,7 @@ function restockSheet(loc) {
     return sheetHead('Restock list') + `<div class="sb">
     <p class="hint">Everything at or under its alert level. The suggested amount brings each item back to twice that level. Tap Bought as you restock and the count goes up.</p>
     <div class="f" hidden><label for="restockloc">Inventory</label><select id="restockloc" data-change="restockloc">${options([['all', `All inventory (${low.length} low)`], ...sortedLocs().map(l => [l.id, `${l.name} (${count(l.id)} low)`])], all ? 'all' : UI.restockLoc)}</select></div>
-    <div class="list">${rows.map(i => `<div class="row"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${i.size ? esc(i.size) + ' · ' : ''}${all ? esc(locName(i.loc)) + ' · ' : ''}${i.bin ? esc(i.bin) + ' · ' : ''}have ${esc(i.qty)}, alert at ${esc(i.min)}</span></span><button class="btn sm cu" data-act="restock" data-id="${esc(i.id)}" data-n="${restockQty(i)}">Bought ${restockQty(i)}</button></div>`).join('') || `<div class="empty">Nothing is running low${all ? '' : ' in ' + esc(locName(UI.restockLoc))}.</div>`}</div>
+    <div class="list">${rows.map(i => `<div class="row"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${i.size ? esc(i.size) + ' · ' : ''}${all ? esc(locName(i.loc)) + ' · ' : ''}${i.bin ? esc(i.bin) + ' · ' : ''}${esc(stockText(i))}</span></span><button class="btn sm cu" data-act="restock" data-id="${esc(i.id)}" data-n="${restockQty(i)}">Bought ${restockQty(i)}</button></div>`).join('') || `<div class="empty">Nothing is running low${all ? '' : ' in ' + esc(locName(UI.restockLoc))}.</div>`}</div>
     ${rows.length ? `<div class="acts">${canDL() ? '<button class="btn p" data-act="pdfrestock">Download PDF</button>' : ''}<button class="btn" data-act="copyrestock">Copy list</button></div><p class="hint" id="dlmsg">${canDL() ? 'The PDF is a checklist with tick boxes, sorted by bin, to print or pull up at the supply house.' : NO_PDF}</p>` : ''}
   </div>`; }, { live: true });
 }
@@ -2269,7 +2278,7 @@ function settings() {
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
       <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="ces">Estimate numbers start at</label><input id="ces" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.estStart || 101)}"></div></div>
       <p class="hint">Moving from another invoice app? Enter the next number after your last one there. Numbers never go below the highest one already used here, so there are no duplicates.</p>
-      <div class="two"><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div></div>
+      <div><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div></div>
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
     <div class="box"><h3>Ways customers can pay</h3>
@@ -2295,7 +2304,7 @@ function settings() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
@@ -2457,6 +2466,11 @@ const A = {
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
+  matsave: el => { const v = invById(el.dataset.id), n = r2(Math.max(0, num($('#mattot').value))); if (!v) return; const was = invTotals(v);
+    if ($('#mattot').value.trim() === '' || n === was.mats) return toast('Materials total is unchanged.');
+    if (n === was.matsAuto) delete v.matsTotal; else v.matsTotal = n;
+    settle(v); logInv(v, `Materials total changed from ${usd(was.mats)} to ${usd(n)}`); put('invoices', v); render(); repaintTop(); toast(`Materials set to ${usd(n)}. New total ${usd(invTotals(v).total)}.`); },
+  matreset: el => { const v = invById(el.dataset.id); if (!v) return; delete v.matsTotal; settle(v); logInv(v, 'Materials total reset to the parts list'); put('invoices', v); render(); repaintTop(); toast('Materials total matches the parts list again.'); },
   level: el => { const i = itemById(el.dataset.id); if (!i) return; i.level = el.dataset.v; if (i.level === 'out') i.qty = 0; else if (!num(i.qty)) i.qty = 1; put('items', i); render(); },
   ways: waysSheet,
   matqty: el => { const j = jobById(el.dataset.id), m = j && (j.mats || []).find(x => x.id === el.dataset.m); if (!m || m.used) return; m.qty = Math.max(0, round(num(m.qty) + num(el.dataset.d))); if (!m.qty) j.mats = j.mats.filter(x => x !== m); put('jobs', j); refreshSheet(); },
@@ -2638,6 +2652,8 @@ const F = {
     const j = jobById(DRAFT.jobId); if (!j) { toast('Choose the job this is for.'); $('#vjob').focus(); return; }
     const q = isQuote(DRAFT), old = invById(DRAFT.id);
     DRAFT.lines = DRAFT.lines.filter(l => num(l.qty) > 0);
+    if (DRAFT._ls !== undefined && DRAFT._ls !== invTotals({ ...DRAFT, matsTotal: '' }).mats) delete DRAFT.matsTotal;
+    delete DRAFT._ls;
     DRAFT.options = q ? (DRAFT.options || []).filter(o => String(o.name || '').trim()).map(o => ({ id: o.id, name: String(o.name).trim(), amount: r2(o.amount) })) : [];
     DRAFT.fees = (DRAFT.fees || []).filter(f => String(f.name || '').trim() || num(f.amount)).map(f => ({ id: f.id, name: String(f.name || '').trim(), amount: r2(f.amount) }));
     if (!DRAFT.num) DRAFT.num = nextNum(q);
