@@ -350,8 +350,6 @@ function vHome() {
   const quotes = S.invoices.filter(isQuote);
   const openInv = S.invoices.filter(v => v.status !== 'paid' && v.status !== 'void' && !isQuote(v)).sort((a, b) => (a.due || '').localeCompare(b.due || '')).slice(0, 4);
   const need = toBuy(), low = lowStock();
-  const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
-  const first = (S.cfg.owner || '').trim().split(/\s+/)[0];
 
   const jobRow = j => { const p = progress(j); return `<button class="row" data-act="job" data-id="${esc(j.id)}">
     <span class="when">${esc(fmtTime(j.start) || 'Any time')}<small>${esc(shortDay(j.start))}</small></span>
@@ -366,8 +364,7 @@ function vHome() {
   <section class="hero"><div class="hero-in">
     <div class="hero-l">
       <div class="logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
-      <div><h1>${hello}${first ? ', ' + esc(first) : ''}</h1><div class="d">${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))} · ${plural(onToday.length, 'job')} on today</div></div>
-      <div class="acts"><button class="btn sm" data-act="newjob">${ICON.plus}Job</button><button class="btn sm" data-act="newinv">${ICON.plus}Invoice</button><button class="btn sm" data-act="newitem">${ICON.plus}Stock item</button><button class="btn sm" data-act="customers">Customers</button></div>
+      <div><h1>${esc(new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))}</h1><div class="d">${plural(onToday.length, 'job')} on today</div></div>
     </div>
     <div class="kpis">
       <button class="kpi" data-tab="jobs"><b>${open.length}</b><span>Open jobs</span><em>${active.length} in progress${hold.length ? `, ${hold.length} on hold` : ''}</em></button>
@@ -379,7 +376,7 @@ function vHome() {
   ${S.cfg.sample ? '<p class="sample">Sample jobs, invoices and stock are loaded so you can try everything. Clear them in Settings when you’re ready for real data.</p>' : ''}
   <div class="grid2"><div>
     <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">All jobs</button></div>
-      <div class="list">${upcoming.map(jobRow).join('') || '<div class="empty">No upcoming jobs. Tap Job above to schedule one.</div>'}</div></section>
+      <div class="list">${upcoming.map(jobRow).join('') || '<div class="empty">No upcoming jobs. Book one from the Calendar or Jobs tab.</div>'}</div></section>
     <section class="sec"><div class="sh"><h2>Materials to buy</h2>${need.length ? '<button class="link" data-act="shopping">Shopping list</button>' : ''}</div>
       <div class="list">${need.slice(0, 5).map(needRow).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}${need.length > 5 ? `<button class="row" data-act="shopping"><span class="grow s">And ${need.length - 5} more on the shopping list</span></button>` : ''}</div></section>
   </div><div>
@@ -520,6 +517,41 @@ function closeSheet() {
   $('#scrim').classList.remove('open'); document.body.classList.remove('locked');
   render();
 }
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'from', 'in', 'into', 'nor', 'of', 'on', 'or', 'per', 'the', 'to', 'vs', 'via', 'with']);
+function titleCase(str) {
+  const parts = String(str).split(/(\s+)/), words = parts.filter(w => /\S/.test(w));
+  let i = -1;
+  return parts.map(w => {
+    if (!/\S/.test(w)) return w;
+    i++;
+    const m = /^([^A-Za-z]*)([a-z])([a-z’'-]*)(.*)$/.exec(w);
+    if (!m || /\d/.test(m[3])) return w;
+    const bare = (m[2] + m[3]).toLowerCase(), prev = i ? words[i - 1] : '';
+    if (i && i < words.length - 1 && SMALL_WORDS.has(bare) && !/[:.!?]$/.test(prev) && !m[1]) return w;
+    if (/[$@#]/.test(m[1])) return w;
+    return m[1] + m[2].toUpperCase() + m[3].replace(/-([a-z])/g, (x, c) => '-' + c.toUpperCase()) + m[4];
+  }).join('');
+}
+const TC_SEL = 'h1,h2,h3,label,summary,th,.lab,.btn,.chip,.link,.k,.kpi span,.tabs button,.legend span,.calg>.k,.sh h2,.viewsw button';
+const TC_SKIP = '[data-act=job],[data-act=inv],[data-act=cust],[data-act=item],[data-act=equip],.paper td,.t,.s,.hint,.pill,input,textarea,select,option,.calj,.ct,.tn,[data-no-tc]';
+function tcNode(el) {
+  if (el.closest(TC_SKIP)) return;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const host = n.parentElement; if (!host || host.closest(TC_SKIP)) continue;
+    const v = titleCase(n.data); if (v !== n.data) n.data = v;
+  }
+}
+function tcAll(root) {
+  if (!root || root.nodeType !== 1) return;
+  if (root.matches(TC_SEL)) tcNode(root);
+  root.querySelectorAll(TC_SEL).forEach(tcNode);
+  if (!root.matches(TC_SEL) && root.closest(TC_SEL)) tcNode(root.closest(TC_SEL));
+}
+new MutationObserver(list => list.forEach(m => {
+  if (m.target.nodeType === 1 && m.target.closest && m.target.closest(TC_SEL)) tcNode(m.target.closest(TC_SEL));
+  m.addedNodes.forEach(tcAll);
+})).observe(document.documentElement, { childList: true, subtree: true });
 const sheetHead = title => `<div class="shd">${STACK.length > 1 ? `<button class="ib" data-act="back" aria-label="Back">${ICON.back}</button>` : ''}<h2>${title}</h2><button class="ib" data-act="close" aria-label="Close">${ICON.close}</button></div>`;
 const gone = what => sheetHead(what) + `<div class="sb"><p class="empty">This ${what.toLowerCase()} was deleted.</p></div>`;
 const options = (pairs, selected) => pairs.map(([v, label]) => `<option value="${esc(v)}"${String(v) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`).join('');
@@ -600,7 +632,7 @@ function jobSheet(id) {
   const p = progress(j), invs = invoicesOf(id), tel = telHref(j.phone), pid = 'jm_' + id, mats = j.mats || [], cid = custIdOf(j), billed = invs.some(v => !isQuote(v) && v.status !== 'void');
   const ready = mats.filter(m => !m.used && onHand(m.name, m.size).qty >= num(m.qty)).length;
   const shortCount = mats.filter(m => !m.used).length - ready;
-  return sheetHead(esc(j.title)) + `<div class="sb">
+  return sheetHead('<span data-no-tc>' + esc(j.title) + '</span>') + `<div class="sb">
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
     <div class="box">
       <div>${cid ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : '<b style="font-size:17px">No customer yet</b>'}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
@@ -1004,7 +1036,7 @@ async function newPdf() {
     font(style, size, color = INK) { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); },
     text(s, x, y, opts) { doc.text(pdfSafe(s), x, y, opts); },
     wrap(s, width) { return doc.splitTextToSize(pdfSafe(s), width); },
-    label(s, x, y) { k.font('bold', 9, GREY); k.text(s, x, y); k.font('normal', 10); },
+    label(s, x, y) { k.font('bold', 9, GREY); k.text(titleCase(s), x, y); k.font('normal', 10); },
     room(h) { if (k.y + h > 740) { doc.addPage(); k.y = M; } },
     rule(y, weight = 2, color = NAVY) { doc.setDrawColor(...color); doc.setLineWidth(weight); doc.line(M, y, R, y); } };
   return k;
@@ -1184,7 +1216,7 @@ function custSheet(id) {
       ${used.length ? `<span class="s">Installed: ${esc(used.slice(0, 4).join(', '))}${used.length > 4 ? ` and ${used.length - 4} more` : ''}</span>` : ''}</span>
       ${v ? `<span class="rt num"><b>${usd0(invTotals(v).total)}</b><span class="s">${INV_STATUS[invState(v)]}</span></span>` : ''}</button>`;
   };
-  return sheetHead(esc(c.name)) + `<div class="sb">
+  return sheetHead('<span data-no-tc>' + esc(c.name) + '</span>') + `<div class="sb">
     <div class="box">
       <div><b style="font-size:17px">${esc(c.name)}</b><div class="hint">${esc([c.phone, c.email].filter(Boolean).join(' · ') || 'No phone or email yet')}</div>${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
       <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="btn sm" data-act="editcust" data-id="${esc(c.id)}">Edit</button></div>
