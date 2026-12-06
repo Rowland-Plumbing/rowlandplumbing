@@ -4,6 +4,7 @@
 --   Owner: everything.
 --   Admin: sees everything (invoices, customers, tax books, everyone's time cards, the team list) and can keep the books,
 --          but can't change settings, the team or anyone else's time entries.
+--   Everyone: their own Account details (col 'profiles'), which only they and the owner and admin can read.
 --   Crew:  their own time card, jobs, services and inventory. No invoices, customers, books or settings.
 
 alter table public.members add column if not exists is_admin boolean not null default false;
@@ -20,7 +21,8 @@ create policy docs_read on public.docs for select to authenticated using (
     public.is_staff()
     or (col = 'meta' and path = 'meta/settings')
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
+    or (col = 'profiles' and path = ('profiles/' || public.my_member_id()))
+    or (col not in ('meta', 'punches', 'books', 'profiles') and col not like 'bookpics/%')
   ));
 drop policy if exists docs_insert on public.docs;
 create policy docs_insert on public.docs for insert to authenticated with check (
@@ -28,7 +30,8 @@ create policy docs_insert on public.docs for insert to authenticated with check 
     public.is_owner()
     or (public.is_staff() and (col = 'books' or col like 'bookpics/%'))
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
+    or (col = 'profiles' and path = ('profiles/' || public.my_member_id()))
+    or (col not in ('meta', 'punches', 'books', 'profiles') and col not like 'bookpics/%')
   ));
 drop policy if exists docs_update on public.docs;
 create policy docs_update on public.docs for update to authenticated using (
@@ -36,20 +39,22 @@ create policy docs_update on public.docs for update to authenticated using (
     public.is_owner()
     or (public.is_staff() and (col = 'books' or col like 'bookpics/%'))
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
+    or (col = 'profiles' and path = ('profiles/' || public.my_member_id()))
+    or (col not in ('meta', 'punches', 'books', 'profiles') and col not like 'bookpics/%')
   )) with check (
   public.is_member() and (
     public.is_owner()
     or (public.is_staff() and (col = 'books' or col like 'bookpics/%'))
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
+    or (col = 'profiles' and path = ('profiles/' || public.my_member_id()))
+    or (col not in ('meta', 'punches', 'books', 'profiles') and col not like 'bookpics/%')
   ));
 drop policy if exists docs_delete on public.docs;
 create policy docs_delete on public.docs for delete to authenticated using (
   public.is_member() and (
     public.is_owner()
     or (public.is_staff() and (col = 'books' or col like 'bookpics/%'))
-    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
+    or (col not in ('meta', 'punches', 'books', 'profiles') and col not like 'bookpics/%')
   ));
 
 -- A team member joins with the code from their invite link. Nobody joins as owner.

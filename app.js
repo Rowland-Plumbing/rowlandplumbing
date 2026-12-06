@@ -84,8 +84,8 @@ const priceOf = (name, size) => { const it = catalogItem(name); if (!it) return 
 const QUOTE_TERMS = 'This estimate covers the work and materials listed. Material prices are estimates and can change with supplier pricing. If we find hidden conditions once work starts, like damaged or out-of-code piping, we will explain what we found and price it before doing any extra work.';
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
 const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 card fee applies.', STRIPE_PLACEHOLDER = 'https://buy.stripe.com/test_rowlandplumbing';
-const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
-const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos', 'buys'];
+const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 10001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
+const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos', 'buys', 'profiles'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], cfg: { ...DEF_CFG } };
 
@@ -260,15 +260,20 @@ function invTotals(v) {
 function invState(v) { return v.status === 'draft' ? 'unpaid' : INV_STATUS[v.status] ? v.status : 'unpaid'; }
 /* Pipe sizes get an inch mark: 1/2 shows as 1/2", 4×3 as 4" × 3". Sizes with their own unit (16 oz, 3 in) stay as they are. */
 const szTxt = z => { const t = String(z || '').trim(), parts = t.split(/\s*[×x]\s*/); return t && parts.every(p => /^\d+(?:-\d+\/\d+|\/\d+|\.\d+)?$/.test(p)) ? parts.map(p => p + '"').join(' × ') : t; };
-const invLabel = v => v.num ? '#' + v.num : 'No number yet';
+const invLabel = v => v.num ? numTxt(v.num) : 'No number yet';
 const sumTotals = list => list.reduce((a, v) => a + invTotals(v).total, 0);
 const sumDue = list => list.reduce((a, v) => a + invTotals(v).balance, 0);
 /* Numbers run in order and are never reused: the next one is always one past the highest on file. */
+/* Numbers look like INV-10001 and EST-10001. Older ones saved as 1043 or E-104 show as INV-1043 and EST-104. */
+const NUM_MIN = 10001;
+const numTxt = n => { const t = String(n == null ? '' : n).trim(); if (/^\d+$/.test(t)) return 'INV-' + t; const e = /^E-?(\d+)$/i.exec(t); return e ? 'EST-' + e[1] : t.toUpperCase(); };
+const normNum = (n, quote) => { const t = String(n || '').trim(); if (!t) return ''; if (/^\d+$/.test(t)) return (quote ? 'EST-' : 'INV-') + t; return numTxt(t); };
+const numDigits = n => String(n || '').replace(/\D/g, '');
 function nextNum(quote) {
   const digits = x => parseInt(String(x || '').replace(/\D/g, ''), 10);
   const nums = S.invoices.map(v => quote ? digits(isQuote(v) ? v.num : v.quoteNum) : isQuote(v) ? NaN : digits(v.num)).filter(Number.isFinite);
-  const n = Math.max((quote ? Math.max(1, Math.round(num(S.cfg.estStart)) || 101) : Math.max(1, Math.round(num(S.cfg.invStart)) || 1001)) - 1, ...nums) + 1;
-  return quote ? 'E-' + n : String(n);
+  const n = Math.max(Math.max(NUM_MIN, Math.round(num(quote ? S.cfg.estStart : S.cfg.invStart)) || NUM_MIN) - 1, ...nums) + 1;
+  return (quote ? 'EST-' : 'INV-') + n;
 }
 /* Each invoice keeps its own history, so there is a record of what happened and when. */
 function logInv(v, what) { v.log = (v.log || []).concat({ at: new Date().toISOString(), what }).slice(-60); }
@@ -442,7 +447,7 @@ function payHandles() {
   if (S.cfg.cardFee == null) S.cfg.cardFee = CARD_FEE;
   setTimeout(putCfg, 0);
 }
-const SIMPLE = () => S.cfg.simple !== false;
+const SIMPLE = () => { let v = ''; try { v = localStorage.getItem('rp-view') || ''; } catch (e) { /* ok */ } return v ? v === 'simple' : S.cfg.simple !== false; };
 const viewHint = () => (SIMPLE() ? 'Simple hides the extras most days don’t need: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.' : 'Detailed shows everything: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.') + ' Nothing is deleted when you switch.';
 function render() {
   if (selBusy($('#view'))) return;
@@ -463,7 +468,7 @@ function render() {
   const staleBal = SB.client && mode === 'cloud' && !readOnly ? S.invoices.filter(v => !isQuote(v) && v.status !== 'void' && Math.abs(num(v.bal) - invTotals(v).balance) > 0.004) : [];
   if (staleBal.length) setTimeout(() => staleBal.forEach(v => put('invoices', v)), 0);
   const sqPaid = S.invoices.filter(v => v.sqSettle);
-  if (sqPaid.length && mode !== 'loading' && !readOnly) setTimeout(() => sqPaid.forEach(v => { if (!v.sqSettle) return; delete v.sqSettle; settle(v); put('invoices', v); toast(`Card payment received${v.num ? ' for invoice #' + v.num : ''}.`); }), 0);
+  if (sqPaid.length && mode !== 'loading' && !readOnly) setTimeout(() => sqPaid.forEach(v => { if (!v.sqSettle) return; delete v.sqSettle; settle(v); put('invoices', v); toast(`Card payment received${v.num ? ' for invoice ' + numTxt(v.num) : ''}.`); }), 0);
   if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   const view = $('#view'), focus = keepFocus(view);
   setTimeout(paintCartBadge, 0);
@@ -571,7 +576,7 @@ function invTag(j) {
   const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
   if (!v) return '<span class="ist none" data-owner><i></i>No invoice</span>';
   const st = invState(v), late = !isQuote(v) && isOverdue(v), cls = isQuote(v) ? 'est' : st === 'paid' ? 'ok' : st === 'void' ? 'none' : 'due';
-  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? '#' + v.num : 'Invoice')} • ${isQuote(v) ? 'Not approved' : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
+  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? numTxt(v.num) : 'Invoice')} • ${isQuote(v) ? 'Not approved' : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
 }
 function jobSum(j) {
   const when = j.start ? `<b>${esc(shortDay(j.start))}</b>${fmtTime(j.start) ? `<span>${esc(fmtTime(j.start))}</span>` : ''}` : '<b class="mute">Not scheduled</b>';
@@ -608,7 +613,7 @@ const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
   const late = s === 'unpaid' && isOverdue(v), cls = isQuote(v) ? 'est' : s === 'paid' ? 'ok' : s === 'void' ? 'none' : 'due';
-  const main = `<span class="grow"><span class="ist ${cls}"><i></i>${esc(v.num ? '#' + v.num : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? 'Not approved' : INV_STATUS[s]}</span>
+  const main = `<span class="grow"><span class="ist ${cls}">${esc(v.num ? numTxt(v.num) : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? 'Not approved' : INV_STATUS[s]}</span>
     <span class="t">${esc(j ? j.customer || 'No customer' : 'Job removed')}</span>
     ${j ? `<span class="s ijob">${esc(j.title)}</span>` : ''}</span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
@@ -907,12 +912,12 @@ function autoInvoice(j) {
     const clocked = Math.round(clockedHrs(j) * 4) / 4; v.hours = clocked || progress(j).hrs || '';
     v.lines = (j.mats || []).filter(m => m.used).map(m => ({ id: uid(), name: m.name, size: m.size || '', qty: num(m.qty), unit: m.unit || 'ea', price: priceOf(m.name, m.size) }));
   }
-  settle(v); logInv(v, `Invoice #${v.num} created with Complete and Invoice`); put('invoices', v);
+  settle(v); logInv(v, `Invoice ${numTxt(v.num)} created with Complete and Invoice`); put('invoices', v);
   return v;
 }
 function invoiceJob(j) {
   const v = autoInvoice(j); render(); refreshSheet();
-  openInv(v.id); shareInvoice(v.id); toast(`Job complete. Invoice #${v.num} is ready to send.`);
+  openInv(v.id); shareInvoice(v.id); toast(`Job complete. Invoice ${numTxt(v.num)} is ready to send.`);
 }
 function completeAndInvoice(id) {
   const j = jobById(id); if (!j) return;
@@ -993,12 +998,11 @@ function jobForm(id, custId, day) {
   const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'open', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
-    <div class="f"><label for="jcust">Customer</label><input id="jcust" list="jcustdl" value="${esc(j.customer)}" placeholder="Type a name" autocomplete="off"><datalist id="jcustdl">${allCustomers().map(c => `<option value="${esc(c.name)}">`).join('')}</datalist><span class="hint" id="jcusthint">${pre ? 'Phone and address filled in from their last job.' : 'Past customers fill in their phone and address.'}</span><input type="hidden" id="jcid" value="${esc(ex ? custIdOf(ex) || '' : pre ? pre.id : '')}"></div>
     ${ex ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select><span class="hint">Fills in the title, tasks, materials and price.</span></div>`}
+    ${jobCustHTML(j, ex, pre)}
     <div class="f"><label for="jstart">When</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave it blank to schedule later.</span></div>
     <details class="more" data-k="jobmore"${ex ? ' open' : ''}><summary>More details</summary><div>
       <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"></div>
-      <div class="two stack"><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(j.phone) || j.phone || "")}" autocomplete="off"></div><div class="f"><label for="jaddr">Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div></div>
       <div class="f"><label for="jdesc">What’s going on</label><textarea id="jdesc" placeholder="What’s wrong and what are we doing about it?">${esc(j.desc)}</textarea></div>
       <div class="two"><div class="f"><label for="jstat">Status</label><select id="jstat">${options(Object.entries(JOB_STATUS), jobAuto({ ...j }).status)}</select></div><div class="f"><label for="jend">Ends</label><input id="jend" type="datetime-local" value="${esc(j.end)}"></div></div>
       <input type="hidden" id="jloc" value="${esc(j.loc || (sortedLocs()[0] || {}).id || '')}">
@@ -1007,12 +1011,28 @@ function jobForm(id, custId, day) {
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Job</button></div>
   </form>`, { form: true });
 }
+/* Customer on a job: pick an existing customer from the list, or add a new one right here. */
+function jobCustHTML(j, ex, pre) {
+  const list = allCustomers().slice().sort((a, b) => a.name.localeCompare(b.name)), cid = ex ? custIdOf(ex) || '' : pre ? pre.id : '';
+  const mode = cid || (!ex && list.length) ? 'old' : 'new', c = cid && custById(cid);
+  return `<div class="box custpick" id="jcbox" data-mode="${mode}"><h3>Customer</h3>
+    <div class="authseg viewseg" role="group" aria-label="Customer"><button type="button" data-act="jcmode" data-v="old" aria-pressed="${mode === 'old'}">Existing</button><button type="button" data-act="jcmode" data-v="new" aria-pressed="${mode === 'new'}">New Customer</button></div>
+    <div class="f cp-old"><label for="jcsel">Choose a customer</label><select id="jcsel" data-change="jcpick"><option value="">Choose…</option>${options(list.map(x => [x.id, x.name + (x.address ? ', ' + x.address.split(',')[0] : '')]), cid)}</select>
+      <div class="cpcard" id="jccard">${c ? jcCard(c) : ''}</div></div>
+    <div class="cp-new">
+      <div class="f"><label for="jcust">Name</label><input id="jcust" value="${esc(j.customer)}" placeholder="First and last name, or company" autocomplete="off"></div>
+      <div class="two stack"><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(j.phone) || j.phone || '')}" autocomplete="off"></div><div class="f"><label for="jemail">Email</label><input id="jemail" type="email" inputmode="email" value="${esc(c ? c.email || '' : '')}" placeholder="name@example.com" autocomplete="off"></div></div>
+      <div class="f"><label for="jaddr">Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
+    </div>
+    <input type="hidden" id="jcid" value="${esc(cid)}"></div>`;
+}
+const jcCard = c => `<b>${esc(c.name)}</b>${c.phone ? `<span>${esc(fmtPhone(c.phone) || c.phone)}</span>` : ''}${c.email ? `<span>${esc(c.email)}</span>` : ''}${c.address ? `<span>${esc(c.address)}</span>` : '<span>No address on file yet.</span>'}`;
 /* Typing a past customer's name fills in their phone and address. */
 function jobCustTyped(el) {
   const c = allCustomers().find(x => x.name.trim().toLowerCase() === el.value.trim().toLowerCase());
   $('#jcid').value = c ? c.id : '';
   if (c) { if (!$('#jphone').value.trim()) $('#jphone').value = c.phone || ''; if (!$('#jaddr').value.trim()) $('#jaddr').value = c.address || ''; }
-  $('#jcusthint').textContent = c ? 'Returning customer. Phone and address filled in.' : el.value.trim() ? 'New customer. Add their phone and address under More details.' : 'Past customers fill in their phone and address.';
+  if ($('#jcusthint')) $('#jcusthint').textContent = c ? 'Returning customer. Phone and address filled in.' : el.value.trim() ? 'New customer. Add their phone and address under More details.' : 'Past customers fill in their phone and address.';
 }
 
 /* ================= invoice: detail, form, sharing ================= */
@@ -1032,7 +1052,7 @@ function totRows(v, t) {
 }
 function reminderText(v) {
   const j = jobById(v.jobId) || {}, t = invTotals(v), c = S.cfg, first = (j.customer || '').trim().split(/\s+/)[0];
-  return `Hello${first ? ' ' + first : ''},\n\nA friendly reminder that invoice #${v.num} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\nWays to pay are at the bottom of your invoice. Reply here if you'd like it sent again.\n\nThank you!`;
+  return `Hello${first ? ' ' + first : ''},\n\nA friendly reminder that invoice ${numTxt(v.num)} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\nWays to pay are at the bottom of your invoice. Reply here if you'd like it sent again.\n\nThank you!`;
 }
 function invSheet(id) {
   const v = invById(id); if (!v) return gone('Invoice');
@@ -1047,7 +1067,7 @@ function invSheet(id) {
       <p class="hint">Paid in full records the whole ${usd(t.balance)} by the method and date above and stamps the invoice PAID. For a deposit or part payment, change the amount and tap Record part payment.</p>` : ''}
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
-  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? '#' + v.num : '(no number yet)')}`) + `<div class="sb">${sqStatus(v)}
+  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}`) + `<div class="sb">${sqStatus(v)}
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`} Send a friendly reminder with the balance and ways to pay.</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
@@ -1244,7 +1264,7 @@ function docModel(v) {
   const isVoid = v.status === 'void', paidFull = !q && v.status === 'paid';
   const stamp = paidFull ? { date: fmtLong(v.paidOn || v.date), how: paidHow(v), amount: usd(t.total) } : null;
   return { j, t, q, c, rows, sums, pays, isVoid, paidFull, stamp, title: q ? 'Estimate' : paidFull ? 'Paid receipt' : 'Invoice',
-    meta: [v.num ? '#' + v.num : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
+    meta: [v.num ? numTxt(v.num) : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
     party: [j.customer || '', cust.address || j.address || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null, tiles: payWays(c, v.num, true),
@@ -1265,7 +1285,7 @@ function invoicePaper(v) {
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
-    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => w.link ? `<a class="ptile tap" href="${esc(w.link)}" target="_blank" rel="noopener"><b>${esc(w.k)}</b><span>${esc(w.v)}</span><span class="${w.label ? 'paybtn' : 'plink'}">${esc(w.label || w.link.replace(/^https:\/\//, ''))}</span></a>` : `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span></div>`).join('')}</div></div>` : ''}
+    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice ${esc(numTxt(v.num))} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => w.link ? `<a class="ptile tap" href="${esc(w.link)}" target="_blank" rel="noopener"><b>${esc(w.k)}</b><span>${esc(w.v)}</span><span class="${w.label ? 'paybtn' : 'plink'}">${esc(w.label || w.link.replace(/^https:\/\//, ''))}</span></a>` : `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span></div>`).join('')}</div></div>` : ''}
     ${(() => { const pt = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : ''; const rows = [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', pt], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]].filter(r => r[1]);
       return rows.length ? `<div class="defs">${rows.map(([l, t]) => `<div class="def"><b>${l}</b><span>${esc(t)}</span></div>`).join('')}</div>` : ''; })()}
     ${q ? `<div><div class="k">Acceptance</div>I accept this estimate and authorize the work described above.
@@ -1276,7 +1296,7 @@ function invoicePaper(v) {
 }
 function invoiceText(v) {
   const m = docModel(v), { j, q, c } = m;
-  return [`${c.company} ${q ? 'quote' : 'invoice'}${v.num ? ' #' + v.num : ''}`, ...m.meta.slice(v.num ? 1 : 0),
+  return [`${c.company} ${q ? 'quote' : 'invoice'}${v.num ? ' ' + numTxt(v.num) : ''}`, ...m.meta.slice(v.num ? 1 : 0),
     `${q ? 'Prepared for' : 'Bill to'}: ${m.party.join(', ')}`, `Job: ${[j.title, j.address].filter(Boolean).join(', ')}`,
     ...(j.desc ? ['', (q ? 'Scope of work: ' : 'Work performed: ') + j.desc] : []), '',
     ...m.rows.map(r => `  ${r[0]}${r[1] ? `, ${r[1]}` : ''}${r[2] ? ` at ${r[2]}` : ''}: ${r[3]}`), '',
@@ -1285,7 +1305,7 @@ function invoiceText(v) {
 }
 /* The short note that goes in the text or email beside the PDF. */
 function invMessage(v) {
-  const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, n = v.num ? ' #' + v.num : '';
+  const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, n = v.num ? ' ' + numTxt(v.num) : '';
   const work = j.title ? ` for ${j.title}` : '', end = '\n\nThank you!';
   if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
   if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
@@ -1312,7 +1332,7 @@ function shareInvoice(id) {
     <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : canSend() ? `Send PDF opens your phone’s share menu with the ${what} attached, ready for Messages or Mail.` : `Download the PDF, then attach it to a text or email.`}</p>
     <div class="box"><h3>Message to go with it</h3>
       <div class="f"><textarea id="invmsg" rows="6" aria-label="Message to the customer">${esc(msg)}</textarea></div>
-      <div class="acts"><button class="btn" data-act="copymsg">Copy message</button>${tel ? `<a class="btn" href="sms:${esc(tel)}?&body=${body}">Text ${esc(j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer')}</a>` : ''}<a class="btn" href="mailto:${esc(cust.email || '')}?subject=${encodeURIComponent(`${S.cfg.company} ${paid ? 'paid receipt, invoice' : what}${v.num ? ' #' + v.num : ''}`)}&body=${body}">Email</a></div>
+      <div class="acts"><button class="btn" data-act="copymsg">Copy message</button>${tel ? `<a class="btn" href="sms:${esc(tel)}?&body=${body}">Text ${esc(j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer')}</a>` : ''}<a class="btn" href="mailto:${esc(cust.email || '')}?subject=${encodeURIComponent(`${S.cfg.company} ${paid ? 'paid receipt, invoice' : what}${v.num ? ' ' + numTxt(v.num) : ''}`)}&body=${body}">Email</a></div>
       <p class="hint">Text and Email open with this message filled in. ${cust.email ? '' : 'Add the customer’s email under Customers and it fills in here. '}Attach the PDF there, or use Send PDF where your phone offers it.</p></div>
     </div>`;
   });
@@ -1580,7 +1600,7 @@ async function invoicePDF(v) {
     k.room(cardH + 12); const top = k.y;
     doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, top, R - M, cardH, 8, 8, 'FD');
     k.font('bold', 12, NAVY); k.text('Ways to Pay', M + pad, top + pad + 12);
-    k.font('normal', 9, GREY); k.text(`Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${v.num} in the memo or description of your payment.` : ''}`, M + pad, top + pad + 26);
+    k.font('normal', 9, GREY); k.text(`Pay whichever way is easiest for you.${v.num ? ` Please include invoice ${numTxt(v.num)} in the memo or description of your payment.` : ''}`, M + pad, top + pad + 26);
     let y = top + pad + 34;
     tiles.forEach((t, i) => {
       const col = i % cols, row = Math.floor(i / cols), x = M + pad + col * (tw + gap);
@@ -2048,7 +2068,7 @@ function signSheet(id) {
     const v = invById(id); if (!v || !isQuote(v)) return gone('Quote');
     const j = jobById(v.jobId) || {};
     return sheetHead('Sign to accept') + `<div class="sb">
-      <div class="box"><div><b style="font-size:17px">${esc(j.title || 'Estimate')}</b><div class="hint">${esc(S.cfg.company)} estimate${v.num ? ' #' + esc(v.num) : ''} · good until ${esc(fmtLong(v.due))}</div></div>
+      <div class="box"><div><b style="font-size:17px">${esc(j.title || 'Estimate')}</b><div class="hint">${esc(S.cfg.company)} estimate${v.num ? ' ' + esc(numTxt(v.num)) : ''} · good until ${esc(fmtLong(v.due))}</div></div>
         <div class="tot"><div class="g"><span>Estimate total</span><span class="num">${usd(invTotals(v).total)}</span></div></div>
         <p>I accept this estimate and authorize the work described.</p></div>
       <div class="f"><label for="signame">Printed name</label><input id="signame" value="${esc((v.sig && v.sig.name) || j.customer || '')}" autocomplete="off"></div>
@@ -2064,7 +2084,7 @@ function approveQuote(v, optId) {
   if (o) { v.fees = (v.fees || []).concat({ id: uid(), name: o.name, amount: num(o.amount) }); v.chosen = o.name; }
   delete v.options;
   Object.assign(v, { status: 'unpaid', approvedOn: today(), quoteNum: was || '', date: today(), due: addDays(14), num: nextNum(false) });
-  logInv(v, `Estimate${was ? ' #' + was : ''} approved, became invoice #${v.num}`); put('invoices', v);
+  logInv(v, `Estimate${was ? ' #' + was : ''} approved, became invoice ${numTxt(v.num)}`); put('invoices', v);
   if (j) { syncJobMats(j, v); put('jobs', j); }
 }
 
@@ -2091,8 +2111,8 @@ function taxData() {
   const live = invs.filter(v => v.status !== 'void');
   const payments = [];
   real.filter(v => v.status !== 'void').forEach(v => {
-    (v.payments || []).forEach(p => { if (inR(p.date)) payments.push({ date: p.date, num: v.num || '', customer: cName(v), method: p.method || 'Other', note: p.note || '', amount: num(p.amount) }); });
-    if (v.status === 'paid' && !(v.payments || []).length && inR(v.paidOn || v.date)) payments.push({ date: v.paidOn || v.date, num: v.num || '', customer: cName(v), method: 'Not recorded', note: '', amount: invTotals(v).total });
+    (v.payments || []).forEach(p => { if (inR(p.date)) payments.push({ date: p.date, num: numTxt(v.num || ''), customer: cName(v), method: p.method || 'Other', note: p.note || '', amount: num(p.amount) }); });
+    if (v.status === 'paid' && !(v.payments || []).length && inR(v.paidOn || v.date)) payments.push({ date: v.paidOn || v.date, num: numTxt(v.num || ''), customer: cName(v), method: 'Not recorded', note: '', amount: invTotals(v).total });
   });
   payments.sort((x, y) => x.date.localeCompare(y.date));
   const expenses = [];
@@ -2169,7 +2189,7 @@ function taxSheets() {
       [B('Payments by method'), B('Amount')], ...d.methods.map(([m, a]) => [m, r2(a)]), [],
       [`Invoices: ${d.live.length}. Voided: ${d.voided}. Estimates are not included.`], ['Invoiced counts by invoice date. Collected counts by the date the payment was recorded.']] },
     { name: 'Invoices', widths: [10, 12, 12, 24, 28, 10, 11, 11, 11, 11, 11, 11, 11, 11], rows: [['Number', 'Date', 'Due', 'Customer', 'Job', 'Status', 'Labor', 'Materials', 'Other', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'].map(B),
-      ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [String(v.num || ''), v.date || '', v.due || '', j.customer || '', j.title || '', stat(v), ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
+      ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [numTxt(v.num || ''), v.date || '', v.due || '', j.customer || '', j.title || '', stat(v), ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
       [B('Total'), '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(n => ({ v: r2(n), b: true }))]] },
     { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(p => [p.date, String(p.num), p.customer, p.method, p.note, r2(p.amount)]), [B('Total'), '', '', '', '', { v: r2(t.collected), b: true }]] },
     { name: 'Receipts', widths: [12, 20, 28, 24, 30, 12], rows: [['Date', 'Store', 'Job', 'Customer', 'Note', 'Amount'].map(B), ...d.expenses.map(e => [e.date, e.vendor, e.job, e.customer, e.note, r2(e.amount)]), [B('Total'), '', '', '', '', { v: r2(t.expenses), b: true }]] },
@@ -2212,7 +2232,7 @@ function qbInvoiceRows(list = qbInvoices()) {
   const rows = [];
   list.forEach(v => {
     const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
-    const head = [String(v.num), qbName(j.customer || cust.name || 'Customer'), usDate(v.date), usDate(v.due || v.date), qbTerms(v), [j.title, v.notes].filter(Boolean).join('. ').replace(/\s+/g, ' ').slice(0, 1000)];
+    const head = [numTxt(v.num), qbName(j.customer || cust.name || 'Customer'), usDate(v.date), usDate(v.due || v.date), qbTerms(v), [j.title, v.notes].filter(Boolean).join('. ').replace(/\s+/g, ' ').slice(0, 1000)];
     qbLines(v).forEach(x => rows.push([...head, x.item, x.desc.slice(0, 4000), r2(x.qty), r2(x.rate), r2(x.amt), usDate(j.end || j.start || v.date)]));
   });
   return rows;
@@ -2360,7 +2380,7 @@ async function taxPDF() {
   if (d.months.length) { sec('By month'); pdfTable(k, [{ t: 'Month' }, { t: 'Invoiced', w: 90, r: true }, { t: 'Collected', w: 90, r: true }, { t: 'Sales tax', w: 80, r: true }, { t: 'Receipts', w: 80, r: true }], d.months.map(m => [monthName(m.ym), usd(m.invoiced), usd(m.collected), usd(m.tax), usd(m.expenses)])); }
   sec('Invoices');
   pdfTable(k, [{ t: 'Customer' }, { t: 'Number', w: 54 }, { t: 'Date', w: 70 }, { t: 'Status', w: 56 }, { t: 'Tax', w: 54, r: true }, { t: 'Total', w: 70, r: true }, { t: 'Balance', w: 66, r: true }],
-    [...d.invs.map(v => { const x = invTotals(v), z = v.status === 'void'; return [(jobById(v.jobId) || {}).customer || 'No customer', String(v.num || ''), fmtLong(v.date), INV_STATUS[invState(v)] || '', z ? '' : usd(x.tax), z ? '' : usd(x.total), z ? '' : usd(x.balance)]; }), ['Total', '', '', '', usd(t.tax), usd(t.invoiced), usd(t.outstanding)]], true);
+    [...d.invs.map(v => { const x = invTotals(v), z = v.status === 'void'; return [(jobById(v.jobId) || {}).customer || 'No customer', numTxt(v.num || ''), fmtLong(v.date), INV_STATUS[invState(v)] || '', z ? '' : usd(x.tax), z ? '' : usd(x.total), z ? '' : usd(x.balance)]; }), ['Total', '', '', '', usd(t.tax), usd(t.invoiced), usd(t.outstanding)]], true);
   if (d.payments.length) { sec('Payments received'); pdfTable(k, [{ t: 'Customer' }, { t: 'Invoice', w: 60 }, { t: 'Date', w: 76 }, { t: 'Method', w: 90 }, { t: 'Amount', w: 80, r: true }], [...d.payments.map(p => [p.customer, String(p.num), fmtLong(p.date), p.method, usd(p.amount)]), ['Total', '', '', '', usd(t.collected)]], true); }
   if (d.expenses.length) { sec('Material receipts'); pdfTable(k, [{ t: 'Store and job' }, { t: 'Date', w: 76 }, { t: 'Amount', w: 80, r: true }], [...d.expenses.map(e => [[e.vendor || 'Receipt', e.job].filter(Boolean).join(', '), fmtLong(e.date), usd(e.amount)]), ['Total', '', usd(t.expenses)]], true); }
   pdfFooter(k, `${c.company}  |  Estimates are not included. Invoiced counts by invoice date, collected by payment date.`);
@@ -3188,7 +3208,7 @@ function personSheet(id) {
       ${isStaff() && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
       ${p.status === 'removed' || !(owner || id === meId()) ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}`}
       ${isStaff() && id !== 'owner' ? (m => m ? `<div class="box"><h3>Record ${owner ? `<button class="btn sm" data-act="teammate" data-id="${esc(id)}">Edit</button>` : ''}</h3><dl class="rec">${[
-        ['Phone', phoneOf(m) ? `<a href="tel:${esc(telHref(phoneOf(m)))}">${esc(phoneOf(m))}</a>` : ''], ['Email', emailOf(m) ? `<a href="mailto:${esc(emailOf(m))}">${esc(emailOf(m))}</a>` : ''], ['Address', esc(m.address || '')],
+        ['Phone', (ph => ph ? `<a href="tel:${esc(telHref(ph))}">${esc(fmtPhone(ph) || ph)}</a>` : '')(phoneOf(m) || profileOf(id).phone)], ['Email', emailOf(m) ? `<a href="mailto:${esc(emailOf(m))}">${esc(emailOf(m))}</a>` : ''], ['Address', esc(m.address || profileOf(id).address || '')],
         ['Access', esc(roleOf(m))], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Hired', m.hired ? esc(fmtDay(m.hired)) : ''], ['Paperwork', (x => x.length ? `<span class="lowdot">Missing ${esc(x.join(' and '))}</span>` : (m.docs ? 'All on file' : ''))(missingPapers(m))], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
       ].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl></div>` : '')(team().find(x => x.id === id)) : ''}
       ${noCard(p) ? '' : `<div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
@@ -3218,52 +3238,130 @@ const vRemoved = () => `<div class="empty lockmsg"><h2>Your access was removed</
 const previewBar = () => previewing() ? `<div class="banner q"><span class="grow">You’re seeing the app as <b>${esc(me().name)}</b>. Settings and other owner tools are hidden.</span><button class="btn sm p" data-act="previewend">Back to Owner</button></div>` : '';
 
 /* ================= settings ================= */
+/* ================= settings: a menu of sections, each role sees its own =================
+   Everyone: Account, Appearance, Notifications, About.  Owner adds Business, Invoices and Estimates, Ways to Pay, Team, Data. */
+const THEMES = [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']];
+const themePref = () => { try { return localStorage.getItem('rp-theme') || 'auto'; } catch (e) { return 'auto'; } };
+const applyTheme = () => { const t = themePref(); if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; };
+const viewPref = () => { try { return localStorage.getItem('rp-view') || ''; } catch (e) { return ''; } };
+const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
+const profileOf = id => profiles().find(x => x.id === id) || {};
+const setRow = (act, icon, title, sub) => `<button class="row setrow" data-act="${act}"><span class="sic" aria-hidden="true">${icon}</span><span class="grow"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
 function settings() {
-  const c = S.cfg, where = SB.client ? 'Saved to Rowland Plumbing’s secure online database. Everyone signed in sees the same jobs, invoices and stock on any device, and changes show up live.' : mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
-  openSheet(() => sheetHead('Settings') + `<form class="sb" id="cfgform">
+  const owner = isOwner(), m = me();
+  openSheet(() => sheetHead('Settings') + `<div class="sb">
+    <div class="list">
+      ${setRow('setacct', '👤', 'Account', esc(m.name || 'Your name') + ' · ' + esc(roleOf(m)))}
+      ${setRow('setlook', '🎨', 'Appearance', (SIMPLE() ? 'Simple' : 'Detailed') + ' view · ' + (THEMES.find(t => t[0] === themePref()) || THEMES[0])[1] + ' theme')}
+      ${SB.client && !window.claude ? setRow('pushsheet', '🔔', 'Notifications', pushReady() && Notification.permission === 'granted' ? 'On for this phone' : 'Off for this phone') : ''}
+    </div>
+    ${owner ? `<h3 class="subh">Business</h3><div class="list">
+      ${setRow('setbiz', '🏢', 'Business Info', 'Name, phone, email, website, license')}
+      ${setRow('setinv', '🧾', 'Invoices and Estimates', 'Labor rate, tax, numbers, terms')}
+      ${setRow('ways', '💳', 'Ways to Pay', 'Card, Zelle, Venmo, check and cash')}
+      ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
+    </div>
+    <div class="list" style="margin-top:12px">
+      ${setRow('setdata', '🗄️', 'Data', 'Export, backup, restore, clear')}
+    </div>` : ''}
+    <div class="list" style="margin-top:12px">${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
+    ${SB.client && SB.session ? '<div class="acts end"><button type="button" class="btn" data-act="signout">Sign Out</button></div>' : ''}
+  </div>`, { live: true, tag: 'settings' });
+}
+function setAccount() {
+  openSheet(() => {
+    const m = me(), owner = isOwner(), rec = owner ? {} : team().find(x => x.id === m.id) || {}, pr = profileOf(m.id), c = S.cfg;
+    const name = owner ? c.owner || m.name : pr.name || m.name, phone = owner ? c.ownerPhone || '' : pr.phone || phoneOf(rec), addr = owner ? c.ownerAddress || '' : pr.address || rec.address || '';
+    const signIn = SB.session ? SB.session.user.email || '' : '', added = owner ? (SB.me && SB.me.joined_at ? ymd(new Date(SB.me.joined_at)) : '') : rec.joinedOn || rec.invitedOn || (SB.me && SB.me.joined_at ? ymd(new Date(SB.me.joined_at)) : '');
+    return sheetHead('Account') + `<form class="sb" id="acctform">
+      <div class="f"><label for="acname">Name</label><input id="acname" data-keep value="${esc(name)}" autocomplete="name"></div>
+      <div class="f"><label for="acphone">Phone</label><input id="acphone" data-keep type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(phone) || phone)}" autocomplete="tel"></div>
+      <div class="f"><label for="acaddr">Home address</label><input id="acaddr" data-keep value="${esc(addr)}" autocomplete="street-address"><span class="hint">Only you${owner ? '' : ' and ' + esc(firstName(c.owner || 'the owner'))} can see this.</span></div>
+      <dl class="rec">${[['Sign-in email', esc(signIn)], ['Access', esc(roleOf(m))], ['Added', added ? esc(fmtLong(added)) : '']].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
+      <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+      ${!noCard(m) ? '<div class="acts"><button type="button" class="btn" data-act="person" data-id="' + esc(m.id) + '">My Time Card</button></div>' : ''}
+      ${SB.client && SB.session ? `<div class="box"><h3>Sign-in</h3><p class="hint">To change your password, we’ll email you a link.</p><div class="acts"><button type="button" class="btn" data-act="pwreset">Email Me a Password Link</button><button type="button" class="btn" data-act="signout">Sign Out</button></div></div>` : ''}
+    </form>`;
+  }, { form: true });
+}
+function setLook() {
+  openSheet(() => sheetHead('Appearance') + `<div class="sb">
     <div class="box"><h3>View</h3>
-      <div class="authseg viewseg" role="group" aria-label="App view"><button type="button" data-act="viewmode" data-v="simple" aria-pressed="${c.simple !== false}">Simple</button><button type="button" data-act="viewmode" data-v="detailed" aria-pressed="${c.simple === false}">Detailed</button></div>
-      <p class="hint" id="viewhint">${viewHint()}</p></div>
+      <div class="authseg viewseg" role="group" aria-label="App view"><button type="button" data-act="viewmode" data-v="simple" aria-pressed="${SIMPLE()}">Simple</button><button type="button" data-act="viewmode" data-v="detailed" aria-pressed="${!SIMPLE()}">Detailed</button></div>
+      <p class="hint" id="viewhint">${viewHint()} This only changes this phone.</p></div>
+    <div class="box"><h3>Theme</h3>
+      <div class="authseg viewseg seg3" role="group" aria-label="Theme">${THEMES.map(([k, l]) => `<button type="button" data-act="themepick" data-v="${k}" aria-pressed="${themePref() === k}">${l}</button>`).join('')}</div>
+      <p class="hint">Light is the standard white and blue. Dark is the same app in darker colors, easier at night. Auto follows your phone, so if your iPhone switches to dark at night, the app does too.</p></div>
+  </div>`, { live: true, tag: 'look' });
+}
+function setBiz() {
+  const c = S.cfg;
+  openSheet(() => sheetHead('Business Info') + `<form class="sb" id="bizform">
     <div class="box"><h3>Business</h3>
       <div class="two stack"><div class="f"><label for="cco">Company</label><input id="cco" value="${esc(c.company)}"></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
+    <div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`, { form: true });
+}
+function setInv() {
+  const c = S.cfg;
+  openSheet(() => sheetHead('Invoices and Estimates') + `<form class="sb" id="invcfgform">
     <div class="box"><h3>Invoicing</h3>
       <div class="two"><div class="f"><label for="cra">Labor rate, $ per hour</label><input id="cra" type="number" inputmode="decimal" min="0" value="${esc(c.rate)}"></div><div class="f"><label for="ctx">Tax on materials, %</label><input id="ctx" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.tax)}"></div></div>
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
-      <div class="two"><div class="f"><label for="cis">Invoice numbers start at</label><input id="cis" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.invStart)}"></div><div class="f"><label for="ces">Estimate numbers start at</label><input id="ces" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.estStart || 101)}"></div></div>
+      <div class="two"><div class="f"><label for="cis">Invoice numbers start at INV-</label><input id="cis" type="number" inputmode="numeric" min="${NUM_MIN}" step="1" value="${esc(Math.max(NUM_MIN, num(c.invStart)))}"></div><div class="f"><label for="ces">Estimate numbers start at EST-</label><input id="ces" type="number" inputmode="numeric" min="${NUM_MIN}" step="1" value="${esc(Math.max(NUM_MIN, num(c.estStart)))}"></div></div>
       <p class="hint">Moving from another invoice app? Enter the next number after your last one there. Numbers never go below the highest one already used here, so there are no duplicates.</p>
-      <div><div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div></div>
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
-    <div class="box"><h3>Ways customers can pay</h3>
-      <p class="hint">Every unpaid invoice prints a Ways to pay section with whatever you fill in here, and the text or email message lists them too. Uncheck On invoices to hide one.</p>
-      ${payFieldsHTML(c)}
+    <div class="box"><h3>Printed on invoices</h3>
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
       <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every estimate</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
       <div class="f"><label for="cwa">Warranty note printed on completion reports</label><textarea id="cwa" rows="3" placeholder="Your own warranty wording. Left blank, reports print without one.">${esc(c.warranty)}</textarea></div></div>
-    <div class="box"><h3>Services</h3><p class="hint">${plural(S.flat.length, 'service')} with typical prices. They live in the Directory tab now.</p><div class="acts"><button type="button" class="btn" data-act="flatlist">Open services</button></div></div>
-    ${teamBox()}
     <div class="box"><h3>Job Costs</h3><div class="f"><label for="cwg">Average crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div></div>
-    <div class="acts end"><button class="btn p" type="submit">Save settings</button></div>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`, { form: true });
+}
+function setTeam() {
+  openSheet(() => sheetHead('Team and Time Cards') + `<form class="sb" id="teamcfgform">${teamBox()}
+    <div class="acts end"><button class="btn p" type="submit">Save Payday</button></div></form>`, { live: true, tag: 'team' });
+}
+function setData() {
+  const c = S.cfg, where = SB.client ? 'Saved to Rowland Plumbing’s secure online database. Everyone signed in sees the same jobs, invoices and stock on any device, and changes show up live.' : mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
+  openSheet(() => sheetHead('Data') + `<div class="sb">
+    <div class="box"><h3>Export</h3><p class="hint">Excel, PDF and QuickBooks files for your accountant or tax time.</p><div class="acts"><button type="button" class="btn" data-act="taxreport">Reports and Exports</button></div></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
       <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
       <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipeask">Clear all data</button></div></div>
-    ${SB.client && SB.session ? `<div class="box"><h3>Account</h3><p class="hint">Signed in as ${esc(SB.session.user.email || '')}${SB.me && SB.me.is_owner ? ', owner' : ''}. ${mode === 'cloud' && !readOnly ? (cloudFresh ? '<b>Saving online: yes.</b>' : 'Connecting…') : `<b>Saving online: NO.</b> ${esc(SYNC_ERR || (readOnly ? 'Connection lost.' : 'Not connected.'))}`}</p><div class="acts"><button type="button" class="btn" data-act="signout">Sign Out</button></div></div>` : ''}
-  </form>`, { form: true });
+    <p class="hint">Clearing data asks for your password first. Only the owner can see this page.</p>
+  </div>`, { live: true, tag: 'data' });
+}
+function setAbout() {
+  const v = (($('script[src^="app.js"]') || {}).getAttribute || (() => ''))('src') || '';
+  openSheet(() => sheetHead('About and Help') + `<div class="sb">
+    <div class="box"><h3>Saving</h3><p class="hint">${mode === 'cloud' && !readOnly ? (cloudFresh ? '<b>Saving online: yes.</b> Changes show up on every phone.' : 'Connecting…') : `<b>Saving online: NO.</b> ${esc(SYNC_ERR || (readOnly ? 'Connection lost.' : 'Not connected.'))}`}</p>
+      <div class="acts"><button type="button" class="btn" data-act="reloadapp">Reload the App</button></div></div>
+    <div class="box"><h3>Put it on your Home Screen</h3><p class="hint">In Safari, tap Share, then Add to Home Screen. It opens like an app, works with no signal, and can send notifications.</p></div>
+    <div class="box"><h3>RP Management</h3><p class="hint">Built for ${esc(S.cfg.company || 'Rowland Plumbing')}. Version ${esc((v.split('v=')[1] || '').slice(0, 12) || 'local')}. Questions or problems: tell Solomon.</p></div>
+  </div>`, { tag: 'about' });
 }
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
 const CHANGES_DATA = new Set(['startfresh', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
-  settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
+  settings: () => settings(),
+  setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
+  setbiz: () => isOwner() && setBiz(), setinv: () => isOwner() && setInv(), setteam: () => isOwner() && setTeam(), setdata: () => isOwner() && setData(),
+  themepick: el => { try { localStorage.setItem('rp-theme', el.dataset.v); } catch (e) { /* ok */ } applyTheme(); refreshSheet(); },
+  pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
   customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
@@ -3279,7 +3377,7 @@ const A = {
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
     if ((v.options || []).length && !el.dataset.o) return;
-    approveQuote(v, el.dataset.o); refreshSheet(); toast(`Estimate approved. It’s now invoice #${v.num} and its materials are on the job.`);
+    approveQuote(v, el.dataset.o); refreshSheet(); toast(`Estimate approved. It’s now invoice ${numTxt(v.num)} and its materials are on the job.`);
   },
   signquote: el => signSheet(el.dataset.id),
   sigclear: () => { const cv = $('#sigpad'); if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); SIG.drawn = false; },
@@ -3289,7 +3387,7 @@ const A = {
     v.sig = { data: cv.toDataURL('image/png'), name: $('#signame').value.trim(), date: today() };
     logInv(v, `Signed by ${v.sig.name || 'the customer'}`);
     if (el.dataset.approve) approveQuote(v, ($('#sigopt') || {}).value); else put('invoices', v);
-    back(); toast(el.dataset.approve ? `Signed and approved. It’s now invoice #${v.num}.` : 'Signature saved on the estimate.');
+    back(); toast(el.dataset.approve ? `Signed and approved. It’s now invoice ${numTxt(v.num)}.` : 'Signature saved on the estimate.');
   },
   addpay: el => {
     const v = invById(el.dataset.id), amt = r2($('#payamt').value); if (!v) return;
@@ -3315,14 +3413,14 @@ const A = {
     logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
   },
   voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
-  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'customer'}.pdf`, ($('#invmsg') || {}).value || invMessage(v)); },
+  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`, ($('#invmsg') || {}).value || invMessage(v)); },
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
   taxreport: taxSheet, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
   invite: () => isOwner() && inviteForm(), teammate: el => isOwner() && inviteForm(el.dataset.id),
   copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
-  delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
+  delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); setTeam(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
   restoreuser: el => { if (!isOwner()) return; saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: x.joinedOn ? 'joined' : 'invited', removedOn: undefined } : x)); repaintTop(); render(); toast('Access restored.'); },
   punch: el => doClock(el.dataset.who, el.dataset.w),
   punchedit: el => punchForm(el.dataset.who, el.dataset.id),
@@ -3376,7 +3474,7 @@ const A = {
   qbcust: el => download(el, async () => csvBlob([QB_CUST_HEAD, ...qbCustomerRows()]), `QuickBooks-customers-${repLabel()}.csv`),
   qbcsv: el => { let f; try { f = qbInvoiceFile(); } catch (e) { toast(e.message); return; } download(el, async () => f.blob, `QuickBooks-invoices-${repLabel()}.${f.zip ? 'zip' : 'csv'}`).then(() => refreshSheet()); },
   invsum: el => download(el, async () => { const d = taxData(), t = d.tot; return csvBlob([['Invoice No', 'Date', 'Due', 'Customer', 'Job', 'Status', 'Labor', 'Materials', 'Other charges', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'],
-    ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [String(v.num || ''), usDate(v.date), usDate(v.due), j.customer || '', j.title || '', INV_STATUS[invState(v)] || v.status, ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
+    ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [numTxt(v.num || ''), usDate(v.date), usDate(v.due), j.customer || '', j.title || '', INV_STATUS[invState(v)] || v.status, ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
     ['Total', '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(r2)]]); }, `Invoice-totals-${repLabel()}.csv`),
   qbpaid: el => download(el, async () => csvBlob([['Date', 'Invoice No', 'Customer', 'Method', 'Amount', 'Note'], ...taxData().payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, r2(x.amount), x.note])]), `Payments-received-${repLabel()}.csv`),
   qbpay: el => { if (isStaff()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
@@ -3442,7 +3540,7 @@ const A = {
     v.status = el.dataset.s; delete v.paidOn;
     if (!v.num) v.num = nextNum(false);
     if (!v.sentOn) { v.sentOn = today(); logInv(v, 'Marked sent'); } else logInv(v, 'Marked unpaid');
-    put('invoices', v); refreshSheet(); toast(`Invoice #${v.num} marked sent.`);
+    put('invoices', v); refreshSheet(); toast(`Invoice ${numTxt(v.num)} marked sent.`);
   },
   buyline: el => { const v = invById(el.dataset.id), l = v && v.lines.find(x => x.id === el.dataset.l); if (!l) return; const short = round(num(l.qty) - onHand(l.name, l.size).qty); if (short > 0) buy($('#buyloc').value, l, short); refreshSheet(); },
   buyall: el => {
@@ -3452,11 +3550,11 @@ const A = {
     refreshSheet(); toast(`Added ${plural(n, 'item')} to ${locName(loc)}.`);
   },
   delinv: el => { const v = invById(el.dataset.id); if (!v || !isQuote(v)) return; if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
-  pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${v.num || 'draft'}-${j.customer || 'summary'}.pdf`); },
+  pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'summary'}.pdf`); },
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
-  viewmode: el => { S.cfg.simple = el.dataset.v === 'simple'; putCfg(); $$('[data-act=viewmode]').forEach(b => b.setAttribute('aria-pressed', b === el)); const h = $('#viewhint'); if (h) h.textContent = viewHint(); render(); toast(SIMPLE() ? 'Simple view on.' : 'Detailed view on.'); },
+  viewmode: el => { try { localStorage.setItem('rp-view', el.dataset.v === 'simple' ? 'simple' : 'detailed'); } catch (e) { /* ok */ } $$('[data-act=viewmode]').forEach(b => b.setAttribute('aria-pressed', b === el)); const h = $('#viewhint'); if (h) h.textContent = viewHint(); render(); toast(SIMPLE() ? 'Simple view on.' : 'Detailed view on.'); },
   sqcheck: () => sqCheck(),
   sqretry: el => { SQ.err.delete(el.dataset.id); makeSqLink(el.dataset.id); },
   matsave: el => { const v = invById(el.dataset.id), n = r2(Math.max(0, num($('#mattot').value))); if (!v) return; const was = invTotals(v);
@@ -3491,6 +3589,7 @@ const A = {
   completeinv: el => completeAndInvoice(el.dataset.id),
   remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('[data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x === el)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') $('#jcust').focus(); },
   cartview: el => { CART.view = el.dataset.v === 'got' ? 'got' : 'need'; refreshSheet(); },
   cartundo: el => {
     const g = buysRecent().find(x => x.id === el.dataset.id); if (!g) return;
@@ -3561,6 +3660,7 @@ const C = {
     }
     setTimeout(() => { refreshSheet(); render(); }, 250);
   },
+  jcpick: el => { const c = custById(el.value); $('#jcid').value = c ? c.id : ''; $('#jcust').value = c ? c.name : ''; $('#jphone').value = c ? fmtPhone(c.phone) || c.phone || '' : ''; $('#jemail').value = c ? c.email || '' : ''; $('#jaddr').value = c ? c.address || '' : ''; $('#jccard').innerHTML = c ? jcCard(c) : ''; },
   tmrole: el => { const f = $('#tmrolehint'); if (f) f.textContent = ROLE_HINT[el.value] || ''; },
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
@@ -3673,7 +3773,10 @@ const F = {
     Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
     if (!ex && $('#jt') && $('#jt').value) applyTemplate(j, $('#jt').value);
     if (!ex && !$('#jstat').dataset.touched) j.status = start ? 'scheduled' : 'open';
+    if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcsel').focus(); return; }
     linkCustomer(j, $('#jcid').value);
+    const em = ($('#jemail') || {}).value ? $('#jemail').value.trim() : '', jc = j.customerId && S.customers.find(x => x.id === j.customerId);
+    if (jc && em && !jc.email) { jc.email = em; put('customers', jc); }
     jobAuto(j);
     if (j.status === 'done') { j.doneOn = j.doneOn || today(); useMaterials(j); } else delete j.doneOn;
     put('jobs', j); closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast(ex ? 'Job saved.' : 'Job created.');
@@ -3687,8 +3790,8 @@ const F = {
     delete DRAFT._ls;
     DRAFT.options = q ? (DRAFT.options || []).filter(o => String(o.name || '').trim()).map(o => ({ id: o.id, name: String(o.name).trim(), amount: r2(o.amount) })) : [];
     DRAFT.fees = (DRAFT.fees || []).filter(f => String(f.name || '').trim() || num(f.amount)).map(f => ({ id: f.id, name: String(f.name || '').trim(), amount: r2(f.amount) }));
-    if (!DRAFT.num) DRAFT.num = nextNum(q);
-    if (!q && DRAFT.num && S.invoices.some(x => x.id !== DRAFT.id && !isQuote(x) && String(x.num) === String(DRAFT.num))) { toast(`Invoice #${DRAFT.num} already exists. Each invoice needs its own number.`); $('#vnum').focus(); return; }
+    DRAFT.num = DRAFT.num ? normNum(DRAFT.num, q) : nextNum(q);
+    if (!q && DRAFT.num && S.invoices.some(x => x.id !== DRAFT.id && !isQuote(x) && numDigits(x.num) === numDigits(DRAFT.num))) { toast(`Invoice ${numTxt(DRAFT.num)} already exists. Each invoice needs its own number.`); $('#vnum').focus(); return; }
     if (DRAFT.status === 'paid') DRAFT.paidOn = DRAFT.paidOn || today(); else delete DRAFT.paidOn;
     settle(DRAFT);
     if (!q && !DRAFT.sentOn) DRAFT.sentOn = today();
@@ -3696,7 +3799,7 @@ const F = {
     const v = clone(DRAFT); put('invoices', v);
     if (q) { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Estimate saved. Send it, then approve it when the customer says yes.'); return; }
     syncJobMats(j, v);
-    put('jobs', j); closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast(`Invoice${v.num ? ' #' + v.num : ''} saved. Its materials are on the job too.`);
+    put('jobs', j); closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast(`Invoice${v.num ? ' ' + numTxt(v.num) : ''} saved. Its materials are on the job too.`);
   },
   locform: f => {
     const name = $('#lname').value.trim(); if (!name) { $('#lname').focus(); return; }
@@ -3713,16 +3816,28 @@ const F = {
     else { put('items', { id: uid(), ...fields }); toast(`Added to ${locName(loc)}.`); }
     closeSheet();
   },
-  cfgform: () => {
+  acctform: () => {
+    const name = $('#acname').value.trim(), phone = $('#acphone').value.trim(), address = $('#acaddr').value.trim();
+    if (!name) { $('#acname').focus(); return; }
+    if (isOwner()) { S.cfg.owner = name; putCfg(); }
+    put('profiles', { ...profileOf(meId()), id: meId(), name, phone, address, ts: Date.now() });
+    back(); refreshSheet(); render(); toast('Account saved.');
+  },
+  bizform: () => {
+    if (!isOwner()) return;
     const web = $('#cwe').value.trim();
-    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: ($('#cem') || {}).value ? $('#cem').value.trim() : '', web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), rate: num($('#cra').value), tax: num($('#ctx').value),
-      quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
-      invStart: Math.max(1, Math.round(num($('#cis').value)) || 1001), estStart: Math.max(1, Math.round(num(($('#ces') || {}).value)) || 101), license: $('#cli').value.trim(), payNote: $('#cpn').value.trim(), privacy: $('#cpv').value.trim(),
-      wage: num($('#cwg').value) || '',
-      zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim() });
-    if ($('#cfee')) Object.assign(S.cfg, readPayFields());
-    if ($('#cpayday') && /^\d{4}-\d{2}-\d{2}$/.test($('#cpayday').value)) S.cfg.payday = $('#cpayday').value;
-    putCfg(); closeSheet(); toast('Settings saved.');
+    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), license: $('#cli').value.trim() });
+    putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
+  },
+  invcfgform: () => {
+    if (!isOwner()) return;
+    Object.assign(S.cfg, { rate: num($('#cra').value), tax: num($('#ctx').value), quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
+      invStart: Math.max(NUM_MIN, Math.round(num($('#cis').value)) || NUM_MIN), estStart: Math.max(NUM_MIN, Math.round(num($('#ces').value)) || NUM_MIN), payNote: $('#cpn').value.trim(), privacy: $('#cpv').value.trim(), wage: num($('#cwg').value) || '' });
+    putCfg(); back(); refreshSheet(); render(); toast('Invoice settings saved.');
+  },
+  teamcfgform: () => {
+    if (!isOwner()) return;
+    if ($('#cpayday') && /^\d{4}-\d{2}-\d{2}$/.test($('#cpayday').value)) { S.cfg.payday = $('#cpayday').value; putCfg(); toast('Payday saved.'); }
   }
 };
 
@@ -4158,6 +4273,7 @@ function startCloud(db) {
 }
 window.addEventListener('hashchange', () => { if (/type=recovery/.test(location.hash)) location.reload(); });
 async function start() {
+  applyTheme();
   if (/type=recovery/.test(location.hash + location.search)) { AUTH.mode = 'reset'; AUTH.recover = true; }   // a password reset link
   $('#mark').src = window.RP_MARK;
   AUTH.invite = readInvite(); if (AUTH.invite) { AUTH.mode = 'up'; setTimeout(() => showAuth(true), 0); }
