@@ -457,6 +457,7 @@ function payHandles() {
   if (!S.cfg.handles4) {   // Zelle, as registered with the bank
     S.cfg.handles4 = true;
     if (!(S.cfg.zelle || '').trim()) { S.cfg.zelle = '717-577-6929'; if (!(S.cfg.zelleName || '').trim()) S.cfg.zelleName = 'Mike Rowland Plumbing, LLC'; }
+    if (S.cfg.legal == null) S.cfg.legal = 'Mike Rowland Plumbing, LLC';
     if (!(S.cfg.license || '').trim()) S.cfg.license = 'CFC1432008';   // Florida certified plumbing contractor license
     setTimeout(putCfg, 0);
   }
@@ -659,7 +660,7 @@ function invList() {
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="ways" data-onlyowner>Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).filter(([k]) => k !== 'quote' || UI.invFilter === 'quote').map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="invq" type="search" placeholder="Search invoice #, customer, job" value="${esc(invQuery)}" autocomplete="off" aria-label="Search invoices"></div>
@@ -1099,6 +1100,9 @@ function invSheet(id) {
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
   return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}`) + `<div class="sb">${sqStatus(v)}
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
+    ${v.status === 'paid' || isVoid ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
+      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
+      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`} Send a friendly reminder with the balance and ways to pay.</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the customer says yes, approve it. The estimate becomes the invoice and its materials go on the job and the shopping list.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Approve: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Approve estimate</button>`}</div>` : ''}
@@ -1117,6 +1121,7 @@ function invSheet(id) {
       <div>${lines.map(l => lineRow(v, j, l)).join('') || `<p class="hint">No materials on this ${q ? 'quote' : 'invoice'}.</p>`}</div>
       ${anyShort ? `<div class="two" style="align-items:end"><div class="f" hidden><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${e}">Bought everything</button></div>` : ''}
     </div>
+    ${isVoid ? '' : `<details class="more" data-k="prev:${e}"${isOpen('prev:' + id, false) ? ' open' : ''}><summary>Preview what the customer sees</summary>${invoicePaper(v)}</details>`}
     ${(v.log || []).length ? `<details class="more" data-k="log:${e}"${isOpen('log:' + id, false) ? ' open' : ''}><summary>History</summary><div>${[...v.log].reverse().map(l => `<div class="hint">${esc(fmtLong(ymd(new Date(l.at))))} · ${esc(l.what)}</div>`).join('')}</div></details>` : ''}
     <div class="acts end">${q ? `<button class="btn d" data-act="delinv" data-id="${e}">Delete estimate</button>` : isVoid ? '<span class="hint">Voided. The number stays in your records and can’t be used again.</span>' : `<button class="btn d" data-act="voidinv" data-id="${e}">Void invoice</button>`}</div>
     ${!q && !isVoid ? '<p class="hint" style="text-align:right">Invoices are voided, not deleted, so your numbering has no gaps.</p>' : ''}
@@ -1299,7 +1304,7 @@ function docModel(v) {
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
     terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null, tiles: payWays(c, v.num, true),
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
-    foot: [c.company, c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
+    foot: [c.legal && c.legal !== c.company ? `${c.legal} dba ${c.company}` : c.company, c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
 function invoicePaper(v) {
   const m = docModel(v), { j, q, c } = m, tr = ([a, b], cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(a)}</td><td class="r">${esc(b)}</td></tr>`;
@@ -1348,24 +1353,30 @@ const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the brow
 const canDL = () => !!DL || NATIVE_DL;
 const canSend = () => NATIVE_DL && typeof navigator.canShare === 'function';
 const NO_PDF = 'PDF download isn’t available in this view. Copy it as text, or screenshot the sheet above.';
-function shareInvoice(id) {
-  if (canDL()) loadJsPDF().catch(() => {});   // have the PDF library ready so Send PDF runs inside the tap
+/* Share: one tap opens the phone's share menu with the PDF attached and the message filled in.
+   If that can't happen right away (no share menu here, PDF tools still loading, or a card pay link still being made),
+   a short Send sheet opens instead. Editing stays on the invoice itself. */
+const invSubject = v => `${S.cfg.company} ${isQuote(v) ? 'estimate' : !isQuote(v) && v.status === 'paid' ? 'paid receipt, invoice' : 'invoice'}${v.num ? ' ' + numTxt(v.num) : ''}`;
+function shareInvoice(id, btn) {
+  const v = invById(id); if (!v) return;
+  if (canDL()) loadJsPDF().catch(() => {});
+  const waitSq = sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id);
+  if (btn && canSend() && window.jspdf && !waitSq && v.status !== 'void') return A.sendinv(btn);
   openSheet(() => {
     const v = invById(id); if (!v) return gone('Invoice');
-    const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), msg = invMessage(v), body = encodeURIComponent(msg), what = q ? 'quote' : 'invoice';
-    const paid = !q && v.status === 'paid';
+    const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), body = encodeURIComponent(invMessage(v));
+    const first = j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer', email = cust.email || '';
     if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
-    return sheetHead(q ? 'Send estimate' : paid ? 'Send paid receipt' : 'Send invoice') + `<div class="sb">${paid || v.status === 'void' ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
-      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
-      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${what}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}${sqStatus(v)}${invoicePaper(v)}
-    <div class="acts">${canSend() ? `<button class="btn p" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Send PDF</button>` : ''}${canDL() ? `<button class="btn${canSend() ? '' : ' p'}" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as text</button></div>
-    <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : canSend() ? `Send PDF opens your phone’s share menu with the ${what} attached, ready for Messages or Mail.` : `Download the PDF, then attach it to a text or email.`}</p>
-    <div class="box"><h3>Message to go with it</h3>
-      <div class="f"><textarea id="invmsg" rows="6" aria-label="Message to the customer">${esc(msg)}</textarea></div>
-      <div class="acts"><button class="btn" data-act="copymsg">Copy message</button>${tel ? `<a class="btn" href="sms:${esc(tel)}?&body=${body}">Text ${esc(j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer')}</a>` : ''}<a class="btn" href="mailto:${esc(cust.email || '')}?subject=${encodeURIComponent(`${S.cfg.company} ${paid ? 'paid receipt, invoice' : what}${v.num ? ' ' + numTxt(v.num) : ''}`)}&body=${body}">Email</a></div>
-      <p class="hint">Text and Email open with this message filled in. ${cust.email ? '' : 'Add the customer’s email under Customers and it fills in here. '}Attach the PDF there, or use Send PDF where your phone offers it.</p></div>
+    return sheetHead(q ? 'Send Estimate' : 'Send Invoice') + `<div class="sb">
+      <p class="hint">${esc(invSubject(v))} for ${esc(j.customer || 'the customer')}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
+      ${canSend() ? `<button class="btn p big wide" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Share PDF</button>
+      <p class="hint">Opens your iPhone share menu with the PDF attached and the message filled in. Pick Mail or Messages, then pick ${esc(first)}.</p>` : ''}
+      <div class="two">${email ? `<a class="btn big" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${body}">Email ${esc(first)}</a>` : ''}${tel ? `<a class="btn big" href="sms:${esc(tel)}?&body=${body}">Text ${esc(first)}</a>` : ''}</div>
+      ${email || tel ? `<p class="hint">Email and Text go straight to ${esc(first)} with the message and pay link filled in, but without the PDF. iPhone only attaches files through the share menu.</p>` : ''}
+      <div class="acts">${canDL() ? `<button class="btn" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as Text</button></div>
+      <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
     </div>`;
-  });
+  }, { live: true, tag: 'send' });
 }
 
 /* ================= inventory: locations, items, lists ================= */
@@ -1548,15 +1559,18 @@ function paintSlot(el) {
 document.addEventListener('input', e => paintSlot(e.target)); document.addEventListener('change', e => paintSlot(e.target));
 const readPayFields = () => ({ cardFee: ($('#cfee') || {}).value != null ? $('#cfee').value.trim() : S.cfg.cardFee, zelle: $('#czl').value.trim(), zelleName: ($('#czn') || {}).value ? $('#czn').value.trim() : '', venmo: $('#cvm').value.trim(), cashapp: $('#cca').value.trim(), checkTo: $('#cck').value.trim(), checkMail: $('#ccm').value.trim(), cash: true, payOff: Object.fromEntries(['card', 'check', 'cash', 'cashapp', 'venmo', 'zelle'].map(k => [k, !!$('#pon-' + k) && !$('#pon-' + k).checked]).filter(x => x[1])) });
 /* Erasing everything needs the owner's password (or typing ERASE where there are no accounts). */
-function doWipe() { replaceAll(freshData(S.flat.length ? S.flat : tplServices(), { ...S.cfg })); UI.loc = 'all'; closeSheet(); toast('Jobs, invoices, customers, stock and time cards cleared. Services and settings kept.'); }
-function wipeSheet() {
-  const acct = !!(SB.client && SB.session);
-  openSheet(() => sheetHead('Clear All Data') + `<form class="sb" id="wipeform">
-    <p class="hint">This permanently erases every job, invoice, estimate, customer, inventory item, photo and time card, for everyone on the team. Your settings, services, crew records and tax records (expenses, mileage and paychecks) stay. It can’t be undone, so download a backup first if you might need anything.</p>
+function doWipe() { if (WIPE.k === 'services') { const n = S.flat.length; [...S.flat].forEach(f => drop('flat', f.id)); S.cfg.tplSeeded = true; putCfg(); closeSheet(); render(); toast(`${plural(n, 'service')} deleted. Add your own under Directory, Services.`); return; }
+  replaceAll(freshData(S.flat, { ...S.cfg })); UI.loc = 'all'; closeSheet(); toast('Jobs, invoices, customers, stock and time cards cleared. Services and settings kept.'); }
+const WIPE = { k: 'all' };
+function wipeSheet(k) {
+  const acct = !!(SB.client && SB.session); WIPE.k = k === 'services' ? 'services' : 'all';
+  const svc = WIPE.k === 'services';
+  openSheet(() => sheetHead(svc ? 'Delete All Services' : 'Clear All Data') + `<form class="sb" id="wipeform">
+    ${svc ? `<p class="hint">This permanently deletes all ${plural(S.flat.length, 'service')} in Directory, Services, so you can add your own from scratch. Jobs and invoices you already made keep their line items. It can’t be undone.</p>` : ''}<p class="hint"${svc ? ' hidden' : ''}>This permanently erases every job, invoice, estimate, customer, inventory item, photo and time card, for everyone on the team. Your settings, services, crew records and tax records (expenses, mileage and paychecks) stay. It can’t be undone, so download a backup first if you might need anything.</p>
     ${acct ? `<div class="f"><label for="wipepass">Your password <b>*</b></label><input id="wipepass" type="password" autocomplete="current-password"><span class="hint">The password you sign in with as ${esc(SB.session.user.email || '')}.</span></div>`
       : `<div class="f"><label for="wipepass">Type ERASE to confirm <b>*</b></label><input id="wipepass" autocomplete="off" autocapitalize="characters"></div>`}
     <p class="hint err" id="wipemsg"></p>
-    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn d" type="submit">Erase Everything</button></div></form>`, { form: true });
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn d" type="submit">${svc ? 'Delete All Services' : 'Erase Everything'}</button></div></form>`, { form: true });
 }
 function waysSheet() {
   openSheet(() => sheetHead('Ways to Pay') + `<form class="sb" id="waysform"><p class="hint">These print in the Ways to Pay card on every unpaid invoice and in the text or email message. Uncheck On invoices to hide one.</p>
@@ -1802,12 +1816,12 @@ async function download(btn, build, filename) {
   if (btn.isConnected) btn.disabled = false;
 }
 /* Hand a PDF to the phone's own share menu (Messages, Mail), falling back to a plain download. */
-async function sendFile(btn, build, filename, text) {
+async function sendFile(btn, build, filename, text, title) {
   const msg = $('#dlmsg'), say = s => { if (msg && msg.isConnected) msg.textContent = s; }, name = filename.replace(/[^\w.-]+/g, '-');
   btn.disabled = true;
   try {
     const blob = await build(), file = new File([blob], name, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name, text }); say('Handed to your share menu.'); }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: title || name, text }); say('Handed to your share menu.'); }
     else { btn.disabled = false; return download(btn, async () => blob, name); }
   } catch (e) { say(e && e.name === 'AbortError' ? 'Cancelled.' : 'Couldn’t open the share menu here. Use Download PDF instead.'); }
   if (btn.isConnected) btn.disabled = false;
@@ -3409,7 +3423,7 @@ function settings() {
 function setAccount() {
   openSheet(() => {
     const m = me(), owner = isOwner(), rec = owner ? {} : team().find(x => x.id === m.id) || {}, pr = profileOf(m.id), c = S.cfg;
-    const name = owner ? c.owner || m.name : pr.name || m.name, phone = owner ? c.ownerPhone || '' : pr.phone || phoneOf(rec), addr = owner ? c.ownerAddress || '' : pr.address || rec.address || '';
+    const name = owner ? c.owner || m.name : pr.name || m.name, phone = pr.phone || (owner ? c.ownerPhone || '' : phoneOf(rec)), addr = pr.address || (owner ? c.ownerAddress || '' : rec.address || '');
     const signIn = SB.session ? SB.session.user.email || '' : '', added = owner ? (SB.me && SB.me.joined_at ? ymd(new Date(SB.me.joined_at)) : '') : rec.joinedOn || rec.invitedOn || (SB.me && SB.me.joined_at ? ymd(new Date(SB.me.joined_at)) : '');
     return sheetHead('Account') + `<form class="sb" id="acctform">
       <div class="f"><label for="acname">Name</label><input id="acname" data-keep value="${esc(name)}" autocomplete="name"></div>
@@ -3436,7 +3450,8 @@ function setBiz() {
   const c = S.cfg;
   openSheet(() => sheetHead('Business Info') + `<form class="sb" id="bizform">
     <div class="box"><h3>Business</h3>
-      <div class="two stack"><div class="f"><label for="cco">Company</label><input id="cco" value="${esc(c.company)}"></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
+      <div class="f"><label for="clegal">Legal business name</label><input id="clegal" value="${esc(c.legal || '')}" placeholder="Mike Rowland Plumbing, LLC" autocomplete="off"><span class="hint">As registered with the state. Prints in the footer of estimates and invoices.</span></div>
+      <div class="two stack"><div class="f"><label for="cco">Trade name (DBA)</label><input id="cco" value="${esc(c.company)}" autocomplete="off"><span class="hint">The name customers see.</span></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
@@ -3477,7 +3492,7 @@ function setData() {
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
       <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
-      <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipeask">Clear all data</button></div></div>
+      <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipeask" data-k="services">Delete all services</button><button type="button" class="btn d" data-act="wipeask">Clear all data</button></div></div>
     <p class="hint">Clearing data asks for your password first. Only the owner can see this page.</p>
   </div>`, { live: true, tag: 'data' });
 }
@@ -3558,7 +3573,7 @@ const A = {
     logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
   },
   voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
-  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`, ($('#invmsg') || {}).value || invMessage(v)); },
+  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`, invMessage(v), invSubject(v)); },
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
@@ -3651,7 +3666,7 @@ const A = {
   pdfrestock: el => download(el, restockPDF, `Rowland-Plumbing-restock-${restockName()}.pdf`),
   copyrestock: () => copyText(restockText(), 'Restock list copied.'),
   newjob: el => jobForm(null, el.dataset.cust, el.dataset.day), editjob: el => jobForm(el.dataset.id), job: el => openJob(el.dataset.id),
-  newinv: el => isStaff() && invForm(null, el.dataset.job), editinv: el => isStaff() && invForm(el.dataset.id), inv: el => isStaff() && openInv(el.dataset.id), shareinv: el => shareInvoice(el.dataset.id),
+  newinv: el => isStaff() && invForm(null, el.dataset.job), editinv: el => isStaff() && invForm(el.dataset.id), inv: el => isStaff() && openInv(el.dataset.id), shareinv: el => shareInvoice(el.dataset.id, el),
   newloc: () => locForm(), editloc: el => locForm(el.dataset.id), newitem: () => itemForm(), item: el => itemForm(el.dataset.id),
   jobfilter: el => { UI.jobFilter = el.dataset.k; saveUI(); render(); },
   invfilter: el => { UI.invFilter = el.dataset.k; saveUI(); render(); },
@@ -3758,7 +3773,7 @@ const A = {
   pdfbiz: el => download(el, businessPDF, 'Rowland-Plumbing-services.pdf'),
   copybiz: () => copyText($('#bizmsg').value, 'Message copied. Paste it into a text or email.'),
   loadsample: el => { if ((S.jobs.length || S.items.length) && !sure(el, 'Tap again to replace everything')) return; replaceAll(sampleData()); cloudEmpty = false; closeSheet(); toast('Sample data loaded.'); },
-  wipeask: () => isOwner() && wipeSheet(),
+  wipeask: el => isOwner() && wipeSheet(el && el.dataset.k),
   startfresh: () => { replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); cloudEmpty = false; UI.loc = 'all'; render(); toast('Ready for your first real job.'); }
 };
 
@@ -3964,14 +3979,14 @@ const F = {
   acctform: () => {
     const name = $('#acname').value.trim(), phone = $('#acphone').value.trim(), address = $('#acaddr').value.trim();
     if (!name) { $('#acname').focus(); return; }
-    if (isOwner()) { S.cfg.owner = name; putCfg(); }
+    if (isOwner()) { Object.assign(S.cfg, { owner: name, ownerPhone: phone, ownerAddress: address }); putCfg(); }
     put('profiles', { ...profileOf(meId()), id: meId(), name, phone, address, ts: Date.now() });
     back(); refreshSheet(); render(); toast('Account saved.');
   },
   bizform: () => {
     if (!isOwner()) return;
     const web = $('#cwe').value.trim();
-    Object.assign(S.cfg, { company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), license: $('#cli').value.trim() });
+    Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), license: $('#cli').value.trim() });
     putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
   },
   invcfgform: () => {
