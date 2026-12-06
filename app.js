@@ -85,7 +85,7 @@ const QUOTE_TERMS = 'This estimate covers the work and materials listed. Materia
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
 const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 card fee applies.', STRIPE_PLACEHOLDER = 'https://buy.stripe.com/test_rowlandplumbing';
 const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
-const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos'];
+const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos', 'buys'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], cfg: { ...DEF_CFG } };
 
@@ -507,10 +507,8 @@ function vHome() {
   const openInv = S.invoices.filter(v => v.status !== 'paid' && v.status !== 'void' && !isQuote(v)).sort((a, b) => (a.due || '').localeCompare(b.due || '')).slice(0, 4);
   const need = toBuy(), low = lowStock();
 
-  const jobRow = j => { const p = progress(j); return `<button class="row" data-act="job" data-id="${esc(j.id)}">
-    <span class="when">${esc(fmtTime(j.start) || 'Any time')}<small>${esc(shortDay(j.start))}</small></span>
-    <span class="grow"><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}</span>${(j.crew || []).length ? `<span class="s" data-adv>Crew: ${esc(j.crew.join(', '))}</span>` : ''}<span data-adv>${pipe(p.pct)}</span></span>
-    <span class="pill ${esc(j.status)}" data-adv>${p.pct}%</span><span class="chev" data-simple aria-hidden="true">›</span></button>`; };
+  const jobRow = j => { const p = progress(j); return `<button class="row jrow" data-act="job" data-id="${esc(j.id)}">${jobSum(j)}
+    ${(j.crew || []).length ? `<span class="s" data-adv>Crew: ${esc(j.crew.join(', '))}</span>` : ''}<span data-adv>${pipe(p.pct)}</span></button>`; };
   const needRow = n => `<button class="row" data-act="shopping"><span class="grow"><span class="t">${esc(n.name)}${n.size ? `, ${esc(szTxt(n.size))}` : ''}</span><span class="s">For ${esc(n.jobs.join(', '))}</span></span>
     <span class="rt num"><b class="lowdot">Buy ${n.short}</b><span class="s">have ${n.have} of ${n.qty}</span></span></button>`;
   const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}${i.size ? `, ${esc(szTxt(i.size))}` : ''}</span><span class="s">${esc(whereOf(i))}</span></span>
@@ -568,13 +566,22 @@ function bizCard() {
 }
 
 const JOB_FILTERS = { all: ['All', () => true], open: ['Active', isLive], unsched: ['Open', j => j.status === 'open'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'] };
+/* Job summary used on Home and Jobs. Left: status, service, customer, address. Right: date and time, invoice number and status. */
+function invTag(j) {
+  const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
+  if (!v) return '<span class="ist none" data-owner><i></i>No invoice</span>';
+  const st = invState(v), late = !isQuote(v) && isOverdue(v), cls = isQuote(v) ? 'est' : st === 'paid' ? 'ok' : st === 'void' ? 'none' : 'due';
+  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? '#' + v.num : 'Invoice')} • ${isQuote(v) ? 'Not approved' : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
+}
+function jobSum(j) {
+  const when = j.start ? `<b>${esc(shortDay(j.start))}</b>${fmtTime(j.start) ? `<span>${esc(fmtTime(j.start))}</span>` : ''}` : '<b class="mute">Not scheduled</b>';
+  return `<span class="jsum"><span class="jl"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span><span class="tt">${esc(j.title)}</span><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span class="m">${esc(j.address)}</span>` : ''}</span>
+    <span class="jr"><span class="jw">${when}</span>${invTag(j)}</span></span>`;
+}
 function jobCard(j) {
   const p = progress(j), invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs[0], crew = j.crew || [];
   return `<button class="card job" data-act="job" data-id="${esc(j.id)}">
-    <span class="jtop"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span>${v ? `<span class="pill ${invState(v)}">${isQuote(v) ? 'Estimate' : esc(v.num ? '#' + v.num : 'Invoice')} · ${usd0(invTotals(v).total)}${isQuote(v) ? '' : ' ' + INV_STATUS[invState(v)]}</span>` : '<span class="pill">No invoice</span>'}</span>
-    <span class="tt">${esc(j.title)}</span>
-    <span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span class="m">${esc(j.address)}</span>` : ''}
-    <span class="m">${esc(jobSpan(j))}</span>
+    ${jobSum(j)}
     <span data-adv>${pipe(p.pct)}</span>
     <span class="pmeta" data-adv><span><b>${p.pct}%</b> done</span><span>${p.doneCount} of ${plural(p.count, 'task')}</span></span>
     <span class="jfoot" data-adv><span class="crew">${crew.map(c => `<span class="av">${esc(initials(c))}</span>`).join('')}</span><span class="m">${esc(crew.join(', ') || 'No crew assigned')}</span></span>
@@ -590,7 +597,7 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
   const cal = UI.jobView === 'calendar', calHtml = cal ? vCalendar() : '';
-  return `${pageHead('Jobs', `<button class="btn p" data-act="newjob"${cal ? ` data-day="${esc(UI.calDay || today())}"` : ''}>${ICON.plus}New Job</button>`)}
+  return `${pageHead('Jobs', `${cal ? `<button class="btn" data-act="newtodo" data-day="${esc(UI.calDay || today())}">${ICON.plus}Reminder</button>` : ''}<button class="btn p" data-act="newjob"${cal ? ` data-day="${esc(UI.calDay || today())}"` : ''}>${ICON.plus}New Job</button>`)}
   <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${!cal}">List</button><button data-act="jobview" data-k="calendar" aria-pressed="${cal}">Calendar</button></div>
   ${cal ? calHtml : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
@@ -600,21 +607,28 @@ function vJobs() {
 const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState(v) === 'unpaid'], quote: ['Estimates', v => isQuote(v)], paid: ['Paid', v => v.status === 'paid'], void: ['Voided', v => v.status === 'void'] };
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
-  const main = `<span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')} <span class="pill ${s === 'unpaid' && isOverdue(v) ? 'overdue' : s}">${s === 'unpaid' && isOverdue(v) ? 'Past due' : INV_STATUS[s]}</span></span>
-    ${j && j.customer ? `<span class="s ijob">${esc(j.title)}</span>` : ''}
-    <span class="s">${esc(invLabel(v))}: ${v.status === 'void' ? 'voided, kept for your records' : v.status === 'paid' ? 'paid ' + esc(fmtDay(v.paidOn || v.date)) : (isQuote(v) ? 'valid until ' : isOverdue(v) ? 'past due since ' : 'due ') + esc(fmtDay(v.due)) + (!isQuote(v) && (v.payments || []).length ? `, ${usd(invTotals(v).balance)} left` : '')}</span></span>
+  const late = s === 'unpaid' && isOverdue(v), cls = isQuote(v) ? 'est' : s === 'paid' ? 'ok' : s === 'void' ? 'none' : 'due';
+  const main = `<span class="grow"><span class="ist ${cls}"><i></i>${esc(v.num ? '#' + v.num : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? 'Not approved' : INV_STATUS[s]}</span>
+    <span class="t">${esc(j ? j.customer || 'No customer' : 'Job removed')}</span>
+    ${j ? `<span class="s ijob">${esc(j.title)}</span>` : ''}</span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
   if (!withShare) return `<button class="row" data-act="inv" data-id="${esc(v.id)}">${main}</button>`;
   return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button><button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button></div>`;
 }
+let invQuery = '';
+function invList() {
+  const q = invQuery.trim().toLowerCase().replace(/^#/, '');
+  const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).filter(v => { if (!q) return true; const j = jobById(v.jobId) || {}; return [v.num, j.customer, j.title, j.address].join(' ').toLowerCase().includes(q); }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
+  return list.map(v => invRow(v, true)).join('') || `<div class="empty">${q ? 'No invoices match that search.' : S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`;
+}
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
-  const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button>`, `<button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
-  <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
-  <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
+  <div class="seg">${Object.entries(INV_FILTERS).filter(([k]) => k !== 'quote' || UI.invFilter === 'quote').map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
+  <div class="search">${ICON.search}<input id="invq" type="search" placeholder="Search invoice #, customer, job" value="${esc(invQuery)}" autocomplete="off" aria-label="Search invoices"></div>
+  <div class="list" id="invlist">${invList()}</div>
   <p class="hint" style="margin-top:12px">Send an estimate the customer can sign, turn it into the invoice with one tap, record deposits and payments, and pull an Excel or PDF report for tax time under Reports.</p>`;
 }
 
@@ -668,20 +682,26 @@ function dirCustomers() {
 function dirInventory() {
   UI.loc = 'all';
   const items = S.items, value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
-  return `<div class="tools"><button class="btn" data-act="pricebook">Price Book</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
+  return `<div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
+  <div class="tools"><button class="btn" data-act="pricebook">Price Book</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
   <div class="sum"><div><b>${items.length}</b><span>${items.length === 1 ? 'item' : 'items'}</span></div><div><b>${usd0(value)}</b><span>stock value</span></div><div><b${low ? ' class="lowdot"' : ''}>${low}</b><span>running low</span></div></div>
-  <div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
   <div id="itemlist">${itemGroups()}</div>`;
 }
 
 /* ================= services: what Rowland Plumbing offers ================= */
 const svcMatCost = f => (f.mats || []).reduce((a, m) => a + num(m.qty) * (num(m.cost) || priceOf(m.name, m.size)), 0);
-function dirServices() {
-  const list = sortedFlat();
-  return `<div class="list">${list.map(f => { const mc = svcMatCost(f); return `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>
+let svcQuery = '';
+function svcList() {
+  const q = svcQuery.trim().toLowerCase(), list = sortedFlat().filter(f => !q || [f.name, f.note, ...(f.tasks || []).map(t => t.name), ...(f.mats || []).map(m => m.name)].join(' ').toLowerCase().includes(q));
+  if (q && !list.length) return '<div class="empty">No services match that search.</div>';
+  return list.map(f => { const mc = svcMatCost(f); return `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>
     <span class="s">${esc([num(f.hrs) ? durTxt(f.hrs) + ' typical' : '', (f.mats || []).length ? plural(f.mats.length, 'material') : '', f.note || ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span>
     <span class="rt num"><b>${usd(f.price)}</b>${mc ? `<span class="s">materials about ${usd0(mc)}</span>` : ''}</span></button>`; }).join('')
-    || '<div class="empty">No services yet. Tap + New Service to add what you offer, like Water heater replacement or Drain cleaning.</div>'}</div>
+    || '<div class="empty">No services yet. Tap + New Service to add what you offer, like Water heater replacement or Drain cleaning.</div>';
+}
+function dirServices() {
+  return `<div class="search">${ICON.search}<input id="svcq" type="search" placeholder="Search services, tasks, materials" value="${esc(svcQuery)}" autocomplete="off" aria-label="Search services"></div>
+  <div class="list" id="svclist">${svcList()}</div>
   <p class="hint" style="margin-top:10px">Your typical price for each service. Add one to an estimate or invoice in a tap under Other charges.</p>`;
 }
 let SVC = null;
@@ -726,7 +746,13 @@ function openSheet(renderFn, opts = {}) {
   el.innerHTML = renderFn(); el.scrollTop = 0;
   $('#scrim').classList.add('open'); document.body.classList.add('locked');
   el.focus({ preventScroll: true });
+  // iPhone Safari can land a newly opened sheet partway down. Always start at the top unless the person has already scrolled.
+  const depth = STACK.length; SHEET_TOUCHED = false;
+  const top = () => { if (STACK.length === depth && !SHEET_TOUCHED) el.scrollTop = 0; };
+  requestAnimationFrame(top); setTimeout(top, 120); setTimeout(top, 400);
 }
+let SHEET_TOUCHED = false;
+['touchstart', 'wheel', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.target && e.target.closest && e.target.closest('#sheet')) SHEET_TOUCHED = true; }, { passive: true, capture: true }));
 /* Repaint a live sheet after data changes, keeping what the person is typing. */
 function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); el.scrollTop = y; } }
 /* A <select> whose picker is open would be thrown away by a repaint, losing the choice. Hold repaints until it closes. */
@@ -972,7 +998,7 @@ function jobForm(id, custId, day) {
     <div class="f"><label for="jstart">When</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave it blank to schedule later.</span></div>
     <details class="more" data-k="jobmore"${ex ? ' open' : ''}><summary>More details</summary><div>
       <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"></div>
-      <div class="two stack"><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" value="${esc(j.phone)}" autocomplete="off"></div><div class="f"><label for="jaddr">Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div></div>
+      <div class="two stack"><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(j.phone) || j.phone || "")}" autocomplete="off"></div><div class="f"><label for="jaddr">Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div></div>
       <div class="f"><label for="jdesc">What’s going on</label><textarea id="jdesc" placeholder="What’s wrong and what are we doing about it?">${esc(j.desc)}</textarea></div>
       <div class="two"><div class="f"><label for="jstat">Status</label><select id="jstat">${options(Object.entries(JOB_STATUS), jobAuto({ ...j }).status)}</select></div><div class="f"><label for="jend">Ends</label><input id="jend" type="datetime-local" value="${esc(j.end)}"></div></div>
       <input type="hidden" id="jloc" value="${esc(j.loc || (sortedLocs()[0] || {}).id || '')}">
@@ -1239,7 +1265,7 @@ function invoicePaper(v) {
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
     ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
-    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span>${w.link ? `<a href="${esc(w.link)}" target="_blank" rel="noopener"${w.label ? ' class="paybtn"' : ''}>${esc(w.label || w.link.replace(/^https:\/\//, ''))}</a>` : ''}</div>`).join('')}</div></div>` : ''}
+    ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice #${esc(v.num)} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => w.link ? `<a class="ptile tap" href="${esc(w.link)}" target="_blank" rel="noopener"><b>${esc(w.k)}</b><span>${esc(w.v)}</span><span class="${w.label ? 'paybtn' : 'plink'}">${esc(w.label || w.link.replace(/^https:\/\//, ''))}</span></a>` : `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span></div>`).join('')}</div></div>` : ''}
     ${(() => { const pt = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : ''; const rows = [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', pt], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]].filter(r => r[1]);
       return rows.length ? `<div class="defs">${rows.map(([l, t]) => `<div class="def"><b>${l}</b><span>${esc(t)}</span></div>`).join('')}</div>` : ''; })()}
     ${q ? `<div><div class="k">Acceptance</div>I accept this estimate and authorize the work described above.
@@ -1424,7 +1450,11 @@ function shoppingSheet() {
 }
 /* ================= shopping cart ================= */
 /* What open jobs need plus what's running low. Check an item off as it's picked up and it goes into inventory. */
-const CART = { got: [] };
+const CART = { view: 'need' };
+/* What was bought, kept online so everyone sees the last 10 days on the Bought side of the cart. */
+const BOUGHT_DAYS = 10;
+const buysRecent = () => (Array.isArray(S.buys) ? S.buys : []).filter(b => b.on >= addDays(-BOUGHT_DAYS)).sort((a, b) => num(b.ts) - num(a.ts));
+const logBuy = (g, why, jobs) => put('buys', { id: uid(), ts: Date.now(), on: today(), name: g.name, size: g.size || '', unit: g.unit || 'ea', qty: g.qty, loc: g.loc, why, jobs: jobs || [], by: meId(), byName: me().name });
 function cartLists() {
   const need = toBuy(), keys = new Set(need.map(n => n.key));
   const low = lowStock().filter(i => !keys.has(keyOf(i.name, i.size)));
@@ -1433,20 +1463,29 @@ function cartLists() {
 const cartCount = () => { const { need, low } = cartLists(); return need.length + low.length; };
 const cartId = k => 'cq-' + k.replace(/[^a-z0-9]/gi, '_');
 function cartSheet() {
+  CART.view = 'need';
   openSheet(() => {
     const { need, low } = cartLists(), any = need.length || low.length;
     const row = (k, name, sub, qty, unit, cost) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
       <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span>
       <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="0.01" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
-    return sheetHead('Shopping cart') + `<div class="sb">
-    <p class="hint">Check items off as you pick them up. Change the amount first if you bought more or less, and it goes straight into inventory.</p>
+    const got = buysRecent(), nNeed = need.length + low.length;
+    const seg = `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view !== 'got'}">To Buy <span class="c">${nNeed}</span></button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought <span class="c">${got.length}</span></button></div>`;
+    if (CART.view === 'got') {
+      const days = new Map(); got.forEach(g => { if (!days.has(g.on)) days.set(g.on, []); days.get(g.on).push(g); });
+      return sheetHead('Shopping cart') + `<div class="sb">${seg}
+      <p class="hint">Everything checked off in the last ${BOUGHT_DAYS} days. Undo takes it back out of inventory and puts it back on the To Buy list.</p>
+      ${[...days.entries()].map(([d, list]) => `<div class="box"><h3>${esc(nearDay(d) || fmtDay(d))} <span class="hint">${list.length}</span></h3>${list.map(g => `<div class="mline"><div class="tx"><div class="t">✓ ${esc(g.name)}${g.size ? ', ' + esc(szTxt(g.size)) : ''}</div><div class="s">${esc(g.qty)} ${esc(g.unit || 'ea')} into ${esc(locName(g.loc))}${g.jobs && g.jobs.length ? ' · for ' + esc(g.jobs.join(', ')) : ''}${g.byName ? ' · ' + esc(firstName(g.byName)) : ''}</div></div><div class="mact"><button class="btn sm" data-act="cartundo" data-id="${esc(g.id)}">Undo</button></div></div>`).join('')}</div>`).join('') || `<div class="empty">Nothing bought in the last ${BOUGHT_DAYS} days.</div>`}
+    </div>`;
+    }
+    return sheetHead('Shopping cart') + `<div class="sb">${seg}
+    <p class="hint">Check items off as you pick them up. Change the amount first if you bought more or less. It goes straight into inventory and moves to Bought.</p>
     ${need.length ? `<div class="box"><h3>Needed for jobs <span class="hint">${need.length}</span></h3>
       <div class="f" hidden><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
       <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(szTxt(n.size)) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
     ${low.length ? `<div class="box"><h3>Running low <span class="hint">${low.length}</span></h3>
       <div class="clist">${low.map(i => row('low:' + i.id, i.name, esc([szTxt(i.size), whereOf(i), stockText(i)].filter(Boolean).join(' · ')), restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
     ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
-    ${CART.got.length ? `<div class="box"><h3>Picked up</h3>${CART.got.map((g, i) => `<div class="mline"><div class="tx"><div class="t">✓ ${esc(g.name)}</div><div class="s">${esc(g.qty)} ${esc(g.unit || 'ea')} into ${esc(locName(g.loc))}</div></div><div class="mact"><button class="btn sm" data-act="cartundo" data-i="${i}">Undo</button></div></div>`).join('')}</div>` : ''}
     ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
   </div>`;
   }, { live: true });
@@ -1549,7 +1588,7 @@ async function invoicePDF(v) {
       doc.setFillColor(255, 255, 255); doc.setDrawColor(222, 227, 236); doc.roundedRect(x, y, tw, rowsH[row], 6, 6, 'FD');
       k.font('bold', 10, INK); k.text(t.w.k, x + 8, y + 15);
       k.font('normal', 8.5, GREY); t.lines.forEach((ln, j) => k.text(ln, x + 8, y + 28 + j * 11));
-      if (t.link.length) { k.font('normal', 8.5, NAVY); t.link.forEach((ln, j) => doc.textWithLink(ln, x + 8, y + 28 + (t.lines.length + j) * 11, { url: t.w.link })); }
+      if (t.link.length) { k.font('normal', 8.5, NAVY); t.link.forEach((ln, j) => k.text(ln, x + 8, y + 28 + (t.lines.length + j) * 11)); doc.link(x, y, tw, rowsH[row], { url: t.w.link }); }   // the whole tile is the tap target
     });
     k.y = top + cardH + 16;
   }
@@ -1662,8 +1701,8 @@ let custQuery = '';
 function custList() {
   const q = custQuery.trim().toLowerCase();
   const list = allCustomers().filter(c => !q || [c.name, c.phone, c.email, c.address, ...custJobs(c).map(j => j.address)].join(' ').toLowerCase().includes(q));
-  return list.map(c => { const s = custStats(c); return `<button class="row" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${esc([c.phone, c.address].filter(Boolean).join(' · ') || 'No contact details yet')}</span></span>
-    <span class="rt num"><b>${plural(s.jobs.length, 'job')}</b><span class="s">${s.unpaid ? `<span class="lowdot">${usd0(s.unpaid)} unpaid</span>` : usd0(s.billed) + ' billed'}</span></span></button>`; }).join('')
+  return list.map(c => { const s = custStats(c), ph = fmtPhone(c.phone) || c.phone; return `<button class="row crow" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span>${ph ? `<span class="s">${esc(ph)}</span>` : ''}${c.address ? `<span class="s">${esc(c.address)}</span>` : ''}${!ph && !c.address ? '<span class="s">No contact details yet</span>' : ''}</span>
+    <span class="rt num"><b>${plural(s.jobs.length, 'job')}</b><span class="s${s.unpaid ? ' lowdot' : ''}">Owed: ${usd(s.unpaid)}</span></span></button>`; }).join('')
     || `<div class="empty">${q ? 'No customers match that search.' : 'No customers yet. They’re added as you create jobs, or tap New customer.'}</div>`;
 }
 function customersSheet() {
@@ -1685,9 +1724,10 @@ function custSheet(id) {
       ${v ? `<span class="rt num"><b>${usd0(invTotals(v).total)}</b><span class="s">${INV_STATUS[invState(v)]}</span></span>` : ''}</button>`;
   };
   return sheetHead('<span data-no-tc>' + esc(c.name) + '</span>') + `<div class="sb">
-    <div class="box">
-      <div><b style="font-size:17px">${esc(c.name)}</b><div class="hint">${esc([c.phone, c.email].filter(Boolean).join(' · ') || 'No phone or email yet')}</div>${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
-      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">Directions</a>` : ''}<button class="btn sm" data-act="editcust" data-id="${esc(c.id)}">Edit</button></div>
+    <div class="box ctile">
+      <button class="btn sm cedit" data-act="editcust" data-id="${esc(c.id)}">Edit</button>
+      <div><b style="font-size:17px">${esc(c.name)}</b>${c.phone ? `<div class="hint">${esc(fmtPhone(c.phone) || c.phone)}</div>` : ''}${c.email ? `<div class="hint">${esc(c.email)}</div>` : ''}${!c.phone && !c.email ? '<div class="hint">No phone or email yet</div>' : ''}${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
+      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
@@ -1700,7 +1740,7 @@ function custForm(id) {
   const ex = id && custById(id), c = ex || { id: '', name: '', phone: '', email: '', address: '', notes: '' }, saved = ex && !ex.virtual;
   openSheet(() => sheetHead(ex ? 'Edit customer' : 'New customer') + `<form class="sb" id="custform" data-id="${esc(c.id)}">
     <div class="f"><label for="cname">Name <b>*</b></label><input id="cname" required maxlength="80" value="${esc(c.name)}" autocomplete="off"></div>
-    <div class="two stack"><div class="f"><label for="cphone">Phone</label><input id="cphone" type="tel" value="${esc(c.phone)}" autocomplete="off"></div><div class="f"><label for="cemail">Email</label><input id="cemail" type="email" value="${esc(c.email)}" autocomplete="off"></div></div>
+    <div class="two stack"><div class="f"><label for="cphone">Phone</label><input id="cphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}" autocomplete="off"></div><div class="f"><label for="cemail">Email</label><input id="cemail" type="email" value="${esc(c.email)}" autocomplete="off"></div></div>
     <div class="f"><label for="caddr">Main address</label><input id="caddr" value="${esc(c.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
     <div class="f"><label for="cnotes">Notes</label><textarea id="cnotes" placeholder="Gate code, pets, where the shutoff is, how they like to be reached">${esc(c.notes)}</textarea></div>
     <div class="acts end">${saved ? `<button type="button" class="btn d" data-act="delcust" data-id="${esc(c.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save customer</button></div>
@@ -2744,10 +2784,11 @@ async function onRestorePick(el) {
 }
 
 /* ================= month calendar ================= */
-const CAL_KIND = { job: 'Jobs', due: 'Invoices due', quote: 'Estimates expiring', paid: 'Payments in' };
+const CAL_KIND = { job: 'Jobs', todo: 'Tasks and reminders', due: 'Invoices due', quote: 'Estimates expiring', paid: 'Payments in' };
 function calItems(from, to) {
-  const out = {}, add = (d, k, x) => { if (d < from || d > to) return; (out[d] = out[d] || { job: [], due: [], quote: [], paid: [] })[k].push(x); };
+  const out = {}, add = (d, k, x) => { if (d < from || d > to) return; (out[d] = out[d] || { job: [], todo: [], due: [], quote: [], paid: [] })[k].push(x); };
   S.jobs.forEach(j => { if (!j.start || j.status === 'cancelled') return; let d = dayOf(j.start); const end = dayOf(j.end || j.start); for (let n = 0; d <= end && n < 62; n++, d = addDays(1, d)) add(d, 'job', j); });
+  todos().forEach(t => { if (t.due && todoSeen(t)) add(t.due.slice(0, 10), 'todo', t); });
   if (isStaff()) S.invoices.forEach(v => {
     const s = invState(v);
     if (isQuote(v)) { if (v.due) add(v.due, 'quote', v); }
@@ -2762,7 +2803,7 @@ function vCalendar() {
   const gridStart = new Date(y, m, 1 - first.getDay()), cells = Math.ceil((first.getDay() + days) / 7) * 7;
   const from = ymd(gridStart), to = addDays(cells - 1, from), items = calItems(from, to);
   if (!UI.calDay || UI.calDay.slice(0, 7) !== ymd(first).slice(0, 7)) UI.calDay = UI.calMonth === 0 ? today() : ymd(first);
-  const sel = UI.calDay, it = items[sel] || { job: [], due: [], quote: [], paid: [] };
+  const sel = UI.calDay, it = items[sel] || { job: [], todo: [], due: [], quote: [], paid: [] };
   const grid = [...Array(cells)].map((_, i) => {
     const d = addDays(i, from), x = items[d], out = d.slice(0, 7) !== ymd(first).slice(0, 7);
     const dots = x ? Object.keys(CAL_KIND).filter(k => x[k].length).map(k => `<i class="dot k-${k}"></i>`).join('') : '';
@@ -2774,15 +2815,16 @@ function vCalendar() {
     <span class="calmv"><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="-1" aria-label="Move ${esc(j.title)} a day earlier">‹</button><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="1" aria-label="Move ${esc(j.title)} a day later">›</button></span></div>`;
   const group = (k, html) => html ? `<div class="calg"><div class="k"><i class="dot k-${k}"></i>${CAL_KIND[k]}</div><div class="list">${html}</div></div>` : '';
   const agenda = group('job', it.job.sort(byStart).map(jobLine).join(''))
+    + group('todo', it.todo.sort(byDue).map(todoRow).join(''))
     + group('due', it.due.map(v => invRow(v)).join(''))
     + group('quote', it.quote.map(v => invRow(v)).join(''))
     + group('paid', it.paid.map(({ v, p }) => { const j = jobById(v.jobId); return `<button class="row" data-act="inv" data-id="${esc(v.id)}"><span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')}</span><span class="s">${esc(p.method || 'Payment')} on ${esc(invLabel(v))}</span></span><b class="amt num">${usd(p.amount)}</b></button>`; }).join(''));
   return `<div class="mhead"><button class="ib" data-act="calmonth" data-d="-1" aria-label="Previous month">‹</button><h2>${esc(first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</h2><button class="ib" data-act="calmonth" data-d="1" aria-label="Next month">›</button></div>
   ${UI.calMonth ? '<div class="mtoday"><button class="link" data-act="calmonth" data-d="0">Back to today</button></div>' : ''}
   <div class="month"><div class="wk">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<span>${w}</span>`).join('')}</div><div class="cells">${grid}</div></div>
-  <div class="legend">${Object.entries(CAL_KIND).filter(([k]) => k === 'job' || isStaff()).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
-  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2></div>
-  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button></div>`}</section>`;
+  <div class="legend">${Object.entries(CAL_KIND).filter(([k]) => k === 'job' || k === 'todo' || isStaff()).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
+  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2><button class="link" data-act="newtodo" data-day="${sel}">+ Reminder</button></div>
+  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button> or <button class="link" data-act="newtodo" data-day="${sel}">+ Reminder</button></div>`}</section>`;
 }
 
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
@@ -2934,7 +2976,7 @@ function inviteForm(id) {
   const roleSel = roleOf(INV) === 'Admin' ? 'Admin' : 'Crew';
   openSheet(() => sheetHead(ex ? 'Crew Member' : 'Add Crew Member') + `<form class="sb" id="inviteform">
     <div class="f"><label for="tmname">Name <b>*</b></label><input id="tmname" data-keep value="${esc(INV.name)}" placeholder="First and last name" autocomplete="off"></div>
-    <div class="two"><div class="f"><label for="tmphone">Phone</label><input id="tmphone" data-keep type="tel" inputmode="tel" value="${esc(phoneOf(INV))}" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="tmphone">Phone</label><input id="tmphone" data-keep type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(phoneOf(INV)) || phoneOf(INV))}" autocomplete="off"></div>
       <div class="f"><label for="tmemail">Email</label><input id="tmemail" data-keep type="email" inputmode="email" value="${esc(emailOf(INV))}" autocomplete="off"></div></div>
     <div class="f"><label for="tmaddr">Address</label><input id="tmaddr" data-keep value="${esc(INV.address || '')}" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="tmrole">Access</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select><span class="hint" id="tmrolehint">${esc(ROLE_HINT[roleSel])}</span></div>
@@ -3184,7 +3226,7 @@ function settings() {
       <p class="hint" id="viewhint">${viewHint()}</p></div>
     <div class="box"><h3>Business</h3>
       <div class="two stack"><div class="f"><label for="cco">Company</label><input id="cco" value="${esc(c.company)}"></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
-      <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" value="${esc(c.phone)}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
+      <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
     <div class="box"><h3>Invoicing</h3>
@@ -3226,6 +3268,13 @@ const A = {
   customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
   quotes: () => { UI.invFilter = 'quote'; saveUI(); go('invoices'); },
+  newpick: () => isStaff() && openSheet(() => sheetHead('New Estimate or Invoice') + `<div class="sb">
+    <p class="hint">Pick one to start.</p>
+    <button class="pick" data-act="pickquote"><b>Estimate</b><span>A price for the customer to approve first. Approve it later and it becomes the invoice.</span></button>
+    <button class="pick" data-act="pickinv"><b>Invoice</b><span>The work is done or agreed. Bill the customer now.</span></button>
+  </div>`, { tag: 'newpick' }),
+  pickquote: () => { closeSheet(); invForm(null, '', 'quote'); },
+  pickinv: () => { closeSheet(); invForm(null, ''); },
   newquote: el => isStaff() && invForm(null, el.dataset.job, 'quote'),
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
@@ -3442,11 +3491,12 @@ const A = {
   completeinv: el => completeAndInvoice(el.dataset.id),
   remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  cartview: el => { CART.view = el.dataset.v === 'got' ? 'got' : 'need'; refreshSheet(); },
   cartundo: el => {
-    const g = CART.got[+el.dataset.i]; if (!g) return;
+    const g = buysRecent().find(x => x.id === el.dataset.id); if (!g) return;
     const row = S.items.find(x => x.loc === g.loc && keyOf(x.name, x.size) === keyOf(g.name, g.size));
     if (row) { row.qty = round(Math.max(0, num(row.qty) - g.qty)); put('items', row); }
-    CART.got.splice(+el.dataset.i, 1); refreshSheet(); render(); toast('Undone.');
+    drop('buys', g.id); refreshSheet(); render(); toast('Undone. It’s back on the To Buy list.');
   },
   buyneed: el => { const n = toBuy().find(x => x.key === el.dataset.k); if (n) buy($('#buyloc').value, n, n.short); refreshSheet(); },
   copyshop: () => { const { need, low } = cartLists(); copyText(`${S.cfg.company} shopping list\n` + [...need.map(n => `- ${n.short} ${n.unit} ${n.name}${n.size ? ', ' + n.size : ''} (for jobs)`), ...low.map(i => `- ${restockQty(i)} ${i.unit || 'ea'} ${i.name}${i.size ? ', ' + i.size : ''} (restock ${locName(i.loc)})`)].join('\n'), 'Shopping list copied.'); },
@@ -3503,11 +3553,11 @@ const C = {
       if (!buy(loc, n, q)) { el.checked = false; return; }
       extra(S.items.find(x => x.loc === loc && keyOf(x.name, x.size) === n.key));
       if (q > n.short) toast(`Added ${q} to ${locName(loc)}: ${n.short} for the job, ${round(q - n.short)} extra in stock.`);
-      CART.got.unshift({ name: n.name, size: n.size, unit: n.unit, qty: q, loc });
+      logBuy({ name: n.name, size: n.size, unit: n.unit, qty: q, loc }, 'job', n.jobs);
     } else {
       const i = itemById(k.slice(4)); if (!i) return;
       i.qty = round(num(i.qty) + q); if (trackOf(i) === 'level') i.level = 'full'; extra(i); put('items', i); toast(trackOf(i) === 'level' ? `${i.name} marked Full.` : `Added ${q} ${i.unit || ''} to ${locName(i.loc)}.`);
-      CART.got.unshift({ name: i.name, size: i.size, unit: i.unit, qty: q, loc: i.loc });
+      logBuy({ name: i.name, size: i.size, unit: i.unit, qty: q, loc: i.loc }, 'restock');
     }
     setTimeout(() => { refreshSheet(); render(); }, 250);
   },
@@ -3705,6 +3755,8 @@ document.addEventListener('input', e => {
   else if (el.id === 'jcust') jobCustTyped(el);
   else if (el.id === 'jstat') el.dataset.touched = '1';
   else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
+  else if (el.id === 'invq') { invQuery = el.value; $('#invlist').innerHTML = invList(); }
+  else if (el.id === 'svcq') { svcQuery = el.value; $('#svclist').innerHTML = svcList(); }
   else if (el.id === 'custq') { custQuery = el.value; $('#custlist').innerHTML = custList(); }
   else if (el.dataset.pkq) { const id = el.dataset.pkq; PK[id].query = el.value; document.getElementById('pkr-' + id).innerHTML = pkResults(id); }
   else if (el.dataset.pkv) PK[el.dataset.pkv][el.dataset.k] = el.value;
@@ -3713,10 +3765,23 @@ document.addEventListener('input', e => {
   else if (el.dataset.fee) { const f = DRAFT.fees.find(x => x.id === el.dataset.fee); if (!f) return; f[el.dataset.k] = el.dataset.k === 'amount' ? num(el.value) : el.value; paintTotals(); }
   else if (el.id === 'vhours' || el.id === 'vrate' || el.id === 'vdisc') paintTotals();
 });
+/* Phones: 10 digits, shown as (000) 000-0000. Emails: must look like name@place.com. Checked on every form. */
+const phoneDigits = v => { let d = String(v || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d; };
+const fmtPhone = v => { const d = phoneDigits(v).slice(0, 10); if (!d) return ''; if (d.length < 4) return '(' + d; if (d.length < 7) return `(${d.slice(0, 3)}) ${d.slice(3)}`; return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`; };
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i;
+function badContact(form) {
+  if (form.id === 'authform') return false;
+  for (const el of form.querySelectorAll('input[type=tel]')) { if (el.value.trim() && phoneDigits(el.value).length !== 10) { toast('Phone numbers need 10 digits, like (407) 555-0123.'); el.focus(); return true; } if (el.value.trim()) el.value = fmtPhone(el.value); }
+  for (const el of form.querySelectorAll('input[type=email]')) { el.value = el.value.trim(); if (el.value && !EMAIL_RE.test(el.value)) { toast('That email doesn’t look right. It should look like name@example.com.'); el.focus(); return true; } }
+  return false;
+}
+document.addEventListener('input', e => { const el = e.target; if (el.type === 'tel' && !el.closest('#authform')) { const f = fmtPhone(el.value); if (f !== el.value && !(e.inputType || '').startsWith('delete')) el.value = f; } });
+document.addEventListener('change', e => { const el = e.target; if (el.type === 'tel') el.value = fmtPhone(el.value) || el.value; });
 document.addEventListener('submit', e => {
   e.preventDefault();
   const fn = F[e.target.id]; if (!fn) return;
   if (readOnly) return viewOnly();
+  if (badContact(e.target)) return;
   fn(e.target);
 });
 document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) OPEN[k] = e.target.open; }, true);
@@ -3932,12 +3997,12 @@ function todoSheet(id) {
     </div>`;
   }, { live: true, tag: 'todo' });
 }
-function todoForm(id) {
+function todoForm(id, day) {
   const ex = id && todos().find(x => x.id === id);
   if (ex && !todoCanEdit(ex)) return;
-  const t = ex || { who: meId(), title: '', due: '', place: '', note: '', cart: false };
+  const t = ex || { who: meId(), title: '', due: day || '', place: '', note: '', cart: false };
   const ppl = assignable(), d = (t.due || '').slice(0, 10), tm = (t.due || '').slice(11, 16);
-  openSheet(() => sheetHead(ex ? 'Edit Task' : 'New Task') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}">
+  openSheet(() => sheetHead(ex ? 'Edit Task' : 'New Task or Reminder') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}">
     <div class="f"><label for="tdtitle">What needs doing <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
     ${ppl.length > 1 ? `<div class="f"><label for="tdwho">For</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks are reminders for yourself.</p>'}
     <div class="two"><div class="f"><label for="tddate">Day</label><input id="tddate" data-keep type="date" value="${esc(d)}"></div><div class="f"><label for="tdtime">Time</label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
@@ -4021,7 +4086,7 @@ function notifyPush(body) {
 }
 
 Object.assign(A, {
-  newtodo: () => todoForm(), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
+  newtodo: el => todoForm('', el && el.dataset.day), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
   ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, !t.done); },
   deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast('Task deleted.'); },
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
