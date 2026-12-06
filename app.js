@@ -52,12 +52,32 @@ const ICON = {
 /* ================= price book ================= */
 const FLAT = [], BYNAME = {};
 const KINDS = { material: 'Material', tool: 'Tool', equipment: 'Equipment', safety: 'Safety gear' };
-CATALOG.forEach(([, cat, types, kind], ci) => types.forEach(([sub, items], si) => items.forEach(str => {
-  const [n, u, sizeStr] = str.split('|');
-  const sizes = sizeStr.split(',').map(p => { const i = p.lastIndexOf('='); const v = num(p.slice(i + 1)); return { z: p.slice(0, i), p: v, base: v }; });
-  const it = { fi: FLAT.length, ci, si, n, u, sizes, cat, sub, kind: kind || 'material', hay: [n, sub, cat, sizes.map(s => s.z).join(' ')].join(' ').toLowerCase() };
-  FLAT.push(it); BYNAME[n.toLowerCase()] = it;
-})));
+const CATALOG0 = JSON.parse(JSON.stringify(CATALOG));
+function buildFlat() {
+  FLAT.length = 0; Object.keys(BYNAME).forEach(k => delete BYNAME[k]);
+  CATALOG.forEach(([, cat, types, kind], ci) => types.forEach(([sub, items], si) => items.forEach(str => {
+    const [n, u, sizeStr] = str.split('|');
+    const sizes = sizeStr.split(',').map(p => { const i = p.lastIndexOf('='); const v = num(p.slice(i + 1)); return { z: p.slice(0, i), p: v, base: v }; });
+    const it = { fi: FLAT.length, ci, si, n, u, sizes, cat, sub, kind: kind || 'material', hay: [n, sub, cat, sizes.map(s => s.z).join(' ')].join(' ').toLowerCase() };
+    FLAT.push(it); BYNAME[n.toLowerCase()] = it;
+  })));
+}
+buildFlat();
+/* Rebuild the Category and Type menus from the built-in list plus the owner's edits (renamed, hidden, added). */
+let CAT_SIG = null;
+function applyCatalogEdits() {
+  const e = catEdits(), sig = JSON.stringify(e); if (sig === CAT_SIG) return; CAT_SIG = sig;
+  const out = [];
+  CATALOG0.forEach(c0 => {
+    if (e.hide.includes('c:' + c0[1])) return;
+    const types = c0[2].filter(t => !e.hide.includes('t:' + c0[1] + '|' + t[0])).map(t => [e.renT[c0[1] + '|' + t[0]] || t[0], [...t[1]]]);
+    if (types.length) out.push([c0[0], e.ren[c0[1]] || c0[1], types, c0[3]]);
+  });
+  e.add.forEach(a => { if (!out.some(c => c[1] === a.name)) out.push(['my', a.name, [], a.kind || 'material']); });
+  e.addT.forEach(t => { const c = out.find(x => x[1] === t.cat); if (c && !c[2].some(x => x[0] === t.name)) c[2].push([t.name, []]); });
+  CATALOG.length = 0; out.filter(c => c[2].length).forEach(c => CATALOG.push(c));
+  buildFlat(); PB_SIG = '';
+}
 const catalogItem = name => BYNAME[String(name || '').toLowerCase()];
 const pbKey = (n, z) => String(n).toLowerCase() + '|' + String(z || '');
 /* Apply the owner's own prices and added items from settings onto the built-in price book. */
@@ -105,6 +125,7 @@ function tplServices() {
   });
 }
 const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true } }; d.flat = d.flat.concat(tplServices()); return d; };
+if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT };
 /* Existing data gets the templates once, as services. */
 let TPL_BUSY = false;
 function seedServices() {
@@ -231,7 +252,7 @@ function progress(job) {
   return { pct: total ? Math.round(done / total * 100) : 0, count: tasks.length, doneCount: tasks.filter(t => t.done).length, hrs: round(total), doneHrs: round(done) };
 }
 const LEVEL_CATS = new Set(['Fittings', 'Glues, sealants & solder', 'Hangers, supports & insulation', 'Tools & shop supplies', 'Personal protection', 'Job site safety']);
-const trackOf = i => i.track === 'level' || i.track === 'count' ? i.track : LEVEL_CATS.has(i.cat) ? 'level' : 'count';
+const trackOf = i => i.track === 'level' || i.track === 'count' ? i.track : LEVEL_CATS.has(origCatOf(i.cat)) ? 'level' : 'count';
 const levelOf = i => i.level || (num(i.qty) <= 0 ? 'out' : num(i.min) > 0 && num(i.qty) <= num(i.min) ? 'low' : 'full');
 const LEVELS = { full: 'Full', low: 'Low', out: 'Out' }, LEVEL_QTY = 9999;
 function onHand(name, size) {
@@ -457,7 +478,7 @@ function render() {
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
   movePunches();
-  applyPriceBook();
+  applyCatalogEdits(); applyPriceBook();
   seedServices();
   oneInventory();
   if (AUTH.show && !$('#authform')) paintAuth();
@@ -602,7 +623,7 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
   const cal = UI.jobView === 'calendar', calHtml = cal ? vCalendar() : '';
-  return `${pageHead('Jobs', `${cal ? `<button class="btn" data-act="newtodo" data-day="${esc(UI.calDay || today())}">${ICON.plus}Reminder</button>` : ''}<button class="btn p" data-act="newjob"${cal ? ` data-day="${esc(UI.calDay || today())}"` : ''}>${ICON.plus}New Job</button>`)}
+  return `${pageHead('Jobs', `${cal ? `<button class="btn" data-act="newtodo" data-kind="reminder" data-day="${esc(UI.calDay || today())}">${ICON.plus}Reminder</button>` : ''}<button class="btn p" data-act="newjob"${cal ? ` data-day="${esc(UI.calDay || today())}"` : ''}>${ICON.plus}New Job</button>`)}
   <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${!cal}">List</button><button data-act="jobview" data-k="calendar" aria-pressed="${cal}">Calendar</button></div>
   ${cal ? calHtml : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
@@ -688,7 +709,7 @@ function dirInventory() {
   UI.loc = 'all';
   const items = S.items, value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
   return `<div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
-  <div class="tools"><button class="btn" data-act="pricebook">Price Book</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
+  <div class="tools"><button class="btn" data-act="pricebook">Price Book</button><button class="btn" data-act="catlist" data-onlyowner>Categories and Types</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
   <div class="sum"><div><b>${items.length}</b><span>${items.length === 1 ? 'item' : 'items'}</span></div><div><b>${usd0(value)}</b><span>stock value</span></div><div><b${low ? ' class="lowdot"' : ''}>${low}</b><span>running low</span></div></div>
   <div id="itemlist">${itemGroups()}</div>`;
 }
@@ -1376,6 +1397,114 @@ function itemForm(id) {
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delitem" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Item</button></div>
   </form>`, { form: true });
 }
+/* ================= editing the inventory lists: categories and types =================
+   Owner can rename, add or hide categories and types. Built-in ones are hidden, not deleted, so old items keep working.
+   Edits live in settings (cfg.catalog). Renames also update the stock items and price book items that use the old name. */
+const catEdits = () => { const e = (S.cfg && S.cfg.catalog) || {}; return { ren: e.ren || {}, renT: e.renT || {}, hide: e.hide || [], add: e.add || [], addT: e.addT || [] }; };
+const origCatOf = name => { const r = catEdits().ren, o = Object.keys(r).find(k => r[k] === name); return o || name; };
+function catCounts(cat, type) {
+  const items = S.items.filter(i => i.cat === cat && (type == null || i.sub === type)).length;
+  const book = FLAT.filter(it => it.cat === cat && (type == null || it.sub === type)).length;
+  return { items, book };
+}
+function saveCatEdits(e, msg) {
+  S.cfg.catalog = e; putCfg(); CAT_SIG = null; applyCatalogEdits(); PB_SIG = ''; applyPriceBook(); render(); refreshSheet(); if (msg) toast(msg);
+}
+/* Move stock items and your own price book items from an old name to a new one. */
+function moveCatRefs(oldCat, newCat, oldType, newType) {
+  S.items.forEach(i => { if (i.cat !== oldCat || (oldType != null && i.sub !== oldType)) return; if (oldType == null) i.cat = newCat; else i.sub = newType; put('items', i); });
+  (S.cfg.myItems || []).forEach(m => { if (m.cat !== oldCat || (oldType != null && m.sub !== oldType)) return; if (oldType == null) m.cat = newCat; else m.sub = newType; });
+}
+function catListSheet() {
+  if (!isOwner()) return;
+  openSheet(() => {
+    const e = catEdits(), hidden = CATALOG0.filter(c => e.hide.includes('c:' + c[1]));
+    const group = k => CATALOG.filter(c => catKind(c) === k);
+    return sheetHead('Categories and Types') + `<div class="sb">
+      <p class="hint">These are the Category and Type menus used for stock and the price book. Tap one to rename it, add types, or hide it. Changes show up for everyone.</p>
+      ${Object.entries(KINDS).map(([k, label]) => { const list = group(k); return list.length ? `<h3 class="subh">${esc(label === 'Material' ? 'Materials' : label === 'Safety gear' ? 'Safety gear' : label + 's')}</h3><div class="list">${list.map(c => { const n = catCounts(c[1]); return `<button class="row" data-act="catedit" data-c="${esc(c[1])}"><span class="grow"><span class="t">${esc(c[1])}</span><span class="s">${plural(c[2].length, 'type')} · ${plural(n.book, 'price book item')}${n.items ? ' · ' + n.items + ' in stock' : ''}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''; }).join('')}
+      <div class="box"><h3>Add a Category</h3>
+        <div class="f"><label for="ncname">Name</label><input id="ncname" data-keep placeholder="Like: Gas piping" autocomplete="off"></div>
+        <div class="two"><div class="f"><label for="nckind">Kind</label><select id="nckind" data-keep>${options(Object.entries(KINDS), 'material')}</select></div><div class="f"><label for="nctype">First type</label><input id="nctype" data-keep placeholder="Like: Black iron" autocomplete="off"></div></div>
+        <div class="acts"><button class="btn p" data-act="catadd">${ICON.plus}Add Category</button></div></div>
+      ${hidden.length ? `<details class="more"><summary>Hidden (${hidden.length})</summary><div class="list">${hidden.map(c => `<div class="row"><span class="grow"><span class="t">${esc(e.ren[c[1]] || c[1])}</span></span><button class="btn sm" data-act="catunhide" data-o="${esc(c[1])}">Show Again</button></div>`).join('')}</div></details>` : ''}
+    </div>`;
+  }, { live: true, tag: 'cats' });
+}
+function catEditSheet(name) {
+  if (!isOwner()) return;
+  CATED.cur = name;
+  openSheet(() => {
+    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return gone('Category');
+    const e = catEdits(), orig = origCatOf(c[1]), builtIn = CATALOG0.some(x => x[1] === orig), n = catCounts(c[1]);
+    const hiddenT = builtIn ? (CATALOG0.find(x => x[1] === orig) || [, , []])[2].filter(t => e.hide.includes('t:' + orig + '|' + t[0])) : [];
+    return sheetHead('Edit Category') + `<div class="sb">
+      <div class="box"><h3>Name</h3>
+        <div class="tuin"><input id="cename" data-keep value="${esc(c[1])}" autocomplete="off" aria-label="Category name"><button class="btn" data-act="catrename">Save</button></div>
+        <p class="hint">${esc(KINDS[catKind(c)])}. ${plural(n.book, 'price book item')}${n.items ? `, ${n.items} in stock` : ''}. Renaming updates them all.</p></div>
+      <div class="box"><h3>Types <span class="hint">${c[2].length}</span></h3>
+        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"><small>${plural(tn.book, 'item')}${tn.items ? ', ' + tn.items + ' in stock' : ''}</small></span><button type="button" class="btn sm" data-act="typerename" data-t="${esc(t[0])}">Save</button><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
+        <div class="addrow" style="grid-template-columns:1fr auto"><input id="ntname" data-keep placeholder="Add a type, like: Black iron" autocomplete="off" aria-label="New type"><button class="btn" data-act="typeadd">${ICON.plus}Add</button></div>
+        ${hiddenT.length ? `<p class="hint">Hidden: ${hiddenT.map(t => `${esc(e.renT[orig + '|' + t[0]] || t[0])} <button class="link" data-act="typeunhide" data-t="${esc(t[0])}">show</button>`).join(', ')}</p>` : ''}
+        <p class="hint">× hides a type from the menus. Items already in stock keep it.</p></div>
+      <div class="acts end"><button class="btn d" data-act="cathide">${builtIn ? 'Hide This Category' : 'Delete This Category'}</button></div>
+    </div>`;
+  }, { live: true, tag: 'catedit' });
+}
+const CATED = { cur: '' };
+const CAT_ACTS = ({
+  catlist: () => catListSheet(),
+  catedit: el => catEditSheet(el.dataset.c),
+  catadd: () => {
+    const name = $('#ncname').value.trim(), kind = $('#nckind').value, type = $('#nctype').value.trim() || 'General';
+    if (!name) { $('#ncname').focus(); return; }
+    if (CATALOG.some(c => c[1].toLowerCase() === name.toLowerCase())) { toast('There is already a category with that name.'); return; }
+    const e = catEdits(); e.add = [...e.add, { name, kind }]; e.addT = [...e.addT, { cat: name, name: type }];
+    saveCatEdits(e, `${name} added.`);
+  },
+  catrename: () => {
+    const c = CATALOG.find(x => x[1] === CATED.cur), to = $('#cename').value.trim(); if (!c || !to || to === c[1]) return;
+    if (CATALOG.some(x => x !== c && x[1].toLowerCase() === to.toLowerCase())) { toast('There is already a category with that name.'); return; }
+    const e = catEdits(), from = c[1], orig = origCatOf(from);
+    if (CATALOG0.some(x => x[1] === orig)) e.ren = { ...e.ren, [orig]: to }; else e.add = e.add.map(a => a.name === from ? { ...a, name: to } : a);
+    e.addT = e.addT.map(t => t.cat === from ? { ...t, cat: to } : t);
+    moveCatRefs(from, to); CATED.cur = to; saveCatEdits(e, 'Category renamed.');
+  },
+  typerename: el => {
+    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return;
+    const from = el.dataset.t, inp = [...$$('#sheet input.tname')].find(x => x.dataset.t === from), to = inp ? inp.value.trim() : '';
+    if (!to || to === from) return;
+    if (c[2].some(t => t[0].toLowerCase() === to.toLowerCase())) { toast('That type is already in this category.'); return; }
+    const e = catEdits(), orig = origCatOf(c[1]);
+    const added = e.addT.find(t => t.cat === c[1] && t.name === from);
+    if (added) e.addT = e.addT.map(t => t === added ? { ...t, name: to } : t);
+    else { const ot = Object.keys(e.renT).find(k => k.startsWith(orig + '|') && e.renT[k] === from), key = ot || orig + '|' + from; e.renT = { ...e.renT, [key]: to }; }
+    moveCatRefs(c[1], c[1], from, to); saveCatEdits(e, 'Type renamed.');
+  },
+  typeadd: () => {
+    const c = CATALOG.find(x => x[1] === CATED.cur), name = $('#ntname').value.trim(); if (!c || !name) { $('#ntname').focus(); return; }
+    if (c[2].some(t => t[0].toLowerCase() === name.toLowerCase())) { toast('That type is already in this category.'); return; }
+    const e = catEdits(); e.addT = [...e.addT, { cat: c[1], name }]; $('#ntname').value = ''; saveCatEdits(e, `${name} added.`);
+  },
+  typehide: el => {
+    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c || !sure(el, 'Tap again to hide')) return;
+    if (c[2].length < 2) { toast('A category needs at least one type. Hide the category instead.'); return; }
+    const e = catEdits(), t = el.dataset.t, orig = origCatOf(c[1]), added = e.addT.find(x => x.cat === c[1] && x.name === t);
+    if (added) e.addT = e.addT.filter(x => x !== added);
+    else { const ot = Object.keys(e.renT).find(k => k.startsWith(orig + '|') && e.renT[k] === t); e.hide = [...e.hide, 't:' + (ot || orig + '|' + t)]; }
+    saveCatEdits(e, `${t} hidden.`);
+  },
+  typeunhide: el => { const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return; const e = catEdits(), orig = origCatOf(c[1]); e.hide = e.hide.filter(h => h !== 't:' + orig + '|' + el.dataset.t); saveCatEdits(e, 'Type shown again.'); },
+  cathide: el => {
+    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c || !sure(el, 'Tap again to confirm')) return;
+    const e = catEdits(), orig = origCatOf(c[1]);
+    if (CATALOG0.some(x => x[1] === orig)) e.hide = [...e.hide, 'c:' + orig];
+    else { if (catCounts(c[1]).items) { toast('Items in stock still use this category. Move them first.'); return; } e.add = e.add.filter(a => a.name !== c[1]); e.addT = e.addT.filter(t => t.cat !== c[1]); }
+    back(); saveCatEdits(e, `${c[1]} ${CATALOG0.some(x => x[1] === orig) ? 'hidden' : 'deleted'}.`);
+  },
+  catunhide: el => { const e = catEdits(); e.hide = e.hide.filter(h => h !== 'c:' + el.dataset.o); saveCatEdits(e, 'Category shown again.'); }
+});
+
 function priceBookList(query) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   applyPriceBook();
@@ -1459,7 +1588,7 @@ function pbRead() {
 function pbDone(msg) { PB_SIG = ''; putCfg(); applyPriceBook(); back(); refreshSheet(); toast(msg); }
 function priceBook() {
   openSheet(() => sheetHead('Price Book') + `<div class="sb"><p class="hint">${FLAT.length} materials and tools with the prices used when you add them to a job, invoice, service or inventory. Tap any item to set your own price. Add anything that is missing.</p>
-    <div class="acts"><button class="btn p" data-act="pbnew">${ICON.plus}New Item</button></div>
+    <div class="acts"><button class="btn p" data-act="pbnew">${ICON.plus}New Item</button><button class="btn" data-act="catlist" data-onlyowner>Categories and Types</button></div>
     <div class="search" style="margin:0">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
 }
 function shoppingSheet() {
@@ -2843,8 +2972,8 @@ function vCalendar() {
   ${UI.calMonth ? '<div class="mtoday"><button class="link" data-act="calmonth" data-d="0">Back to today</button></div>' : ''}
   <div class="month"><div class="wk">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<span>${w}</span>`).join('')}</div><div class="cells">${grid}</div></div>
   <div class="legend">${Object.entries(CAL_KIND).filter(([k]) => k === 'job' || k === 'todo' || isStaff()).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
-  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2><button class="link" data-act="newtodo" data-day="${sel}">+ Reminder</button></div>
-  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button> or <button class="link" data-act="newtodo" data-day="${sel}">+ Reminder</button></div>`}</section>`;
+  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2><span class="rowbtns"><button class="link" data-act="newtodo" data-day="${sel}">+ Task</button><button class="link" data-act="newtodo" data-kind="reminder" data-day="${sel}">+ Reminder</button></span></div>
+  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button> or <button class="link" data-act="newtodo" data-kind="reminder" data-day="${sel}">+ Reminder</button></div>`}</section>`;
 }
 
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
@@ -3246,7 +3375,7 @@ const applyTheme = () => { const t = themePref(); if (t === 'auto') delete docum
 const viewPref = () => { try { return localStorage.getItem('rp-view') || ''; } catch (e) { return ''; } };
 const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
-const setRow = (act, icon, title, sub) => `<button class="row setrow" data-act="${act}"><span class="sic" aria-hidden="true">${icon}</span><span class="grow"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
+const setRow = (act, icon, title, sub) => `<button class="row setrow" data-act="${act}"><span class="grow"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
 function settings() {
   const owner = isOwner(), m = me();
   openSheet(() => sheetHead('Settings') + `<div class="sb">
@@ -4032,7 +4161,7 @@ async function supaAuth(mode, email, pass, name) {
   SB.session = data.session; enterSupabase(); return {};
 }
 
-Object.assign(A, {
+Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
   expform: el => expForm(el.dataset.id),
@@ -4078,54 +4207,66 @@ const todoSeen = t => isStaff() || t.who === meId() || t.by === meId();
 const todoCanEdit = t => isOwner() || t.by === meId();
 const todoCanTick = t => isStaff() || t.who === meId() || t.by === meId();
 const todoWhen = t => t.due ? fmtDay(t.due) + (t.due.length > 10 ? ' at ' + fmtTime(t.due) : '') : '';
-const todoLate = t => !t.done && !!t.due && (t.due.length > 10 ? new Date(t.due) < new Date() : t.due < today());
+const isRem = t => t.kind === 'reminder';
+const remPast = t => isRem(t) && !!t.due && (t.due.length > 10 ? new Date(t.due) < new Date(Date.now() - 3600e3) : t.due < today());
+const todoLate = t => !isRem(t) && !t.done && !!t.due && (t.due.length > 10 ? new Date(t.due) < new Date() : t.due < today());
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.ts || 0) - (b.ts || 0);
 const assignable = () => isStaff() ? people().filter(p => p.status !== 'removed') : [me()];
 const nameFor = id => (personById(id) || {}).name || '';
 function todoRow(t) {
   const who = t.who !== meId() ? 'For ' + (t.whoName || nameFor(t.who) || 'someone') : t.by && t.by !== meId() ? 'From ' + (t.byName || nameFor(t.by) || 'the office') : '';
   const sub = [who, todoWhen(t), t.place].filter(Boolean).join(' · ');
+  if (isRem(t)) return `<div class="row todo rem${remPast(t) ? ' dn' : ''}"><span class="tdbell" aria-hidden="true">🔔</span>
+    <button class="grow plain" data-act="todo" data-id="${esc(t.id)}"><span class="t">${esc(t.title)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ''}</button></div>`;
   return `<div class="row todo${t.done ? ' dn' : ''}"><input type="checkbox" class="tdck" data-change="tododone" data-id="${esc(t.id)}"${t.done ? ' checked' : ''}${todoCanTick(t) ? '' : ' disabled'} aria-label="Done: ${esc(t.title)}">
     <button class="grow plain" data-act="todo" data-id="${esc(t.id)}"><span class="t">${esc(t.title)}</span>${sub ? `<span class="s${todoLate(t) ? ' lowdot' : ''}">${esc(sub)}</span>` : ''}${t.cart ? '<span class="s">Shopping cart attached</span>' : ''}</button></div>`;
 }
 function todoCard() {
   if (mode === 'loading' || removedMe()) return '';
-  const open = todos().filter(t => !t.done && todoSeen(t)).sort(byDue);
+  const open = todos().filter(t => !isRem(t) && !t.done && todoSeen(t)).sort(byDue);
   const mine = open.filter(t => t.who === meId()), others = open.filter(t => t.who !== meId());
-  const doneToday = todos().filter(t => t.done && t.doneOn === today() && todoSeen(t));
+  const doneToday = todos().filter(t => !isRem(t) && t.done && t.doneOn === today() && todoSeen(t));
+  const rems = todos().filter(t => isRem(t) && !remPast(t) && todoSeen(t)).sort(byDue);
   return `<section class="sec"><div class="sh"><h2>Tasks</h2><button class="link" data-act="newtodo">+ New Task</button></div>
-    <div class="list">${mine.map(todoRow).join('') || '<div class="empty">Nothing on your list. Tap New Task to add a reminder.</div>'}</div>
+    <div class="list">${mine.map(todoRow).join('') || '<div class="empty">Nothing on your list.</div>'}</div>
     ${others.length ? `<h3 class="subh">${isStaff() ? 'Assigned to others' : 'Made by you'}</h3><div class="list">${others.map(todoRow).join('')}</div>` : ''}
     ${doneToday.length ? `<details class="more"><summary>Done today (${doneToday.length})</summary><div class="list">${doneToday.map(todoRow).join('')}</div></details>` : ''}
+    </section>
+    <section class="sec"><div class="sh"><h2>Reminders</h2><button class="link" data-act="newtodo" data-kind="reminder">+ New Reminder</button></div>
+    <div class="list">${rems.map(todoRow).join('') || '<div class="empty">No reminders coming up.</div>'}</div>
     ${pushPrompt()}</section>`;
 }
 function todoSheet(id) {
   openSheet(() => {
     const t = todos().find(x => x.id === id); if (!t) return gone('Task');
     const rows = [['For', esc(t.whoName || nameFor(t.who))], ['From', esc(t.byName || nameFor(t.by))], ['When', esc(todoWhen(t))], ['Where', esc(t.place || '')], ['Notes', esc(t.note || '')], ['Done', t.done ? esc(fmtDay(t.doneOn) + (t.doneByName ? ' by ' + t.doneByName : '')) : '']].filter(r => r[1]);
-    return sheetHead('Task') + `<div class="sb">
+    return sheetHead(isRem(t) ? 'Reminder' : 'Task') + `<div class="sb">
       <h2 class="tdh">${esc(t.title)}</h2>
       <dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
       ${t.cart ? '<div class="acts"><button class="btn" data-act="shopping">Open the Shopping Cart</button></div>' : ''}
       <div class="acts end">${todoCanEdit(t) ? `<button class="btn d" data-act="deltodo" data-id="${esc(id)}" style="margin-right:auto">Delete</button><button class="btn" data-act="edittodo" data-id="${esc(id)}">Edit</button>` : ''}
-      ${todoCanTick(t) ? `<button class="btn ${t.done ? '' : 'ok'}" data-act="ticktodo" data-id="${esc(id)}">${t.done ? 'Not Done Yet' : 'Mark Done'}</button>` : ''}</div>
+      ${todoCanTick(t) && !isRem(t) ? `<button class="btn ${t.done ? '' : 'ok'}" data-act="ticktodo" data-id="${esc(id)}">${t.done ? 'Not Done Yet' : 'Mark Done'}</button>` : ''}</div>
     </div>`;
   }, { live: true, tag: 'todo' });
 }
-function todoForm(id, day) {
+function todoForm(id, day, kind) {
   const ex = id && todos().find(x => x.id === id);
   if (ex && !todoCanEdit(ex)) return;
-  const t = ex || { who: meId(), title: '', due: day || '', place: '', note: '', cart: false };
+  const t = ex || { who: meId(), title: '', due: day || today(), place: '', note: '', cart: false, kind: kind === 'reminder' ? 'reminder' : 'task' };
+  const k = t.kind === 'reminder' ? 'reminder' : 'task';
   const ppl = assignable(), d = (t.due || '').slice(0, 10), tm = (t.due || '').slice(11, 16);
-  openSheet(() => sheetHead(ex ? 'Edit Task' : 'New Task or Reminder') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}">
-    <div class="f"><label for="tdtitle">What needs doing <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
-    ${ppl.length > 1 ? `<div class="f"><label for="tdwho">For</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks are reminders for yourself.</p>'}
-    <div class="two"><div class="f"><label for="tddate">Day</label><input id="tddate" data-keep type="date" value="${esc(d)}"></div><div class="f"><label for="tdtime">Time</label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
+  openSheet(() => sheetHead(ex ? (k === 'reminder' ? 'Edit Reminder' : 'Edit Task') : 'New Task or Reminder') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}" data-kind="${k}">
+    <div class="authseg viewseg" role="group" aria-label="Kind"><button type="button" data-act="todokind" data-v="task" aria-pressed="${k === 'task'}">Task</button><button type="button" data-act="todokind" data-v="reminder" aria-pressed="${k === 'reminder'}">Reminder</button></div>
+    <p class="hint tonly">A task is something to get done by a deadline. Check it off when it’s finished.</p>
+    <p class="hint ronly">A reminder is just an alert at a set time. Nothing to check off.</p>
+    <div class="f"><label for="tdtitle"><span class="tonly">What needs doing</span><span class="ronly">Remind about</span> <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
+    ${ppl.length > 1 ? `<div class="f"><label for="tdwho">For</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks and reminders are for yourself.</p>'}
+    <div class="two"><div class="f"><label for="tddate"><span class="tonly">Deadline</span><span class="ronly">Day</span> <b>*</b></label><input id="tddate" data-keep type="date" required value="${esc(d)}"></div><div class="f"><label for="tdtime">Time<span class="ronly"> <b>*</b></span></label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
     <div class="f"><label for="tdplace">Where</label><input id="tdplace" data-keep value="${esc(t.place || '')}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
-    <label class="pon"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
+    <label class="pon tonly"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
     <div class="f"><label for="tdnote">Notes</label><textarea id="tdnote" data-keep rows="2">${esc(t.note || '')}</textarea></div>
-    <p class="hint">With notifications on, the person gets an alert when the task is made and again at the time you set.</p>
-    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Add Task'}</button></div>
+    <p class="hint">With notifications on, the person gets an alert when it’s made and again at the time you set.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : '<span class="tonly">Add Task</span><span class="ronly">Add Reminder</span>'}</button></div>
   </form>`, { form: true });
 }
 function setTodoDone(t, done) {
@@ -4172,6 +4313,10 @@ function pushSheet() {
 }
 const b64uBytes = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
 async function pushSave(sub) {
+  /* A phone can get a new address after an update. Drop its old one so alerts don't arrive twice. */
+  const prev = localStorage.getItem('rp-push-ep');
+  if (prev && prev !== sub.endpoint) await SB.client.from('push_subs').delete().eq('endpoint', prev);
+  localStorage.setItem('rp-push-ep', sub.endpoint);
   const { error } = await SB.client.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: SB.session.user.id, member_id: meId(), sub: sub.toJSON(), prefs: pushPrefs(), ua: navigator.userAgent.slice(0, 150), updated_at: new Date().toISOString() });
   return error;
 }
@@ -4201,9 +4346,10 @@ function notifyPush(body) {
 }
 
 Object.assign(A, {
-  newtodo: el => todoForm('', el && el.dataset.day), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
-  ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, !t.done); },
-  deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast('Task deleted.'); },
+  newtodo: el => todoForm('', el && el.dataset.day, el && el.dataset.kind),
+  todokind: el => { const f = $('#todoform'); if (!f) return; f.dataset.kind = el.dataset.v; $$('[data-act=todokind]', f).forEach(x => x.setAttribute('aria-pressed', x === el)); }, edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
+  ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t) && !isRem(t)) setTodoDone(t, !t.done); },
+  deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast(isRem(t) ? 'Reminder deleted.' : 'Task deleted.'); },
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
 });
 Object.assign(C, {
@@ -4217,13 +4363,16 @@ Object.assign(F, {
     if (ex && !todoCanEdit(ex)) return;
     let who = $('#tdwho') ? $('#tdwho').value : meId();
     if (!assignable().some(p => p.id === who)) who = meId();
-    const d = $('#tddate').value, tm = $('#tdtime').value;
+    const kind = f.dataset.kind === 'reminder' ? 'reminder' : 'task', d = $('#tddate').value, tm = $('#tdtime').value;
+    if (!d) { $('#tddate').focus(); toast(kind === 'reminder' ? 'Pick a day for the reminder.' : 'Pick a deadline for the task.'); return; }
+    if (kind === 'reminder' && !tm) { $('#tdtime').focus(); toast('Pick a time for the reminder.'); return; }
     const due = d ? (tm ? d + 'T' + tm : d) : tm ? today() + 'T' + tm : '';
-    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked };
+    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: kind === 'task' && $('#tdcart').checked, kind };
     if (!ex || ex.due !== due) delete t.reminded;
     put('todos', t); back(); render();
     if (who !== meId() && (!ex || ex.who !== who)) notifyPush({ kind: 'task', id: t.id });
-    toast(ex ? 'Task saved.' : who === meId() ? 'Task added.' : `Task sent to ${firstName(t.whoName)}.`);
+    const word = kind === 'reminder' ? 'Reminder' : 'Task';
+    toast(ex ? word + ' saved.' : who === meId() ? word + ' added.' : `${word} sent to ${firstName(t.whoName)}.`);
   }
 });
 

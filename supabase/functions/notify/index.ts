@@ -40,11 +40,13 @@ async function docs(db: any, col: string): Promise<Doc[]> {
   }
 }
 async function subsFor(db: any, memberIds?: string[]): Promise<Sub[]> {
-  let q = db.from('push_subs').select('endpoint,member_id,sub,prefs');
+  let q = db.from('push_subs').select('endpoint,member_id,sub,prefs,ua,updated_at').order('updated_at', { ascending: false });
   if (memberIds) q = q.in('member_id', memberIds);
   const { data, error } = await q;
   if (error) throw new Error(`read push_subs: ${error.message}`);
-  return data || [];
+  // One alert per phone: if the same person has two saved entries from the same phone and browser, use only the newest.
+  const seen = new Set<string>();
+  return (data || []).filter((s: any) => { const k = s.member_id + '|' + (s.ua || s.endpoint); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 let ready = false;
 function setup() {
@@ -107,7 +109,7 @@ async function tick(db: any) {
   let sent = 0;
   for (const t of todos) {
     const subs = await subsFor(db, [t.who]);
-    sent += await send(db, subs, { title: `At ${clock(t.due)}: ${t.title}`, body: [t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+    sent += await send(db, subs, { title: t.kind === 'reminder' ? `Reminder: ${t.title}` : `At ${clock(t.due)}: ${t.title}`, body: [t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
     await db.from('docs').update({ data: { ...t, reminded: new Date().toISOString() } }).eq('path', `todos/${t.id}`);
   }
   return sent;
@@ -147,7 +149,7 @@ Deno.serve(async req => {
       if (body.kind === 'task') {
         if (t.by !== me.member_id) return json({ error: 'Only the person who made the task can send it.' }, 403);
         const when = t.due ? ` ${String(t.due).length > 10 ? 'at ' + clock(t.due) + ' ' : ''}on ${new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}` : '';
-        const n = await send(db, await subsFor(db, [t.who]), { title: `New task from ${first(t.byName || me.name)}`, body: `${t.title}${when}${t.place ? '\n' + t.place : ''}`, tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+        const n = await send(db, await subsFor(db, [t.who]), { title: `New ${t.kind === 'reminder' ? 'reminder' : 'task'} from ${first(t.byName || me.name)}`, body: `${t.title}${when}${t.place ? '\n' + t.place : ''}`, tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
         return json({ ok: true, sent: n });
       }
       if (t.who !== me.member_id && !t.done) return json({ ok: true, sent: 0 });
