@@ -538,7 +538,7 @@ function nextCard(j) {
   if (!j) return '';
   const id = esc(j.id), tel = telHref(j.phone), isToday = dayOf(j.start) === today();
   return `<section class="next card"><div class="nh"><span class="pill ${isToday ? 'scheduled' : 'open'}">${isToday ? 'Next up today' : 'Next job'}</span><span class="hint">${esc(fmtTime(j.start) || 'Any time')} · ${esc(shortDay(j.start))}</span></div>
-    <button class="nt" data-act="job" data-id="${id}"><b>${esc(j.title)}</b><span>${esc(j.customer || 'No customer')}${j.address ? ' · ' + esc(j.address) : ''}</span></button>
+    <button class="nt" data-act="job" data-id="${id}"><b>${esc(j.title)}</b><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span>${esc(j.address)}</span>` : ''}</button>
     <div class="nbtns">${j.address ? `<a class="btn big" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">Complete and Invoice</button></div></section>`;
 }
 
@@ -559,7 +559,7 @@ function jobCard(j) {
   return `<button class="card job" data-act="job" data-id="${esc(j.id)}">
     <span class="jtop"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span>${v ? `<span class="pill ${invState(v)}">${isQuote(v) ? 'Estimate' : esc(v.num ? '#' + v.num : 'Invoice')} · ${usd0(invTotals(v).total)}${isQuote(v) ? '' : ' ' + INV_STATUS[invState(v)]}</span>` : '<span class="pill">No invoice</span>'}</span>
     <span class="tt">${esc(j.title)}</span>
-    <span class="m">${esc(j.customer || 'No customer')}${j.address ? ' · ' + esc(j.address) : ''}</span>
+    <span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span class="m">${esc(j.address)}</span>` : ''}
     <span class="m">${esc(jobSpan(j))}</span>
     <span data-adv>${pipe(p.pct)}</span>
     <span class="pmeta" data-adv><span><b>${p.pct}%</b> done</span><span>${p.doneCount} of ${plural(p.count, 'task')}</span></span>
@@ -677,28 +677,28 @@ function serviceForm(id) {
   openSheet(() => sheetHead(ex ? 'Edit service' : 'New service') + `<form class="sb" id="svcform">
     <div class="f"><label for="svname">Service <b>*</b></label><input id="svname" data-keep required value="${esc(SVC.name)}" placeholder="Water heater replacement, 50 gal gas" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="svprice">Typical price, $</label><input id="svprice" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(SVC.price)}"></div><div class="f"><label for="svhrs">Typical time, hours</label><input id="svhrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(SVC.hrs)}"></div></div>
-    <div class="f"><label for="svnote">What’s included</label><textarea id="svnote" data-keep rows="3" placeholder="Remove and haul away the old unit, install new, test and clean up">${esc(SVC.note)}</textarea></div>
+    <div class="f"><label for="svnote">What’s included</label><textarea id="svnote" data-keep rows="2" placeholder="Remove and haul away the old unit, install new, test and clean up">${esc(SVC.note)}</textarea></div>
     <div class="box"><h3>Tasks</h3>
       <div id="svtasks">${svcTasksHTML()}</div>
-      <div class="three"><div class="f span2"><label for="svtname">Task</label><input id="svtname" data-keep placeholder="Like: Shut off water, drain the tank" autocomplete="off"></div><div class="f"><label for="svthrs">Hours</label><input id="svthrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" placeholder="Auto"></div></div>
-      <div class="two" style="align-items:end"><div class="f"><label for="svtdiff">Difficulty</label><select id="svtdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="acts end"><button type="button" class="btn" data-act="svcaddtask">${ICON.plus}Add Task</button></div></div></div>
-    <div class="box"><h3>Materials it takes</h3>
+      <div class="f addf"><label for="svtname">Add a task</label><input id="svtname" data-keep placeholder="Like: Shut off water, drain the tank" autocomplete="off"></div>
+      <div class="addrow"><select id="svtdiff" data-keep aria-label="Difficulty">${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select><input id="svthrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" placeholder="Hours" aria-label="Hours"><button type="button" class="btn" data-act="svcaddtask">${ICON.plus}Add</button></div></div>
+    <div class="box"><h3>Materials It Takes</h3>
       <div id="svmats">${svcMatsHTML()}</div>
       <datalist id="svmatlist">${FLAT.map(it => `<option value="${esc(it.n)}">`).join('')}</datalist>
-      <div class="three"><div class="f span2"><label for="svmname">Material</label><input id="svmname" data-keep list="svmatlist" placeholder="Start typing, like PEX" autocomplete="off"></div><div class="f"><label for="svmqty">Qty</label><input id="svmqty" data-keep type="number" inputmode="decimal" min="0" step="any" value="1"></div></div>
-      <div class="acts end"><button type="button" class="btn" data-act="svcaddmat">${ICON.plus}Add material</button></div></div>
+      <div class="f addf"><label for="svmname">Add a material</label><input id="svmname" data-keep list="svmatlist" placeholder="Start typing, like PEX" autocomplete="off"></div>
+      <div class="addrow"><span class="hint">Quantity</span><input id="svmqty" data-keep type="number" inputmode="decimal" min="0" step="any" value="1" aria-label="Quantity"><button type="button" class="btn" data-act="svcaddmat">${ICON.plus}Add</button></div></div>
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delsvc" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save service</button></div>
   </form>`, { form: true });
 }
 function svcTasksHTML() {
   if (!SVC.tasks.length) return '<p class="hint">Add the usual steps. They are copied onto a job when you start it from this service, and you can change them there.</p>';
   const hrs = round(SVC.tasks.reduce((a, t) => a + num(t.hrs), 0));
-  return SVC.tasks.map(t => `<div class="mline"><div class="tx"><div class="t">${esc(t.name)}</div><div class="s">${esc((DIFF[t.diff] || DIFF.m).label)} · ${esc(t.hrs)} h</div></div><div class="mact"><button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div></div>`).join('') + `<p class="hint">About ${hrs} h in all.</p>`;
+  return SVC.tasks.map(t => `<div class="srow"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="0.25" value="${esc(t.hrs)}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="Hours for ${esc(t.name)}"><span class="u">h</span><button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${hrs} h in all. Change hours right in the list.</p>`;
 }
 function svcMatsHTML() {
   if (!SVC.mats.length) return '<p class="hint">Add the parts this job usually takes. Prices come from your price book so you can see what the materials cost.</p>';
   const total = svcMatCost(SVC), price = num(($('#svprice') || {}).value || SVC.price);
-  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc(m.qty)} ${esc(m.unit || 'ea')}${c ? ' · about ' + usd(c) : ''}</div></div><div class="mact"><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`; }).join('')
+  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="srow"><span class="tx"><b>${esc(m.name)}</b><small>${esc([m.size, c ? 'about ' + usd(c) : 'no price yet'].filter(Boolean).join(' · '))}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(m.qty)}" data-change="svcmatqty" data-m="${esc(m.id)}" aria-label="Quantity of ${esc(m.name)}"><span class="u">${esc(m.unit || 'ea')}</span><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div>`; }).join('')
     + (total ? `<p class="hint">Materials about ${usd(total)}${price ? `, leaving about ${usd(price - total)} for labor and profit at ${usd(price)}` : ''}.</p>` : '<p class="hint">Pick names from the suggestions to see price book costs.</p>');
 }
 
@@ -2114,7 +2114,7 @@ const csvCell = c => { const x = String(c ?? ''); return /[",\n\r]/.test(x) ? '"
 const csvBlob = rows => new Blob(['﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' });
 function payrollRows(offset) {
   const per = payPeriod(offset);
-  return people().filter(p => p.id !== 'owner' || payRate(p)).map(p => { const x = payFor(p, per); return [p.name, usDate(ymd(per.start)), usDate(ymd(per.end)), usDate(ymd(per.payday)), r2(x.reg), r2(x.ot), r2(x.hrs), x.rate ? r2(x.rate) : '', x.rate ? x.gross : '']; });
+  return crewP().map(p => { const x = payFor(p, per); return [p.name, usDate(ymd(per.start)), usDate(ymd(per.end)), usDate(ymd(per.payday)), r2(x.reg), r2(x.ot), r2(x.hrs), x.rate ? r2(x.rate) : '', x.rate ? x.gross : '']; });
 }
 const PAY_HEAD = ['Employee', 'Period start', 'Period end', 'Pay date', 'Regular hours', 'Overtime hours', 'Total hours', 'Rate', 'Gross pay'];
 function qbSheets() {
@@ -2416,7 +2416,7 @@ function teamBox() {
   const live = list.filter(m => m.status !== 'removed'), gone = list.filter(m => m.status === 'removed');
   return `<div class="box"><h3>Crew and Time Cards <button type="button" class="btn sm" data-act="timecards">Time Cards</button></h3>
     <p class="hint">Add each crew member with their contact details and hourly rate, then send them an invite. Their account links to their record. Only you see Settings, everyone’s hours and pay.</p>
-    <div class="list"><button type="button" class="row" data-act="person" data-id="owner"><span class="grow"><span class="t">${esc(S.cfg.owner || 'Owner')}</span><span class="s">You · ${esc(clockState('owner'))}</span></span><span class="rt"><span class="pill paid">Owner</span><span class="s">${fmtHM(cardHrs('owner').day)} today</span></span></button>
+    <div class="list"><div class="row"><span class="grow"><span class="t">${esc(S.cfg.owner || 'Owner')}</span><span class="s">You · No time card for the owner</span></span><span class="rt"><span class="pill paid">Owner</span></span></div>
     ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       }</div>
     ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
@@ -2463,6 +2463,9 @@ const setMe = id => { try { if (id === 'owner') localStorage.removeItem(ME_KEY);
 const previewing = () => { try { return sessionStorage.getItem(PREV_KEY) === '1' && meId() !== 'owner'; } catch (e) { return false; } };
 const ownerP = () => ({ id: 'owner', name: S.cfg.owner || 'Owner', role: 'Owner', status: 'joined' });
 const people = () => [ownerP(), ...team().filter(m => m.status !== 'removed')];
+/* Owners run the business and don't keep a time card. Only crew clock in and out. */
+const noCard = p => !p || p.id === 'owner' || p.role === 'Owner';
+const crewP = () => people().filter(p => !noCard(p));
 const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === id) || (SB.me && id === SB.me.member_id ? { id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : undefined);
 const me = () => personById(meId()) || (SB.me ? { id: SB.me.member_id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : ownerP());
 const removedMe = () => { if (SB.me) return SB.me.status === 'removed'; if (meId() === 'owner' || mode === 'loading' || !team().length) return false; const m = team().find(x => x.id === meId()); return !m || m.status === 'removed'; };
@@ -2526,7 +2529,7 @@ function payFor(p, per) {
 }
 const fmtPer = per => `${fmtDay(ymd(per.start))} to ${fmtDay(ymd(per.end))}`;
 function payrollBox(offset) {
-  const per = payPeriod(offset), crew = people().filter(p => p.id !== 'owner' || payRate(p)), rows = crew.map(p => ({ p, x: payFor(p, per) }));
+  const per = payPeriod(offset), crew = crewP(), rows = crew.map(p => ({ p, x: payFor(p, per) }));
   const total = rows.reduce((a, r) => a + r.x.gross, 0), noRate = rows.filter(r => !r.x.rate && r.x.hrs > 0);
   return `<div class="box payroll"><h3>${offset ? 'Last Pay Period' : 'This Pay Period'} <span class="hint">payday ${esc(fmtDay(ymd(per.payday)))}</span></h3>
     <p class="hint">${esc(fmtPer(per))}${offset ? '' : ', still adding up'}</p>
@@ -2538,6 +2541,7 @@ function payrollBox(offset) {
 
 function doClock(who, what) {
   const p = personById(who); if (!p) return;
+  if (noCard(p)) return toast('Owners don’t keep a time card. Only crew clock in and out.');
   const owner = isOwner();
   if (!owner && who !== meId()) return toast('You can only clock yourself in and out.');
   const o = openPunch(who), now = new Date().toISOString(), b = openBreak(o), fn = firstName(p.name);
@@ -2574,8 +2578,9 @@ function clockCard() {
       <div class="clockbtns">${clockBtns(m.id, true)}</div>
       <p class="hint">Breaks don’t count toward your hours. If a time is wrong, ask ${esc(firstName(S.cfg.owner || 'the owner'))} to fix it. <button class="link" data-act="person" data-id="${esc(m.id)}">See My Time Card</button>${SB.client ? ' · <button class="link" data-act="signout">Sign Out</button>' : ''}</p></section>`;
   }
-  return `<section class="sec"><div class="sh"><h2>Time Card</h2><button class="link" data-act="timecards">View All</button></div>
-    <div class="list">${people().map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
+  if (!crewP().length) return '';
+  return `<section class="sec"><div class="sh"><h2>Crew Time Cards</h2><button class="link" data-act="timecards">View All</button></div>
+    <div class="list">${crewP().map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
       <span class="rowbtns">${clockBtns(p.id, false)}</span></div>`; }).join('')}</div></section>`;
 }
 function timeCards() {
@@ -2583,7 +2588,7 @@ function timeCards() {
     ${payrollBox(0)}
     <div class="box"><h3>Hours</h3><p class="hint">Breaks are taken out. Weeks start Monday.</p>
     <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
-    ${people().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
+    ${crewP().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
     ${payrollBox(-1)}
     <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Add Crew Member</button></div></div>`, { live: true });
 }
@@ -2595,19 +2600,19 @@ function personSheet(id) {
     const days = new Map(); mine.forEach(x => { const k = dayOf(x.in); if (!days.has(k)) days.set(k, []); days.get(k).push(x); });
     const dur = x => workedMs(x, 0, Infinity) / 36e5;
     return sheetHead(p.name) + `<div class="sb">
-      <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : p.role)}</span><span class="hint">${esc(clockState(id))}</span></div>
-      <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(pp.hrs)}</b><span>Pay period</span></div></div>
+      <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : p.role)}</span><span class="hint">${esc(noCard(p) ? 'Owners don’t keep a time card' : clockState(id))}</span></div>
+      ${noCard(p) ? '' : `<div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(pp.hrs)}</b><span>Pay period</span></div></div>
       ${owner && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
-      ${p.status === 'removed' ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}
+      ${p.status === 'removed' ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}`}
       ${owner && id !== 'owner' ? (m => m ? `<div class="box"><h3>Record <button class="btn sm" data-act="teammate" data-id="${esc(id)}">Edit</button></h3><dl class="rec">${[
         ['Phone', phoneOf(m) ? `<a href="tel:${esc(telHref(phoneOf(m)))}">${esc(phoneOf(m))}</a>` : ''], ['Email', emailOf(m) ? `<a href="mailto:${esc(emailOf(m))}">${esc(emailOf(m))}</a>` : ''], ['Address', esc(m.address || '')],
         ['Position', esc(m.role || '')], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
       ].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl></div>` : '')(team().find(x => x.id === id)) : ''}
-      <div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
+      ${noCard(p) ? '' : `<div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
         ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + dur(x), 0))}</span></div>
           ${list.map(x => { const bm = breakMins(x); return `<div class="tent"><span>${esc(clockTime(x.in))} to ${x.out ? esc(clockTime(x.out)) : '<b>now</b>'}${bm ? `<small> · ${bm} min break</small>` : ''}${x.edited ? '<small class="edited"> · edited</small>' : ''}</span><span class="num">${fmtHM(dur(x))}</span>${owner ? `<button class="link" data-act="punchedit" data-who="${esc(id)}" data-id="${esc(x.id)}">Edit</button>` : ''}</div>`; }).join('')}</div>`).join('') || '<p class="hint">No time yet.</p>'}
         ${owner ? '' : `<p class="hint">Only ${esc(firstName(S.cfg.owner || 'the owner'))} can change times.</p>`}
-      </div>
+      </div>`}
       ${owner && id !== 'owner' ? `<div class="acts">${p.status === 'removed' ? `<button class="btn p" data-act="restoreuser" data-id="${esc(id)}">Restore Access</button>` : `<button class="btn" data-act="teammate" data-id="${esc(id)}">Edit or Remove</button><button class="btn" data-act="previewas" data-id="${esc(id)}">See the App as ${esc(firstName(p.name))}</button>`}</div>` : ''}
     </div>`;
   }, { live: true });
@@ -2924,6 +2929,8 @@ const C = {
     if (j.status === 'done' && (j.mats || []).some(m => !m.used)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
     toast(j.status === 'done' ? 'Job complete.' : msg);
   },
+  svctaskhrs: el => { const t = SVC && SVC.tasks.find(x => x.id === el.dataset.t); if (t) { t.hrs = num(el.value); $('#svtasks').innerHTML = svcTasksHTML(); } },
+  svcmatqty: el => { const m = SVC && SVC.mats.find(x => x.id === el.dataset.m); if (m) { m.qty = num(el.value) || 1; $('#svmats').innerHTML = svcMatsHTML(); } },
   tasktoggle: el => {
     const j = jobById(el.dataset.id), t = j && j.tasks.find(x => x.id === el.dataset.t); if (!t) return;
     t.done = el.checked;
@@ -3163,6 +3170,8 @@ document.addEventListener('submit', e => {
 document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) OPEN[k] = e.target.open; }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && STACK.length) back();
+  else if (e.key === 'Enter' && ['svtname', 'svthrs', 'svmname', 'svmqty'].includes(e.target.id)) { e.preventDefault(); const b = $(`[data-act=${e.target.id.startsWith('svt') ? 'svcaddtask' : 'svcaddmat'}]`); if (b) b.click(); }
+  else if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('q') && e.target.closest('#svcform')) { e.preventDefault(); e.target.blur(); }
   else if (e.key === 'Enter' && e.target.id === 'taskname') { e.preventDefault(); const b = $('[data-act=addtask]'); if (b) b.click(); }
   else if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.pkq || e.target.dataset.pkv) && !PK[e.target.dataset.pkq || e.target.dataset.pkv].inline) e.preventDefault();
 });
