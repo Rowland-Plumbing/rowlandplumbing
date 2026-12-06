@@ -87,7 +87,7 @@ const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 
 const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
-let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], cfg: { ...DEF_CFG } };
+let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], cfg: { ...DEF_CFG } };
 
 let mode = 'loading';            // loading | cloud | local
 let DB = null, DL = null;        // shared database and downloads, when this view has them
@@ -521,6 +521,7 @@ function vHome() {
   </div></section>
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
+  ${taxDatesCard()}
   <div class="grid2"><div>
     <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">View All</button></div>
       <div class="list">${upcoming.map(jobRow).join('') || '<div class="empty">No upcoming jobs. Book one from the Calendar or Jobs tab.</div>'}</div></section>
@@ -599,7 +600,7 @@ function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button>`, `<button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button>`, `<button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isOwner() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
@@ -1347,7 +1348,7 @@ function doWipe() { replaceAll(freshData(S.flat.length ? S.flat : tplServices(),
 function wipeSheet() {
   const acct = !!(SB.client && SB.session);
   openSheet(() => sheetHead('Clear All Data') + `<form class="sb" id="wipeform">
-    <p class="hint">This permanently erases every job, invoice, estimate, customer, inventory item, photo and time card, for everyone on the team. Your settings, services and crew records stay. It can’t be undone, so download a backup first if you might need anything.</p>
+    <p class="hint">This permanently erases every job, invoice, estimate, customer, inventory item, photo and time card, for everyone on the team. Your settings, services, crew records and tax records (expenses, mileage and paychecks) stay. It can’t be undone, so download a backup first if you might need anything.</p>
     ${acct ? `<div class="f"><label for="wipepass">Your password <b>*</b></label><input id="wipepass" type="password" autocomplete="current-password"><span class="hint">The password you sign in with as ${esc(SB.session.user.email || '')}.</span></div>`
       : `<div class="f"><label for="wipepass">Type ERASE to confirm <b>*</b></label><input id="wipepass" autocomplete="off" autocapitalize="characters"></div>`}
     <p class="hint err" id="wipemsg"></p>
@@ -2052,6 +2053,13 @@ function taxData() {
     custs: [...custs.values()].sort((x, y) => y.invoiced - x.invoiced), methods: [...methods.entries()].sort((x, y) => y[1] - x[1]) };
 }
 const monthName = ym => { const d = parseDate(ym + '-01'); return d ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : ym; };
+/* Owner only: expenses, mileage and payroll for the same period, and a rough profit before income tax. */
+function bookRows(d) {
+  const [a, b] = repRange(), k = bookTotals(a, b); if (!k) return null;
+  const t = d.tot, matRc = t.expenses, empTax = r2(k.match), out = r2(matRc + k.expTotal + k.wages + empTax + k.contract + k.mded);
+  return { k, rows: [['Job material receipts', matRc], ...k.cats.map(([n, v]) => [n, v]), ['Wages paid (gross)', k.wages], ['Your match, Social Security and Medicare', empTax], ['Contractors (1099)', k.contract], [`Mileage, ${k.mi.toLocaleString('en-US')} miles`, k.mded]],
+    out, profit: r2(t.collected - t.tax - out) };
+}
 function taxSheet() {
   openSheet(() => {
     const d = taxData(), t = d.tot;
@@ -2065,6 +2073,9 @@ function taxSheet() {
       <div class="g"><span>Invoiced</span><span class="num">${usd(t.invoiced)}</span></div>
       <div><span>Material receipts (expenses)</span><span class="num">${usd(t.expenses)}</span></div></div>
       <p class="hint">${plural(d.live.length, 'invoice')}${d.voided ? `, plus ${d.voided} voided` : ''}, ${plural(d.payments.length, 'payment')}, ${plural(d.expenses.length, 'receipt')}. Estimates are left out. Invoiced counts by invoice date, collected by the date money came in.</p></div>
+    ${(br => br ? `<div class="box"><h3>Expenses and payroll</h3><div class="tot">${br.rows.filter(r => r[1]).map(([n, v]) => `<div><span>${esc(n)}</span><span class="num">${usd(v)}</span></div>`).join('')}<div class="g"><span>Total costs</span><span class="num">${usd(br.out)}</span></div>
+      <div><span>Collected, less sales tax</span><span class="num">${usd(t.collected - t.tax)}</span></div><div class="g"><span>Rough profit before income tax</span><span class="num">${usd(br.profit)}</span></div></div>
+      <p class="hint">A rough guide for planning estimated tax payments, not a tax return. Use mileage or truck fuel and repairs, not both. <button class="link" data-act="books">Open Taxes and Books</button></p></div>` : '')(bookRows(d))}
     ${d.months.length ? `<div class="box"><h3>By month</h3><div class="paper" style="padding:10px"><table><tr><th>Month</th><th class="r">Invoiced</th><th class="r">Collected</th><th class="r">Tax</th></tr>${d.months.map(m => `<tr><td>${esc(monthName(m.ym))}</td><td class="r">${usd0(m.invoiced)}</td><td class="r">${usd0(m.collected)}</td><td class="r">${usd(m.tax)}</td></tr>`).join('')}</table></div></div>` : ''}
     ${d.custs.length ? `<div class="box"><h3>By customer</h3><div class="list">${d.custs.slice(0, 12).map(c => `<div class="row"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${plural(c.count, 'invoice')}</span></span><span class="rt num"><b>${usd0(c.invoiced)}</b><span class="s">${c.balance > 0.005 ? `<span class="lowdot">${usd0(c.balance)} owed</span>` : 'paid up'}</span></span></div>`).join('')}</div></div>` : ''}
     ${qbBox()}
@@ -2073,13 +2084,28 @@ function taxSheet() {
     </div>`;
   }, { live: true });
 }
+function bookSheets() {
+  const [a, b] = repRange(), k = bookTotals(a, b); if (!k) return [];
+  const B = v => ({ v, b: true }), yr = +String(b).slice(0, 4) <= 9000 ? +String(b).slice(0, 4) : new Date().getFullYear(), job = id => { const j = jobById(id); return j ? (j.customer ? j.customer + ': ' : '') + j.title : ''; };
+  const asc = L => L.slice().sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+  return [
+    { name: 'Expenses', widths: [12, 30, 24, 16, 28, 30, 9, 12], rows: [['Date', 'Category', 'Paid to', 'Paid with', 'Job', 'Note', 'Photo', 'Amount'].map(B), ...asc(k.exp).map(e => [e.date, EXP_CAT[e.cat] || 'Other', e.vendor || '', e.paidWith || '', job(e.jobId), e.note || '', e.photo ? 'Yes' : '', r2(e.amount)]), [B('Total'), '', '', '', '', '', '', { v: k.expTotal, b: true }]] },
+    { name: 'Mileage', widths: [12, 10, 40, 10, 12], rows: [['Date', 'Miles', 'Where and why', 'Rate', 'Deduction'].map(B), ...asc(k.miles).map(m => { const r = mileRate(+String(m.date).slice(0, 4)); return [m.date, num(m.miles), m.purpose || '', r, r2(num(m.miles) * r)]; }), [B('Total'), { v: k.mi, b: true }, '', '', { v: k.mded, b: true }]] },
+    { name: 'Paychecks', widths: [12, 22, 12, 12, 9, 9, 12, 12, 12, 12, 12, 18], rows: [['Paid', 'Name', 'From', 'To', 'Hours', 'OT', 'Gross', 'Fed. tax', 'Soc. Sec.', 'Medicare', 'Net', 'Check or method'].map(B), ...asc(k.pays).map(p => [p.date, p.name + (p.contractor ? ' (1099)' : ''), p.from, p.to, r2(p.hrs), r2(p.ot), r2(p.gross), r2(p.fit), r2(p.ss), r2(p.med), r2(p.net), p.ref || ''])] },
+    { name: 'W-2 and 1099 totals', widths: [24, 14, 14, 14, 14], rows: [[B(`Totals for ${yr}`)], [], ['Employee', 'Wages (1, 3, 5)', 'Fed. tax (2)', 'Soc. Sec. (4)', 'Medicare (6)'].map(B), ...payYear(yr).filter(r => !r.contractor).map(r => [r.name, r.gross, r.fit, r.ss, r.med]), [],
+      ['Contractor or subcontractor', '1099-NEC amount', 'Needs a 1099'].map(B), ...necList(yr).map(n => [n.name, n.amt, n.needs ? 'Yes' : 'No']), [],
+      ['Quarter', 'Wages', 'Fed. tax', 'SS and Medicare (both halves)', 'FL RT-6 tax'].map(B), ...payQuarters(yr).map(x => ['Q' + x.q, x.wages, x.fit, x.ssmed, x.rt]), [],
+      ['Totals come from paychecks and expenses recorded in RP Management. Check with your accountant before filing.']] }
+  ];
+}
 function taxSheets() {
   const d = taxData(), t = d.tot, c = S.cfg, B = v => ({ v, b: true }), stat = v => INV_STATUS[invState(v)] || v.status;
   return [
     { name: 'Summary', widths: [34, 16], rows: [[B(`${c.company} income and tax report`)], [`Period: ${repLabel()}`], [`Prepared ${fmtLong(today())}`], [],
       [B('Income'), B('Amount')], ['Labor billed', r2(t.labor)], ['Materials billed (taxable sales)', r2(t.mats)], ['Other charges', r2(t.fees)], ['Discounts given', -r2(t.discount)], ['Sales tax charged', r2(t.tax)], [B('Total invoiced'), { v: r2(t.invoiced), b: true }], [],
       [B('Cash'), B('Amount')], ['Payments collected', r2(t.collected)], ['Still owed on these invoices', r2(t.outstanding)], [],
-      [B('Expenses'), B('Amount')], ['Material receipts', r2(t.expenses)], [],
+      ...(br => br ? [[B('Expenses and payroll'), B('Amount')], ...br.rows.filter(r => r[1]).map(([n, v]) => [n, r2(v)]), [B('Total costs'), { v: br.out, b: true }], ['Collected, less sales tax', r2(t.collected - t.tax)], [B('Rough profit before income tax'), { v: br.profit, b: true }], []]
+        : [[B('Expenses'), B('Amount')], ['Material receipts', r2(t.expenses)], []])(bookRows(d)),
       [B('Payments by method'), B('Amount')], ...d.methods.map(([m, a]) => [m, r2(a)]), [],
       [`Invoices: ${d.live.length}. Voided: ${d.voided}. Estimates are not included.`], ['Invoiced counts by invoice date. Collected counts by the date the payment was recorded.']] },
     { name: 'Invoices', widths: [10, 12, 12, 24, 28, 10, 11, 11, 11, 11, 11, 11, 11, 11], rows: [['Number', 'Date', 'Due', 'Customer', 'Job', 'Status', 'Labor', 'Materials', 'Other', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'].map(B),
@@ -2087,7 +2113,8 @@ function taxSheets() {
       [B('Total'), '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(n => ({ v: r2(n), b: true }))]] },
     { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(p => [p.date, String(p.num), p.customer, p.method, p.note, r2(p.amount)]), [B('Total'), '', '', '', '', { v: r2(t.collected), b: true }]] },
     { name: 'Receipts', widths: [12, 20, 28, 24, 30, 12], rows: [['Date', 'Store', 'Job', 'Customer', 'Note', 'Amount'].map(B), ...d.expenses.map(e => [e.date, e.vendor, e.job, e.customer, e.note, r2(e.amount)]), [B('Total'), '', '', '', '', { v: r2(t.expenses), b: true }]] },
-    { name: 'By month', widths: [14, 13, 13, 13, 13], rows: [['Month', 'Invoiced', 'Collected', 'Sales tax', 'Receipts'].map(B), ...d.months.map(m => [monthName(m.ym), r2(m.invoiced), r2(m.collected), r2(m.tax), r2(m.expenses)])] }
+    { name: 'By month', widths: [14, 13, 13, 13, 13], rows: [['Month', 'Invoiced', 'Collected', 'Sales tax', 'Receipts'].map(B), ...d.months.map(m => [monthName(m.ym), r2(m.invoiced), r2(m.collected), r2(m.tax), r2(m.expenses)])] },
+    ...bookSheets()
   ];
 }
 /* ================= QuickBooks export =================
@@ -2222,6 +2249,8 @@ async function taxPDF() {
   sec('Summary');
   pdfTable(k, [{ t: 'Item' }, { t: 'Amount', w: 110, r: true }], [['Labor billed', usd(t.labor)], ['Materials billed (taxable sales)', usd(t.mats)], ['Other charges', usd(t.fees)], ['Discounts given', (t.discount ? '-' : '') + usd(t.discount)], ['Sales tax charged', usd(t.tax)], ['Total invoiced', usd(t.invoiced)],
     ['Payments collected', usd(t.collected)], ['Still owed on these invoices', usd(t.outstanding)], ['Material receipts (expenses)', usd(t.expenses)]]);
+  const br = bookRows(d);
+  if (br) { sec('Expenses and payroll'); pdfTable(k, [{ t: 'Item' }, { t: 'Amount', w: 110, r: true }], [...br.rows.filter(r => r[1]).map(([n, v]) => [n, usd(v)]), ['Total costs', usd(br.out)], ['Collected, less sales tax', usd(t.collected - t.tax)], ['Rough profit before income tax', usd(br.profit)]]); }
   if (d.months.length) { sec('By month'); pdfTable(k, [{ t: 'Month' }, { t: 'Invoiced', w: 90, r: true }, { t: 'Collected', w: 90, r: true }, { t: 'Sales tax', w: 80, r: true }, { t: 'Receipts', w: 80, r: true }], d.months.map(m => [monthName(m.ym), usd(m.invoiced), usd(m.collected), usd(m.tax), usd(m.expenses)])); }
   sec('Invoices');
   pdfTable(k, [{ t: 'Customer' }, { t: 'Number', w: 54 }, { t: 'Date', w: 70 }, { t: 'Status', w: 56 }, { t: 'Tax', w: 54, r: true }, { t: 'Total', w: 70, r: true }, { t: 'Balance', w: 66, r: true }],
@@ -2232,15 +2261,291 @@ async function taxPDF() {
   return k.doc.output('blob');
 }
 
+/* ================= taxes and books (owner only) =================
+   Business expenses, mileage and paychecks live in their own 'books' records, which only the owner loads.
+   Receipt photos for expenses are saved beside each expense (bookpics/<id>) and load when it is opened. */
+const EXP_CATS = [
+  ['mats', 'Job materials and supplies', 'Parts and materials for customer jobs. Job receipts are counted here too.'],
+  ['tools', 'Tools and equipment', 'Drills, press tools, cameras, jetters, ladders.'],
+  ['fuel', 'Truck fuel', 'Leave out if you deduct mileage instead.'],
+  ['truck', 'Truck repairs and upkeep', 'Tires, oil changes, repairs, registration. Leave out if you deduct mileage instead.'],
+  ['ins', 'Insurance', 'General liability, workers’ comp, commercial auto.'],
+  ['lic', 'Licenses, permits and fees', 'State license, permits, inspection fees.'],
+  ['phone', 'Phone and internet', 'The business share of the phone bill.'],
+  ['ads', 'Advertising and website', 'Website, ads, truck lettering, business cards.'],
+  ['office', 'Office, software and supplies', 'Software, printer ink, office supplies.'],
+  ['fees', 'Bank and card fees', 'Square fees, bank fees.'],
+  ['subs', 'Subcontractors (1099)', 'People you pay who are not employees. Put their name in Paid to.'],
+  ['gear', 'Uniforms and safety gear', 'Work shirts with the logo, boots, gloves, glasses.'],
+  ['rent', 'Rent and storage', 'Shop or storage unit.'],
+  ['meals', 'Business meals', 'Usually only half is deductible.'],
+  ['train', 'Training and dues', 'Continuing education, trade association dues.'],
+  ['other', 'Other', '']
+];
+const EXP_CAT = Object.fromEntries(EXP_CATS.map(([k, n]) => [k, n]));
+const PAID_WITH = ['Business card', 'Business bank', 'Cash', 'Check', 'Personal card'];
+const MILE_RATES = { 2024: 0.67, 2025: 0.70, 2026: 0.725 };
+const mileRate = y => num(S.cfg.mileRate) || MILE_RATES[y] || MILE_RATES[2026];
+const SS_RATE = 0.062, MED_RATE = 0.0145, SS_BASE = 184500, FUTA_RATE = 0.006, FUTA_BASE = 7000, RT_BASE = 7000;
+const rtRate = () => (S.cfg.rtRate === '' || S.cfg.rtRate == null ? 2.7 : num(S.cfg.rtRate)) / 100;
+const NEC_MIN = 2000;
+const books = () => S.books || [];
+const bookList = (kind, y) => books().filter(b => b.kind === kind && (!y || String(b.date || '').slice(0, 4) === String(y))).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
+const isContractor = p => /1099|contractor/i.test((p && p.empType) || '');
+const BK = { tab: 'exp', year: new Date().getFullYear() };
+const BKPIC = {}, BKPEND = { img: null };
+const bkYears = () => { const y = new Date().getFullYear(), s = new Set([y, y - 1]); books().forEach(b => { const n = +String(b.date || '').slice(0, 4); if (n) s.add(n); }); return [...s].sort((a, b) => b - a); };
+const qOf = d => Math.floor((+String(d).slice(5, 7) - 1) / 3) + 1;
+
+function putBook(b) {
+  if (!Array.isArray(S.books)) S.books = [];
+  const i = S.books.findIndex(x => x.id === b.id);
+  if (i < 0) S.books.push(b); else S.books[i] = b;
+  write(`books/${b.id}`, b); saveLocal();
+}
+function dropBook(id) {
+  S.books = books().filter(x => x.id !== id);
+  write(`books/${id}`, null); saveLocal();
+  delete BKPIC[id];
+  if (mode === 'cloud') write(`bookpics/${id}/photo`, null); else { try { localStorage.removeItem('rp-mgmt-bookpic-' + id); } catch (e) { /* nothing saved */ } }
+}
+function saveBookPic(id, img) {
+  BKPIC[id] = img;
+  if (mode === 'cloud') write(`bookpics/${id}/photo`, { data: img.data, w: img.w, h: img.h });
+  else { try { localStorage.setItem('rp-mgmt-bookpic-' + id, JSON.stringify(img)); } catch (e) { toast('This browser is out of room for photos, so the receipt photo won’t be kept.'); } }
+}
+async function loadBookPic(id) {
+  if (id in BKPIC || BKPIC['busy:' + id]) return;
+  BKPIC['busy:' + id] = true;
+  try {
+    if (mode === 'cloud' && DB) { const snap = await DB.collection(`bookpics/${id}`).get(); const d = snap.docs[0]; BKPIC[id] = d ? d.data() : null; }
+    else BKPIC[id] = JSON.parse(localStorage.getItem('rp-mgmt-bookpic-' + id) || 'null');
+  } catch (e) { BKPIC[id] = null; }
+  delete BKPIC['busy:' + id]; paintExpPic();
+}
+
+/* ----- tax dates ----- */
+function bizDay(y, m, d) { const t = new Date(y, m - 1, d); while (t.getDay() === 0 || t.getDay() === 6) t.setDate(t.getDate() + 1); return ymd(t); }
+function taxDates(y) {
+  const hasPay = books().some(b => b.kind === 'pay') || crewP().length > 0, salesTax = num(S.cfg.tax) > 0, L = [];
+  const add = (m, d, title, note, on = true) => { if (on) L.push({ date: bizDay(y, m, d), title, note }); };
+  add(1, 15, `Estimated tax, 4th quarter ${y - 1}`, 'Federal estimated income tax payment (Form 1040-ES).');
+  add(1, 31, 'W-2s and 1099s due', 'Give W-2s to employees and file W-2s and W-3 with Social Security. Send 1099-NEC to anyone you paid $600 or more in ' + (y - 1) + ' ($2,000 starting with 2026 payments) and file with the IRS.');
+  add(1, 31, `Payroll returns, 4th quarter ${y - 1}`, 'Form 941, Form 940 (yearly federal unemployment) and Florida reemployment tax RT-6.', hasPay);
+  add(4, 15, `Income tax return ${y - 1} and estimated tax, 1st quarter`, 'File the business and personal return or an extension, and pay the first estimated tax payment.');
+  add(4, 30, 'Payroll returns, 1st quarter', 'Form 941 and Florida RT-6.', hasPay);
+  add(6, 15, 'Estimated tax, 2nd quarter', 'Federal estimated income tax payment (Form 1040-ES).');
+  add(7, 31, 'Payroll returns, 2nd quarter', 'Form 941 and Florida RT-6.', hasPay);
+  add(9, 15, 'Estimated tax, 3rd quarter', 'Federal estimated income tax payment (Form 1040-ES).');
+  add(10, 31, 'Payroll returns, 3rd quarter', 'Form 941 and Florida RT-6.', hasPay);
+  for (let m = 1; m <= 12; m++) {
+    add(m, 15, 'Payroll tax deposit', 'Deposit last month’s withheld income tax, Social Security and Medicare through EFTPS (monthly depositors).', hasPay && books().some(b => b.kind === 'pay'));
+    add(m, 20, 'Florida sales tax return', 'File and pay the DR-15 for last month’s sales tax charged.', salesTax);
+  }
+  return L.sort((a, b) => a.date.localeCompare(b.date));
+}
+const upcomingTax = days => { const t = today(), end = addDays(days), y = new Date().getFullYear(); return [...taxDates(y), ...taxDates(y + 1)].filter(x => x.date >= t && x.date <= end); };
+function taxDatesCard() {
+  if (!isOwner() || mode === 'loading' || S.cfg.taxDatesOff) return '';
+  const list = upcomingTax(21);
+  if (!list.length) return '';
+  return `<section class="sec"><div class="sh"><h2>Tax dates coming up</h2><button class="link" data-act="books" data-k="dates">See All</button></div>
+    <div class="list">${list.slice(0, 3).map(x => `<button class="row" data-act="books" data-k="dates"><span class="when">${esc(fmtDay(x.date))}</span><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${esc(x.note)}</span></span></button>`).join('')}</div></section>`;
+}
+
+/* ----- payroll math ----- */
+function ytdWages(who, y, beforeId) { return bookList('pay', y).filter(p => p.who === who && p.id !== beforeId).reduce((a, p) => a + num(p.gross), 0); }
+function payTaxes(p, gross, fit, y, id) {
+  if (isContractor(p)) return { fit: 0, ss: 0, med: 0, net: r2(gross) };
+  const prior = ytdWages(p.id, y, id), ssWage = Math.max(0, Math.min(gross, SS_BASE - prior));
+  const ss = r2(ssWage * SS_RATE), med = r2(gross * MED_RATE);
+  return { fit: r2(fit), ss, med, net: r2(gross - fit - ss - med) };
+}
+/* Year totals per person: W-2 boxes for employees, 1099-NEC totals for contractors. */
+function payYear(y) {
+  const by = new Map();
+  bookList('pay', y).forEach(p => {
+    const r = by.get(p.who) || { who: p.who, name: p.name, contractor: !!p.contractor, gross: 0, fit: 0, ss: 0, med: 0, net: 0, n: 0, futaW: 0, rtW: 0 };
+    r.name = p.name; r.n++; ['gross', 'fit', 'ss', 'med', 'net'].forEach(k => { r[k] = r2(r[k] + num(p[k])); }); by.set(p.who, r);
+  });
+  const rows = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+  rows.forEach(r => { if (!r.contractor) { r.futaW = Math.min(r.gross, FUTA_BASE); r.rtW = Math.min(r.gross, RT_BASE); } });
+  return rows;
+}
+function payQuarters(y) {
+  const Q = [1, 2, 3, 4].map(q => ({ q, wages: 0, fit: 0, ssmed: 0, rtW: 0, futaW: 0, n: 0 })), seen = new Map();
+  bookList('pay', y).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach(p => {
+    if (p.contractor) return;
+    const x = Q[qOf(p.date) - 1], before = seen.get(p.who) || 0, g = num(p.gross);
+    x.n++; x.wages += g; x.fit += num(p.fit); x.ssmed += 2 * (num(p.ss) + num(p.med));
+    x.rtW += Math.max(0, Math.min(g, RT_BASE - before)); x.futaW += Math.max(0, Math.min(g, FUTA_BASE - before));
+    seen.set(p.who, before + g);
+  });
+  return Q.map(x => ({ ...x, wages: r2(x.wages), fit: r2(x.fit), ssmed: r2(x.ssmed), rt: r2(x.rtW * rtRate()), futa: r2(x.futaW * FUTA_RATE) }));
+}
+/* Everyone who needs a 1099-NEC: contractor paychecks plus subcontractor expenses, by name. */
+function necList(y) {
+  const m = new Map(), add = (name, amt) => { const k = String(name || 'No name').trim(); m.set(k, r2((m.get(k) || 0) + num(amt))); };
+  bookList('pay', y).filter(p => p.contractor).forEach(p => add(p.name, p.gross));
+  bookList('exp', y).filter(e => e.cat === 'subs').forEach(e => add(e.vendor, e.amount));
+  return [...m.entries()].map(([name, amt]) => ({ name, amt, needs: amt >= (y >= 2026 ? NEC_MIN : 600) })).sort((a, b) => b.amt - a.amt);
+}
+
+/* ----- the Taxes and Books sheet ----- */
+function booksSheet(tab) {
+  if (!isOwner()) return toast('Only the owner can see the books.');
+  if (tab) BK.tab = tab;
+  openSheet(() => {
+    const y = BK.year, tabs = [['exp', 'Expenses'], ['mile', 'Mileage'], ['pay', 'Payroll'], ['dates', 'Tax Dates']];
+    return sheetHead('Taxes and Books') + `<div class="sb">
+      <div class="seg bkseg">${tabs.map(([k, l]) => `<button class="chip" data-act="bktab" data-k="${k}" aria-pressed="${BK.tab === k}">${l}</button>`).join('')}</div>
+      ${BK.tab === 'dates' ? '' : `<div class="f"><label for="bkyear">Year</label><select id="bkyear" data-change="bkyear">${options(bkYears().map(n => [String(n), String(n)]), String(y))}</select></div>`}
+      ${BK.tab === 'exp' ? bkExpenses(y) : BK.tab === 'mile' ? bkMiles(y) : BK.tab === 'pay' ? bkPayroll(y) : bkDates()}
+      <p class="hint">Only you can see these records. They are a record for your accountant, not tax advice. Download everything for the year from Invoices, then Reports.</p>
+    </div>`;
+  }, { live: true });
+}
+function bkExpenses(y) {
+  const list = bookList('exp', y), job = jobRcpts(y), total = list.reduce((a, e) => a + num(e.amount), 0) + job.total;
+  const byCat = new Map(); list.forEach(e => byCat.set(e.cat, (byCat.get(e.cat) || 0) + num(e.amount)));
+  if (job.total) byCat.set('mats', (byCat.get('mats') || 0) + job.total);
+  return `<div class="sum" style="margin:0"><div><b>${usd0(total)}</b><span>Expenses in ${y}</span></div><div><b>${plural(list.length + job.n, 'receipt')}</b><span>Recorded</span></div></div>
+    <div class="acts"><button class="btn p" data-act="expform">${ICON.plus}Add Expense</button></div>
+    ${byCat.size ? `<div class="box"><h3>By category</h3><div class="tot">${EXP_CATS.filter(([k]) => byCat.has(k)).map(([k, n]) => `<div><span>${esc(n)}</span><span class="num">${usd(byCat.get(k))}</span></div>`).join('')}<div class="g"><span>Total</span><span class="num">${usd(total)}</span></div></div>
+      ${job.total ? `<p class="hint">Job materials include ${usd(job.total)} from ${plural(job.n, 'receipt')} added on jobs.</p>` : ''}</div>` : ''}
+    <div class="list">${list.map(e => `<button class="row" data-act="expform" data-id="${esc(e.id)}"><span class="grow"><span class="t">${esc(e.vendor || EXP_CAT[e.cat] || 'Expense')}</span><span class="s">${esc(EXP_CAT[e.cat] || 'Other')}</span><span class="s">${esc(fmtDay(e.date))}${e.paidWith ? ', ' + esc(e.paidWith.toLowerCase()) : ''}${e.photo ? ', receipt photo saved' : ''}</span></span><span class="rt num"><b>${usd(e.amount)}</b></span></button>`).join('')
+      || '<div class="empty">No expenses yet. Add each business purchase that isn’t for one job: tools, fuel, insurance, phone, license fees. Add materials for a job on that job.</div>'}</div>`;
+}
+function jobRcpts(y) { let total = 0, n = 0; S.jobs.forEach(j => (j.receipts || []).forEach(r => { if (String(r.date || '').slice(0, 4) === String(y)) { total += num(r.amount); n++; } })); return { total: r2(total), n }; }
+function expForm(id) {
+  const ex = id && books().find(b => b.id === id);
+  const e = ex || { id: uid(), kind: 'exp', date: today(), amount: '', cat: 'tools', vendor: '', note: '', paidWith: 'Business card', jobId: '' };
+  BKPEND.img = null; if (ex && ex.photo) loadBookPic(ex.id);
+  openSheet(() => {
+    const hint = (EXP_CATS.find(c => c[0] === (($('#excat') || {}).value || e.cat)) || [])[2] || '';
+    return sheetHead(ex ? 'Expense' : 'Add Expense') + `<form class="sb" id="expform" data-id="${esc(e.id)}" data-new="${ex ? '' : '1'}">
+    <div class="two"><div class="f"><label for="examt">Amount, $ <b>*</b></label><input id="examt" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(e.amount)}" required></div>
+      <div class="f"><label for="exdate">Date</label><input id="exdate" data-keep type="date" value="${esc(e.date)}"></div></div>
+    <div class="f"><label for="excat">Category</label><select id="excat" data-keep data-change="excat">${options(EXP_CATS.map(([k, n]) => [k, n]), e.cat)}</select><span class="hint" id="excathint">${esc(hint)}</span></div>
+    <div class="f"><label for="exvendor">Paid to</label><input id="exvendor" data-keep value="${esc(e.vendor)}" placeholder="Store, company or person" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="expaid">Paid with</label><select id="expaid" data-keep>${options(PAID_WITH.map(p => [p, p]), e.paidWith || 'Business card')}</select></div>
+      <div class="f"><label for="exjob">Job, if any</label><select id="exjob" data-keep><option value="">Not for one job</option>${options(S.jobs.slice().sort(byStart).reverse().slice(0, 60).map(j => [j.id, j.customer ? `${j.customer}: ${j.title}` : j.title]), e.jobId || '')}</select></div></div>
+    <div class="f"><label for="exnote">Note</label><input id="exnote" data-keep value="${esc(e.note)}" placeholder="What it was for" autocomplete="off"></div>
+    <div class="box" id="expic">${expPicHTML(ex)}</div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="bkdel" data-id="${esc(ex.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`;
+  }, { form: true });
+}
+function expPicHTML(ex) {
+  const pic = BKPEND.img || (ex && ex.photo ? BKPIC[ex.id] : null);
+  return `<h3>Receipt photo</h3>${pic && safeImg(pic.data) ? `<div class="rcpic"><img src="${esc(pic.data)}" alt="Receipt photo"></div><div class="acts"><label class="btn sm">Replace Photo<input type="file" accept="image/*" hidden data-bkpic="1"></label></div>`
+    : ex && ex.photo && BKPIC[ex.id] === undefined ? '<p class="hint">Loading the photo…</p>' : `<label class="btn">${ICON.plus}Take or Pick a Photo<input type="file" accept="image/*" hidden data-bkpic="1"></label><p class="hint">The IRS can ask for receipts. A photo here is enough for most of them.</p>`}`;
+}
+const paintExpPic = () => { const box = $('#expic'), f = $('#expform'); if (box && f) box.innerHTML = expPicHTML(books().find(b => b.id === f.dataset.id)); };
+async function onBookPic(el) {
+  const f = el.files[0]; el.value = ''; if (!f) return;
+  try { BKPEND.img = await shrinkPhoto(f); paintExpPic(); toast('Receipt photo added. Tap Save.'); } catch (e) { toast('Couldn’t read that photo. Try a JPG or PNG.'); }
+}
+function bkMiles(y) {
+  const list = bookList('mile', y), miles = list.reduce((a, m) => a + num(m.miles), 0), rate = mileRate(y);
+  return `<div class="sum" style="margin:0"><div><b>${Math.round(miles).toLocaleString('en-US')}</b><span>Business miles</span></div><div><b>${usd0(miles * rate)}</b><span>At ${Math.round(rate * 1000) / 10}¢ a mile</span></div></div>
+    <form class="box" id="mileform"><h3>Add a Trip</h3>
+      <div class="two"><div class="f"><label for="mimiles">Miles <b>*</b></label><input id="mimiles" data-keep type="number" inputmode="decimal" min="0" step="0.1" required></div><div class="f"><label for="midate">Date</label><input id="midate" data-keep type="date" value="${today()}"></div></div>
+      <div class="f"><label for="mipurp">Where and why</label><input id="mipurp" data-keep placeholder="Supply house, then Smith job" autocomplete="off"></div>
+      <div class="acts end"><button class="btn p" type="submit">${ICON.plus}Add Trip</button></div>
+      <p class="hint">Log business driving only: job to job, supply runs, estimates. Driving from home to the first job usually counts if home is the business’s main office. Use either mileage or actual truck costs (fuel and repairs) each year, not both. Ask your accountant which saves more.</p></form>
+    <div class="list">${list.map(m => `<div class="row"><span class="grow"><span class="t">${esc(num(m.miles))} miles</span><span class="s">${esc(fmtDay(m.date))}${m.purpose ? ', ' + esc(m.purpose) : ''}</span></span><button class="x" data-act="bkdel" data-id="${esc(m.id)}" aria-label="Delete trip">×</button></div>`).join('') || '<div class="empty">No trips logged for this year.</div>'}</div>`;
+}
+function bkPayroll(y) {
+  const rows = payYear(y), emp = rows.filter(r => !r.contractor), qs = payQuarters(y), nec = necList(y), list = bookList('pay', y);
+  const W = emp.reduce((a, r) => ({ gross: a.gross + r.gross, fit: a.fit + r.fit, ss: a.ss + r.ss, med: a.med + r.med }), { gross: 0, fit: 0, ss: 0, med: 0 });
+  const futa = r2(emp.reduce((a, r) => a + r.futaW, 0) * FUTA_RATE), rt = r2(emp.reduce((a, r) => a + r.rtW, 0) * rtRate());
+  return `<div class="sum" style="margin:0"><div><b>${usd0(W.gross)}</b><span>Wages paid</span></div><div><b>${usd0(W.ss + W.med + futa + rt)}</b><span>Your payroll taxes</span></div></div>
+    <div class="acts"><button class="btn p" data-act="paysheet" data-k="-1">Record Last Pay Period</button><button class="btn" data-act="paysheet" data-k="0">This Pay Period</button></div>
+    <div class="box"><h3>W-2 totals so far</h3>${emp.length ? emp.map(r => `<div class="w2"><b>${esc(r.name)}</b><div class="tot">
+        <div><span>Wages (boxes 1, 3, 5)</span><span class="num">${usd(r.gross)}</span></div><div><span>Federal income tax (box 2)</span><span class="num">${usd(r.fit)}</span></div>
+        <div><span>Social Security tax (box 4)</span><span class="num">${usd(r.ss)}</span></div><div><span>Medicare tax (box 6)</span><span class="num">${usd(r.med)}</span></div></div></div>`).join('')
+      : '<p class="hint">No paychecks recorded for employees this year.</p>'}</div>
+    <div class="box"><h3>By quarter</h3><div class="list">${qs.map(x => `<div class="row"><span class="grow"><span class="t">${['1st', '2nd', '3rd', '4th'][x.q - 1]} quarter</span><span class="s">Federal income tax ${usd(x.fit)}</span><span class="s">Social Security and Medicare ${usd(x.ssmed)}</span><span class="s">Florida RT-6 ${usd(x.rt)}</span></span><span class="rt num"><b>${usd0(x.wages)}</b><span class="s">wages</span></span></div>`).join('')}</div>
+      <p class="hint">For Form 941 and Florida’s RT-6 each quarter. Social Security and Medicare is both halves: what you withheld plus your matching share. RT-6 is your Florida reemployment tax at ${Math.round(rtRate() * 1000) / 10}% of each employee’s first $7,000. Federal unemployment (Form 940) so far: ${usd(futa)}.</p>
+      <div class="f"><label for="rtrate">Your Florida reemployment tax rate, %</label><input id="rtrate" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(Math.round(rtRate() * 10000) / 100)}" data-change="rtrate"><span class="hint">New employers pay 2.7%. Florida mails your rate each December.</span></div></div>
+    ${nec.length ? `<div class="box"><h3>1099 contractors</h3><div class="tot">${nec.map(n => `<div><span>${esc(n.name)}${n.needs ? ' <span class="pill unpaid">1099-NEC</span>' : ''}</span><span class="num">${usd(n.amt)}</span></div>`).join('')}</div>
+      <p class="hint">Anyone you paid ${y >= 2026 ? '$2,000' : '$600'} or more this year needs a 1099-NEC by January 31. Get a W-9 from each one before you pay them.</p></div>` : ''}
+    <div class="box"><h3>Paychecks</h3><div class="list">${list.map(p => `<div class="row"><span class="grow"><span class="t">${esc(p.name)}</span><span class="s">Paid ${esc(fmtDay(p.date))}${p.ref ? ', ' + esc(p.ref) : ''}. ${esc(fmtDay(p.from))} to ${esc(fmtDay(p.to))}</span><span class="s">Gross ${usd(p.gross)}${p.contractor ? ', contractor' : `, take-home ${usd(p.net)}`}</span></span><button class="x" data-act="bkdel" data-id="${esc(p.id)}" aria-label="Delete paycheck">×</button></div>`).join('') || '<p class="hint">Each payday, tap Record Last Pay Period. Hours and gross pay come from the time cards.</p>'}</div></div>`;
+}
+function bkDates() {
+  const t = today(), y = new Date().getFullYear(), end = addDays(366), list = [...taxDates(y), ...taxDates(y + 1)].filter(x => x.date >= t && x.date <= end);
+  return `<p class="hint">The next 12 months.</p><div class="list">${list.filter(x => !/deposit|sales tax/i.test(x.title)).map(x => `<div class="row${x.date < t ? ' past' : ''}"><span class="when">${esc(fmtDay(x.date))}</span><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${esc(x.note)}</span></span></div>`).join('')}</div>
+    ${list.some(x => /deposit/i.test(x.title)) ? '<p class="hint">Also every month by the 15th: deposit last month’s payroll taxes through EFTPS.</p>' : ''}
+    ${list.some(x => /sales tax/i.test(x.title)) ? '<p class="hint">Also every month by the 20th: file Florida sales tax (DR-15), if you file monthly.</p>' : ''}
+    <p class="hint">Dates move to the next weekday when they land on a weekend. Holidays can move them too. Your accountant may set a different schedule.</p>
+    <label class="pon"><input type="checkbox" data-change="taxdateshome"${S.cfg.taxDatesOff ? '' : ' checked'}> Show coming tax dates on Home</label>`;
+}
+/* Record a pay period: one paycheck per crew member, gross from the time cards. Federal income tax is entered from the IRS tables. */
+function paySheet(offset) {
+  const per = payPeriod(offset), from = ymd(per.start), to = ymd(per.end), y = per.payday.getFullYear();
+  const crew = crewP().filter(p => p.status !== 'removed');
+  openSheet(() => sheetHead('Record Paychecks') + `<form class="sb" id="payform" data-off="${offset}">
+    <p class="hint">${esc(fmtPer(per))}, paid ${esc(fmtDay(ymd(per.payday)))}. Hours and gross pay come from the time cards. Change anything that’s different.</p>
+    <div class="f"><label for="pypaid">Pay date</label><input id="pypaid" data-keep type="date" value="${esc(ymd(per.payday))}"></div>
+    ${crew.map(p => {
+      const x = payFor(p, per), had = bookList('pay').find(b => b.who === p.id && b.from === from), c = isContractor(p);
+      const gross = had ? had.gross : x.gross, fit = had ? had.fit : '';
+      return `<div class="box pyrow" data-who="${esc(p.id)}"><h3>${esc(p.name)} <span class="hint">${c ? 'Contractor, no withholding' : esc((p.empType || 'Employee').replace(/ \(.*\)$/, ''))}</span></h3>
+        <p class="hint">${fmtHM(x.hrs)} worked${x.ot ? `, ${fmtHM(x.ot)} overtime` : ''}${x.rate ? ` at ${usd(x.rate)} an hour` : ', no pay rate set'}${had ? '. Already recorded, saving updates it.' : ''}</p>
+        <div class="two"><div class="f"><label for="pyg-${esc(p.id)}">Gross pay, $</label><input id="pyg-${esc(p.id)}" class="pyg" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(gross || '')}" data-change="paycalc"></div>
+          ${c ? '' : `<div class="f"><label for="pyf-${esc(p.id)}">Federal income tax, $</label><input id="pyf-${esc(p.id)}" class="pyf" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(fit)}" placeholder="From IRS tables" data-change="paycalc"></div>`}</div>
+        <div class="f"><label for="pyr-${esc(p.id)}">Check number or method</label><input id="pyr-${esc(p.id)}" class="pyr" data-keep value="${esc(had ? had.ref || '' : '')}" placeholder="Check 1042 or Direct deposit" autocomplete="off"></div>
+        <p class="hint pyout" id="pyo-${esc(p.id)}"></p></div>`;
+    }).join('') || '<p class="empty">No crew members yet. Add them in Settings, under Crew and Time Cards.</p>'}
+    <p class="hint">Social Security (6.2%) and Medicare (1.45%) are figured for you. For federal income tax, use each employee’s W-4 with the <a href="https://www.irs.gov/businesses/small-businesses-self-employed/income-tax-withholding-assistant-for-employers" target="_blank" rel="noopener">IRS Withholding Assistant</a>. Florida has no state income tax. You also owe a matching 7.65% yourself.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button>${crew.length ? '<button class="btn p" type="submit">Save Paychecks</button>' : ''}</div>
+  </form>`, { form: true });
+  setTimeout(payCalc, 0);
+}
+function payCalc() {
+  const per = payPeriod(num(($('#payform') || { dataset: {} }).dataset.off)), y = per.payday.getFullYear(), from = ymd(per.start);
+  document.querySelectorAll('.pyrow').forEach(row => {
+    const p = personById(row.dataset.who); if (!p) return;
+    const had = bookList('pay').find(b => b.who === p.id && b.from === from), g = num((row.querySelector('.pyg') || {}).value), f = num((row.querySelector('.pyf') || {}).value);
+    const t = payTaxes(p, g, f, y, had && had.id), out = row.querySelector('.pyout');
+    if (out) out.textContent = !g ? 'No pay this period. Leave gross at 0 to skip.' : isContractor(p) ? `Pay ${usd(t.net)}. No taxes withheld for a contractor.` : `Social Security ${usd(t.ss)}, Medicare ${usd(t.med)}. Take-home pay ${usd(t.net)}.`;
+  });
+}
+function savePaychecks(f) {
+  const per = payPeriod(num(f.dataset.off)), from = ymd(per.start), to = ymd(per.end), paid = ($('#pypaid').value || ymd(per.payday)), y = +paid.slice(0, 4);
+  let n = 0;
+  document.querySelectorAll('.pyrow').forEach(row => {
+    const p = personById(row.dataset.who); if (!p) return;
+    const had = bookList('pay').find(b => b.who === p.id && b.from === from), g = r2((row.querySelector('.pyg') || {}).value), fit = r2((row.querySelector('.pyf') || {}).value);
+    if (g <= 0) { if (had) dropBook(had.id); return; }
+    const x = payFor(p, per), t = payTaxes(p, g, fit, y, had && had.id);
+    putBook({ id: had ? had.id : uid(), ts: Date.now(), kind: 'pay', who: p.id, name: p.name, contractor: isContractor(p), from, to, date: paid, hrs: r2(x.hrs), reg: r2(x.reg), ot: r2(x.ot), rate: x.rate, gross: g, ...t, ref: ((row.querySelector('.pyr') || {}).value || '').trim() });
+    n++;
+  });
+  BK.tab = 'pay'; BK.year = y; back(); refreshSheet(); toast(n ? `${plural(n, 'paycheck')} saved.` : 'Nothing to save. Enter a gross pay amount.');
+}
+
+/* ----- books in the yearly report ----- */
+function bookTotals(a, b) {
+  if (!isOwner()) return null;
+  const inR = s => !!s && s >= a && s <= b, exp = books().filter(x => x.kind === 'exp' && inR(x.date)), miles = books().filter(x => x.kind === 'mile' && inR(x.date)), pays = books().filter(x => x.kind === 'pay' && inR(x.date));
+  const cats = new Map(); exp.forEach(e => cats.set(e.cat, r2((cats.get(e.cat) || 0) + num(e.amount))));
+  const mi = miles.reduce((s, m) => s + num(m.miles), 0), mded = r2(miles.reduce((s, m) => s + num(m.miles) * mileRate(+String(m.date).slice(0, 4)), 0));
+  const emp = pays.filter(p => !p.contractor), con = pays.filter(p => p.contractor), sum = (L, k) => r2(L.reduce((s, p) => s + num(p[k]), 0));
+  const wages = sum(emp, 'gross'), match = r2(sum(emp, 'ss') + sum(emp, 'med'));
+  return { exp, miles, pays, cats: EXP_CATS.filter(([k]) => cats.has(k)).map(([k, n]) => [n, cats.get(k)]), expTotal: r2(exp.reduce((s, e) => s + num(e.amount), 0)), mi: r2(mi), mded, wages, fit: sum(emp, 'fit'), match, contract: sum(con, 'gross') };
+}
+
 /* ================= backup ================= */
 let RESTORE = null;
-const backupBlob = () => new Blob([JSON.stringify({ app: 'rp-management', version: 1, exported: new Date().toISOString(), ...Object.fromEntries(COLS.map(c => [c, S[c]])), cfg: S.cfg }, null, 1)], { type: 'application/json' });
+const backupBlob = () => new Blob([JSON.stringify({ app: 'rp-management', version: 1, exported: new Date().toISOString(), ...Object.fromEntries(COLS.map(c => [c, S[c]])), ...(isOwner() ? { books: books() } : {}), cfg: S.cfg }, null, 1)], { type: 'application/json' });
 async function onRestorePick(el) {
   const f = el.files[0]; el.value = ''; if (!f) return;
   try {
     const o = JSON.parse(await f.text());
     if (!o || o.app !== 'rp-management' || !Array.isArray(o.jobs) || !Array.isArray(o.invoices)) throw new Error('shape');
-    RESTORE = { ...Object.fromEntries(COLS.map(c => [c, Array.isArray(o[c]) ? o[c].filter(x => x && typeof x.id === 'string') : []])), cfg: { ...DEF_CFG, ...(o.cfg || {}) }, when: o.exported || '' };
+    RESTORE = { ...Object.fromEntries(COLS.map(c => [c, Array.isArray(o[c]) ? o[c].filter(x => x && typeof x.id === 'string') : []])), cfg: { ...DEF_CFG, ...(o.cfg || {}) }, books: Array.isArray(o.books) ? o.books.filter(x => x && typeof x.id === 'string') : null, when: o.exported || '' };
   } catch (e) { RESTORE = null; toast('That file isn’t an RP Management backup.'); return; }
   const top = STACK[STACK.length - 1]; if (top) $('#sheet').innerHTML = top.render();
   const b = $('[data-act=restore]'); if (b) b.scrollIntoView({ block: 'center' });
@@ -2419,13 +2724,15 @@ function teamBox() {
   return `<div class="box"><h3>Crew and Time Cards <button type="button" class="btn sm" data-act="timecards">Time Cards</button></h3>
     <p class="hint">Add each crew member with their contact details and hourly rate, then send them an invite. Their account links to their record. Only you see Settings, everyone’s hours and pay.</p>
     <div class="list"><div class="row"><span class="grow"><span class="t">${esc(S.cfg.owner || 'Owner')}</span><span class="s">You · No time card for the owner</span></span><span class="rt"><span class="pill paid">Owner</span></span></div>
-    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span></span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
+    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span>${missingPapers(m).length ? `<span class="s lowdot">Missing ${esc(missingPapers(m).join(' and '))}</span>` : ''}</span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       }</div>
     ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
     <div class="f"><label for="cpayday">Next payday</label><input id="cpayday" type="date" value="${esc(ymd(payPeriod(0).payday))}"><span class="hint">Payroll runs every other Wednesday. Each pay period is the two weeks that end the Tuesday before payday.</span></div>
     <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Add Crew Member</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
 }
 let INV = null;
+const PAPERS = [['w4', 'W-4 on file', 'Employees: how much federal tax to withhold.'], ['i9', 'I-9 on file', 'Employees: proof they can work in the US.'], ['w9', 'W-9 on file', 'Contractors only: their tax ID for the 1099.']];
+const missingPapers = m => { if (!m || noCard(m)) return []; const d = m.docs || {}, need = isContractor(m) ? ['w9'] : ['w4', 'i9']; return need.filter(k => !d[k]).map(k => k.toUpperCase().replace(/(\D)(\d)/, '$1-$2')); };
 function inviteForm(id) {
   const ex = id && team().find(m => m.id === id);
   INV = ex ? clone(ex) : { id: uid(), code: Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), name: '', contact: '', role: 'Crew', status: 'invited', invitedOn: today() };
@@ -2439,6 +2746,10 @@ function inviteForm(id) {
       <div class="f"><label for="tmemp">Employment type</label><select id="tmemp" data-keep>${options([['', 'Choose…'], ...EMP_TYPES.map(r => [r, r])], INV.empType || '')}</select></div></div>
     <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div>
     <div class="f"><label for="tmpay">Hourly rate, $</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(INV.pay || '')}"><span class="hint">Used for payroll totals. Only you see this record.</span></div>
+    <div class="box"><h3>Hiring paperwork</h3>
+      <div class="f"><label for="tmhire">Hire date</label><input id="tmhire" data-keep type="date" value="${esc(INV.hired || '')}"></div>
+      ${PAPERS.map(([k, n, d]) => `<label class="pon"><input type="checkbox" id="tmdoc-${k}" data-keep${(INV.docs || {})[k] ? ' checked' : ''}> ${esc(n)} <span class="hint">${esc(d)}</span></label>`).join('')}
+      <p class="hint">Keep the signed forms in a safe place. Don’t type Social Security numbers into the app.</p></div>
     <div class="f"><label for="tmnotes">Notes</label><textarea id="tmnotes" data-keep rows="3">${esc(INV.notes || '')}</textarea></div>
     <p class="hint">Everyone can use jobs, invoices and inventory. Only the owner sees Settings, everyone’s time cards and who has access. Pick Owner to give someone the same control.</p>
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove User</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Save and Invite'}</button></div>
@@ -2608,7 +2919,7 @@ function personSheet(id) {
       ${p.status === 'removed' ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}`}
       ${owner && id !== 'owner' ? (m => m ? `<div class="box"><h3>Record <button class="btn sm" data-act="teammate" data-id="${esc(id)}">Edit</button></h3><dl class="rec">${[
         ['Phone', phoneOf(m) ? `<a href="tel:${esc(telHref(phoneOf(m)))}">${esc(phoneOf(m))}</a>` : ''], ['Email', emailOf(m) ? `<a href="mailto:${esc(emailOf(m))}">${esc(emailOf(m))}</a>` : ''], ['Address', esc(m.address || '')],
-        ['Position', esc(m.role || '')], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
+        ['Position', esc(m.role || '')], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Hired', m.hired ? esc(fmtDay(m.hired)) : ''], ['Paperwork', (x => x.length ? `<span class="lowdot">Missing ${esc(x.join(' and '))}</span>` : (m.docs ? 'All on file' : ''))(missingPapers(m))], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
       ].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl></div>` : '')(team().find(x => x.id === id)) : ''}
       ${noCard(p) ? '' : `<div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
         ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + dur(x), 0))}</span></div>
@@ -2791,7 +3102,7 @@ const A = {
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
-  restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
+  restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportSheet(el.dataset.id),
   pdfreport: el => { const j = jobById(el.dataset.id); if (j) download(el, () => reportPDF(j), `Rowland-Plumbing-report-${j.customer || j.title}.pdf`); },
   copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j), 'Report copied.'); },
@@ -3036,7 +3347,7 @@ const F = {
     if (!phone && !email) { toast('Add a phone number or email so you can send the invite.'); $('#tmemail').focus(); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('That email doesn’t look right.'); $('#tmemail').focus(); return; }
     const sel = $('#tmrole').value, role = sel === 'Other' ? (v('tmother') || 'Other') : sel;
-    const was = team().some(m => m.id === INV.id), m = { ...INV, name, phone, email, contact: email || phone, address: v('tmaddr'), empType: v('tmemp'), notes: v('tmnotes'), role, pay: num(v('tmpay')) || '' };
+    const was = team().some(m => m.id === INV.id), m = { ...INV, name, phone, email, contact: email || phone, address: v('tmaddr'), empType: v('tmemp'), notes: v('tmnotes'), role, pay: num(v('tmpay')) || '', hired: v('tmhire'), docs: Object.fromEntries(PAPERS.map(([k]) => [k, !!($('#tmdoc-' + k) || {}).checked])) };
     saveTeam(was ? team().map(x => x.id === m.id ? m : x) : [...team(), m]);
     if (was) { back(); toast('Saved.'); return; }
     back(); inviteForm(m.id); toast('Crew member added. Send the invite by email or text.');
@@ -3141,6 +3452,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.type === 'file' && el.dataset.photo) return onPhotoPick(el);
+  if (el.type === 'file' && el.dataset.bkpic) return readOnly ? viewOnly() : onBookPic(el);
   if (el.type === 'file' && el.dataset.eqphoto) return onEquipPhoto(el);
   if (el.type === 'file' && el.dataset.restore) return readOnly ? viewOnly() : onRestorePick(el);
   if (el.dataset.pk) return pkChange(el);
@@ -3150,6 +3462,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.classList && (el.classList.contains('pyg') || el.classList.contains('pyf'))) payCalc();
   if (el.id === 'jobq') { UI.jobQuery = el.value; $('#joblist').innerHTML = jobList(); }
   else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups();  }
   else if (el.id === 'jcust') jobCustTyped(el);
@@ -3297,12 +3610,46 @@ async function supaAuth(mode, email, pass, name) {
   SB.session = data.session; enterSupabase(); return {};
 }
 
+Object.assign(A, {
+  books: el => booksSheet(el.dataset.k),
+  bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
+  expform: el => expForm(el.dataset.id),
+  paysheet: el => paySheet(num(el.dataset.k)),
+  bkdel: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id, inForm = !!el.closest('#expform'); dropBook(id); if (inForm) back(); refreshSheet(); toast('Deleted.'); }
+});
+Object.assign(C, {
+  bkyear: el => { BK.year = +el.value; refreshSheet(); },
+  excat: el => { const h = $('#excathint'); if (h) h.textContent = (EXP_CATS.find(c => c[0] === el.value) || [])[2] || ''; },
+  paycalc: () => payCalc(),
+  rtrate: el => { S.cfg.rtRate = el.value === '' ? '' : num(el.value); putCfg(); refreshSheet(); },
+  taxdateshome: el => { S.cfg.taxDatesOff = !el.checked; putCfg(); render(); }
+});
+Object.assign(F, {
+  expform: f => {
+    const id = f.dataset.id, ex = books().find(b => b.id === id), amount = r2($('#examt').value), cat = $('#excat').value, vendor = $('#exvendor').value.trim();
+    if (amount <= 0) { toast('Enter the amount paid.'); $('#examt').focus(); return; }
+    if (cat === 'subs' && !vendor) { toast('Add who you paid. Subcontractors need a 1099 when they pass $2,000 a year.'); $('#exvendor').focus(); return; }
+    const e = { ...(ex || {}), id, kind: 'exp', ts: ex ? ex.ts : Date.now(), date: $('#exdate').value || today(), amount, cat, vendor, paidWith: $('#expaid').value, jobId: $('#exjob').value, note: $('#exnote').value.trim(), photo: !!(ex && ex.photo) };
+    if (BKPEND.img) { saveBookPic(id, BKPEND.img); e.photo = true; BKPEND.img = null; }
+    putBook(e); BK.year = +e.date.slice(0, 4); BK.tab = 'exp'; back(); refreshSheet(); toast(ex ? 'Expense saved.' : 'Expense added.');
+  },
+  mileform: () => {
+    const miles = r2($('#mimiles').value); if (miles <= 0) { toast('Enter the miles driven.'); $('#mimiles').focus(); return; }
+    const date = $('#midate').value || today();
+    putBook({ id: uid(), ts: Date.now(), kind: 'mile', date, miles, purpose: $('#mipurp').value.trim() });
+    BK.year = +date.slice(0, 4); refreshSheet(); toast(`${miles} miles logged.`);
+  },
+  payform: f => savePaychecks(f)
+});
+['bkdel'].forEach(k => CHANGES_DATA.add(k)); ['taxdateshome', 'rtrate'].forEach(k => CHANGE_SAVES.add(k));
+
 /* ================= start-up ================= */
 function startLocal() {
   UNSUB.splice(0).forEach(off => { try { off(); } catch (e) { /* already closed */ } });
   DB = null; PEND.clear(); mode = 'local'; loadSlow = false;
   S = loadLocal(); S.cfg = { ...DEF_CFG, ...(S.cfg || {}) };
   COLS.forEach(c => { if (!Array.isArray(S[c])) S[c] = []; });
+  if (!Array.isArray(S.books)) S.books = [];
   saveLocal(); render();
 }
 /* Shared database: subscribe once per collection, show data as soon as every collection has answered. */
@@ -3334,6 +3681,8 @@ function startCloud(db) {
     if (SB.client && got.meta) got.meta.team = TEAM_DOC.list;
     update('meta', !snap.metadata.fromCache);
   }, failed));
+  S.books = [];
+  if (!SB.client || isOwner()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }))); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
   if (SB.client && isOwner()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
 }
 async function start() {

@@ -62,37 +62,38 @@ drop policy if exists invites_owner on public.invites;
 create policy invites_owner on public.invites for all to authenticated
   using (public.is_owner()) with check (public.is_owner());
 
--- docs: owner-only paths are meta/* (settings and team). Time cards live in col 'punches'.
+-- docs: owner-only paths are meta/* (settings and team), books (expenses, mileage, paychecks) and bookpics/* (their receipt photos).
+-- Time cards live in col 'punches'; crew see only their own.
 drop policy if exists docs_read on public.docs;
 create policy docs_read on public.docs for select to authenticated using (
   public.is_member() and (
     public.is_owner()
     or (col = 'meta' and path = 'meta/settings')
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches'))
+    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
   ));
 drop policy if exists docs_insert on public.docs;
 create policy docs_insert on public.docs for insert to authenticated with check (
   public.is_member() and (
     public.is_owner()
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches'))
+    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
   ));
 drop policy if exists docs_update on public.docs;
 create policy docs_update on public.docs for update to authenticated using (
   public.is_member() and (
     public.is_owner()
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches'))
+    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
   )) with check (
   public.is_member() and (
     public.is_owner()
     or (col = 'punches' and data->>'who' = public.my_member_id())
-    or (col not in ('meta', 'punches'))
+    or (col not in ('meta', 'punches', 'books') and col not like 'bookpics/%')
   ));
 drop policy if exists docs_delete on public.docs;
 create policy docs_delete on public.docs for delete to authenticated using (
-  public.is_member() and (public.is_owner() or col not in ('meta', 'punches')));
+  public.is_member() and (public.is_owner() or col not in ('meta', 'punches', 'books') and col not like 'bookpics/%'));
 
 -- Crew can clock out and take breaks, but can't move their clock-in time or change a finished shift.
 create or replace function public.guard_punch() returns trigger
