@@ -46,6 +46,7 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg>'
 };
 
@@ -858,6 +859,19 @@ new MutationObserver(list => list.forEach(m => {
   if (m.target.nodeType === 1 && m.target.closest && m.target.closest(TC_SEL)) tcNode(m.target.closest(TC_SEL));
   m.addedNodes.forEach(tcAll);
 })).observe(document.documentElement, { childList: true, subtree: true });
+/* Copy buttons: phone numbers, emails, account handles and state or federal ID numbers get a one-tap Copy button inside the field. */
+const COPY_IDS = ['cph', 'cem', 'cwe', 'cli', 'cfein', 'cfldoc', 'cficname', 'cficreg', 'crtid', 'acphone', 'czl', 'cvm', 'cca', 'cck', 'vnum', 'cphone', 'cemail', 'tmphone', 'tmemail'];
+const COPY_SEL = COPY_IDS.map(i => 'input#' + i).join(',');
+function addCopy(root) {
+  if (!root || root.nodeType !== 1) return;
+  (root.matches(COPY_SEL) ? [root] : [...root.querySelectorAll(COPY_SEL)]).forEach(inp => {
+    if (inp.parentElement.classList.contains('cpw')) return;
+    const w = document.createElement('span'); w.className = 'cpw'; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    w.insertAdjacentHTML('beforeend', `<button type="button" class="cpb" data-act="copyfield" aria-label="Copy ${esc((document.querySelector('label[for="' + inp.id + '"]') || {}).textContent || 'this')}">${ICON.copy}</button>`);
+  });
+}
+new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(addCopy))).observe(document.documentElement, { childList: true, subtree: true });
+const copyBtn = (text, label) => text ? `<button type="button" class="cpb inl" data-act="copytext" data-v="${esc(text)}" aria-label="Copy ${esc(label || text)}">${ICON.copy}</button>` : '';
 const sheetHead = title => `<div class="shd">${STACK.length > 1 ? `<button class="ib" data-act="back" aria-label="Back">${ICON.back}</button>` : ''}<h2>${title}</h2><button class="ib" data-act="close" aria-label="Close">${ICON.close}</button></div>`;
 const gone = what => sheetHead(what) + `<div class="sb"><p class="empty">This ${what.toLowerCase()} was deleted.</p></div>`;
 const options = (pairs, selected) => pairs.map(([v, label]) => `<option value="${esc(v)}"${String(v) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`).join('');
@@ -1103,7 +1117,7 @@ function invSheet(id) {
       <p class="hint">Paid in full records the whole ${usd(t.balance)} by the method and date above and stamps the invoice PAID. For a deposit or part payment, change the amount and tap Record part payment.</p>` : ''}
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
-  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}`) + `<div class="sb">${sqStatus(v)}
+  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">${sqStatus(v)}
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${v.status === 'paid' || isVoid ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
       <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
@@ -1350,8 +1364,7 @@ function invMessage(v) {
   if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
   if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
-  const card = m.ways.find(w => w.k === 'Card' && w.link);
-  const pay = (card ? `\n\nPay by card here: ${card.link}` : '') + (m.ways.length > (card ? 1 : 0) ? `\n\n${card ? 'Other ways to pay are at the bottom of the invoice.' : 'To pay, see Ways to Pay at the bottom of the invoice.'}` : '');
+  const pay = m.ways.length ? '\n\nTo pay, use the Ways to Pay section at the bottom of the invoice.' : '';
   return `${hi}\n\nPlease find invoice${n}${work} attached.\n\n${due}${pay}${end}`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
@@ -3460,8 +3473,8 @@ function setBiz() {
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
-    <div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div>
-    <div class="box"><h3>State and IRS registration</h3><p class="hint">For your records and paperwork. These don’t print on estimates or invoices.</p>
+    <div class="box"><h3>State and federal registration</h3><p class="hint">For your records and paperwork. Only the FL License Number prints on estimates and invoices.</p>
+      <div class="f"><label for="cli">FL License Number</label><input id="cli" value="${esc(c.license)}" placeholder="CFC0000000" autocomplete="off"></div>
       <div class="two stack"><div class="f"><label for="cfein">FEIN</label><input id="cfein" value="${esc(c.fein || '')}" placeholder="00-0000000" inputmode="numeric" autocomplete="off"></div><div class="f"><label for="cfldoc">FL Document Number</label><input id="cfldoc" value="${esc(c.flDoc || '')}" placeholder="L00000000000" autocomplete="off"></div></div>
       <div class="two stack"><div class="f"><label for="cficname">Fictitious Name</label><input id="cficname" value="${esc(c.ficName || '')}" placeholder="Rowland Plumbing" autocomplete="off"></div><div class="f"><label for="cficreg">Fictitious Name Registration Number</label><input id="cficreg" value="${esc(c.ficReg || '')}" placeholder="G00000000000" autocomplete="off"></div></div>
       <div class="f"><label for="crtid">FL Reemployment Tax ID</label><input id="crtid" value="${esc(c.rtId || '')}" placeholder="0000000" inputmode="numeric" autocomplete="off"><span class="hint">Your Florida Department of Revenue account number for the RT-6 quarterly report.</span></div></div>
@@ -3533,6 +3546,8 @@ const A = {
     <button class="pick" data-act="pickquote"><b>Estimate</b><span>A price for the customer to approve first. Approve it later and it becomes the invoice.</span></button>
     <button class="pick" data-act="pickinv"><b>Invoice</b><span>The work is done or agreed. Bill the customer now.</span></button>
   </div>`, { tag: 'newpick' }),
+  copyfield: el => { const i = el.parentElement.querySelector('input'), t = ((i && i.value) || '').trim(); if (!t) return toast('Nothing to copy yet.'); copyText(t, 'Copied ' + t); },
+  copytext: el => copyText(el.dataset.v, 'Copied ' + el.dataset.v),
   pickquote: () => { if (!isStaff()) return; closeSheet(); invForm(null, '', 'quote'); },
   calnew: el => { const day = el.dataset.day || today(); openSheet(() => sheetHead('Add New') + `<div class="sb">
     <p class="hint">For ${esc(fmtLong(day))}. Pick one to start.</p>
