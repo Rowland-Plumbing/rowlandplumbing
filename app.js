@@ -4296,16 +4296,18 @@ function pushSheet() {
   openSheet(() => {
     const p = pushPrefs(), granted = pushReady() && Notification.permission === 'granted', denied = pushReady() && Notification.permission === 'denied';
     const step = isIOS() && !isStandalone() ? `<div class="box"><h3>First, add the app to your Home Screen</h3><ol class="steps"><li>In Safari, tap the Share button (the square with the arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Close Safari and open <b>RP Management</b> from the Home Screen icon.</li><li>Come back here and tap Turn On.</li></ol><p class="hint">iPhones only allow notifications from apps on the Home Screen, not from a Safari tab.</p></div>` : '';
-    const box = (k, label, show = true) => show ? `<label class="pon"><input type="checkbox" data-change="pushpref" data-k="${k}"${p[k] ? ' checked' : ''}> ${label}</label>` : '';
+    const box = (k, label, sub, show = true) => show ? `<label class="nprow"><input type="checkbox" data-change="pushpref" data-k="${k}"${p[k] ? ' checked' : ''}><span class="grow"><span class="t">${label}</span><span class="s">${sub}</span></span></label>` : '';
     return sheetHead('Notifications') + `<div class="sb">
       ${step}
       <div class="box"><h3>This phone</h3><p class="hint">${granted ? '<b>On.</b> Alerts come to this phone.' : denied ? '<b>Blocked.</b> Open iPhone Settings, then Notifications, then RP Management, and turn on Allow Notifications.' : !pushReady() ? (isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.') : 'Off.'}</p>
         <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button><button class="btn" data-act="pushoff">Turn Off</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
-      <div class="box"><h3>What to send</h3>
-        ${box('tasks', 'Tasks: when one is assigned to me, and at its time')}
-        ${box('jobs', 'Today’s jobs, each morning at 7')}
-        ${box('invoices', 'Invoices due today or overdue, each morning', isStaff())}
-        ${box('estimates', 'Estimates expiring today', isStaff())}
+      <div class="box"><h3>What to send</h3><p class="hint">Check what you want alerts for on this phone.</p>
+        <div class="nplist">
+        ${box('tasks', 'Tasks and reminders', 'When made for you, and at its time')}
+        ${box('jobs', 'Today’s jobs', 'Each morning at 7 AM')}
+        ${box('invoices', 'Invoices due', 'Due or overdue, each morning at 7 AM', isStaff())}
+        ${box('estimates', 'Estimates expiring', 'Expiring today, each morning at 7 AM', isStaff())}
+        </div>
       </div>
       ${PUSH.state ? `<p class="hint">${esc(PUSH.state)}</p>` : ''}
     </div>`;
