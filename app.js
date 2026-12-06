@@ -652,7 +652,7 @@ function invList() {
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="ways" data-onlyowner>Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).filter(([k]) => k !== 'quote' || UI.invFilter === 'quote').map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="invq" type="search" placeholder="Search invoice #, customer, job" value="${esc(invQuery)}" autocomplete="off" aria-label="Search invoices"></div>
@@ -695,7 +695,7 @@ function vInventory() {
   const DIRS = dirList(), d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : DIRS[0][0];
   const main = {
     customers: `<button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
-    services: `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>`,
+    services: isStaff() ? `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>` : '',
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
   return `${pageHead('Directory', main)}
@@ -711,7 +711,7 @@ function dirInventory() {
   UI.loc = 'all';
   const items = S.items, value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
   return `<div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
-  <div class="tools"><button class="btn" data-act="pricebook">Price Book</button><button class="btn" data-act="catlist" data-onlyowner>Categories and Types</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
+  <div class="tools"><button class="btn" data-act="pricebook" data-owner>Price Book</button><button class="btn" data-act="catlist" data-onlyowner>Categories and Types</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
   <div class="sum"><div><b>${items.length}</b><span>${items.length === 1 ? 'item' : 'items'}</span></div><div><b>${usd0(value)}</b><span>stock value</span></div><div><b${low ? ' class="lowdot"' : ''}>${low}</b><span>running low</span></div></div>
   <div id="itemlist">${itemGroups()}</div>`;
 }
@@ -970,7 +970,7 @@ function jobSheet(id) {
       <p class="hint">${p.doneCount} of ${plural(p.count, 'task')} done, ${p.doneHrs} of ${p.hrs} estimated hours. Each task counts by its hours, so one hard task moves the bar more than several quick ones.</p></div>
       <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(durTxt(taskWeight(t)))}</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet. Add your own below or start from a template.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
-      <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. time</label><span class="tuin"><input id="taskhrs" data-keep type="number" inputmode="decimal" step="any" min="0" placeholder="Auto">${unitBtn('tuflip', 'min', ' id="tasktu"')}</span></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add Task</button></div>
+      <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. time</label><span class="tuin"><input id="taskhrs" data-keep type="number" inputmode="decimal" step="any" min="0" placeholder="Auto">${unitBtn('tuflip', 'min', ' id="tasktu"')}</span></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add</button></div>
       <div class="f"><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
     </div>
     <div class="box">
@@ -2607,7 +2607,7 @@ function taxDatesCard() {
   const list = upcomingTax(21);
   if (!list.length) return '';
   return `<section class="sec"><div class="sh"><h2>Tax dates coming up</h2><button class="link" data-act="books" data-k="dates">See All</button></div>
-    <div class="list">${list.slice(0, 3).map(x => `<button class="row" data-act="books" data-k="dates"><span class="when">${esc(fmtDay(x.date))}</span><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${esc(x.note)}</span></span></button>`).join('')}</div></section>`;
+    <div class="list">${list.slice(0, 3).map(x => `<button class="row" data-act="books" data-k="dates"><span class="when">${esc(shortLong(x.date))}<small>${esc(parseDate(x.date).toLocaleDateString('en-US', { weekday: 'long' }))}</small></span><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${esc(x.note)}</span></span></button>`).join('')}</div></section>`;
 }
 
 /* ----- payroll math ----- */
@@ -2732,7 +2732,7 @@ function bkPayroll(y) {
 }
 function bkDates() {
   const t = today(), y = new Date().getFullYear(), end = addDays(366), list = [...taxDates(y), ...taxDates(y + 1)].filter(x => x.date >= t && x.date <= end);
-  return `<p class="hint">The next 12 months.</p><div class="list">${list.filter(x => !/deposit|sales tax/i.test(x.title)).map(x => `<div class="row${x.date < t ? ' past' : ''}"><span class="when">${esc(fmtDay(x.date))}</span><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${esc(x.note)}</span></span></div>`).join('')}</div>
+  return `<p class="hint">The next 12 months.</p><div class="list">${list.filter(x => !/deposit|sales tax/i.test(x.title)).map(x => `<div class="row${x.date < t ? ' past' : ''}"><span class="when">${esc(shortLong(x.date))}<small>${esc(parseDate(x.date).toLocaleDateString('en-US', { weekday: 'long' }))}</small></span><span class="grow"><span class="t">${esc(x.title)}</span><span class="s">${esc(x.note)}</span></span></div>`).join('')}</div>
     ${list.some(x => /deposit/i.test(x.title)) ? '<p class="hint">Also every month by the 15th: deposit last month’s payroll taxes through EFTPS.</p>' : ''}
     ${list.some(x => /sales tax/i.test(x.title)) ? '<p class="hint">Also every month by the 20th: file Florida sales tax (DR-15), if you file monthly.</p>' : ''}
     <p class="hint">Dates move to the next weekday when they land on a weekend. Holidays can move them too. Your accountant may set a different schedule.</p>
@@ -3475,7 +3475,7 @@ function setData() {
   </div>`, { live: true, tag: 'data' });
 }
 function setAbout() {
-  const v = (($('script[src^="app.js"]') || {}).getAttribute || (() => ''))('src') || '';
+  const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : '';
   openSheet(() => sheetHead('About and Help') + `<div class="sb">
     <div class="box"><h3>Saving</h3><p class="hint">${mode === 'cloud' && !readOnly ? (cloudFresh ? '<b>Saving online: yes.</b> Changes show up on every phone.' : 'Connecting…') : `<b>Saving online: NO.</b> ${esc(SYNC_ERR || (readOnly ? 'Connection lost.' : 'Not connected.'))}`}</p>
       <div class="acts"><button type="button" class="btn" data-act="reloadapp">Reload the App</button></div></div>
@@ -3492,7 +3492,7 @@ const A = {
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
   setbiz: () => isOwner() && setBiz(), setinv: () => isOwner() && setInv(), setteam: () => isOwner() && setTeam(), setdata: () => isOwner() && setData(),
   themepick: el => { try { localStorage.setItem('rp-theme', el.dataset.v); } catch (e) { /* ok */ } applyTheme(); refreshSheet(); },
-  pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
+  pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: () => isStaff() && priceBook(), sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
   customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
@@ -3502,15 +3502,15 @@ const A = {
     <button class="pick" data-act="pickquote"><b>Estimate</b><span>A price for the customer to approve first. Approve it later and it becomes the invoice.</span></button>
     <button class="pick" data-act="pickinv"><b>Invoice</b><span>The work is done or agreed. Bill the customer now.</span></button>
   </div>`, { tag: 'newpick' }),
-  pickquote: () => { closeSheet(); invForm(null, '', 'quote'); },
+  pickquote: () => { if (!isStaff()) return; closeSheet(); invForm(null, '', 'quote'); },
   calnew: el => { const day = el.dataset.day || today(); openSheet(() => sheetHead('Add New') + `<div class="sb">
     <p class="hint">For ${esc(fmtLong(day))}. Pick one to start.</p>
-    <button class="pick" data-act="calpick" data-v="task" data-day="${esc(day)}"><b>Task</b><span>Something to get done by a deadline. Assign it to anyone and set a reminder alert.</span></button>
+    <button class="pick" data-act="calpick" data-v="task" data-day="${esc(day)}"><b>Task</b><span>Something to get done by a deadline${isStaff() ? ', for you or anyone on the team' : ''}, with an optional reminder alert.</span></button>
     <button class="pick" data-act="calpick" data-v="job" data-day="${esc(day)}"><b>Job</b><span>Schedule work for a customer on this day.</span></button>
     ${isStaff() ? `<button class="pick" data-act="calpick" data-v="inv"><b>Invoice</b><span>Bill a customer, the same as New Invoice on the Invoices tab.</span></button>` : ''}
   </div>`, { tag: 'calnew' }); },
   calpick: el => { const v = el.dataset.v, day = el.dataset.day; closeSheet(); if (v === 'task') todoForm('', day); else if (v === 'job') jobForm(null, undefined, day); else if (isStaff()) invForm(null, ''); },
-  pickinv: () => { closeSheet(); invForm(null, ''); },
+  pickinv: () => { if (!isStaff()) return; closeSheet(); invForm(null, ''); },
   newquote: el => isStaff() && invForm(null, el.dataset.job, 'quote'),
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
@@ -3555,7 +3555,7 @@ const A = {
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
-  taxreport: taxSheet, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
+  taxreport: () => isStaff() && taxSheet(), flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
   invite: () => isOwner() && inviteForm(), teammate: el => isOwner() && inviteForm(el.dataset.id),
   copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
   delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); setTeam(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
@@ -3581,7 +3581,7 @@ const A = {
   signout: async () => { if (SB.client) await SB.client.auth.signOut(); },
   authskip: () => { const inv = AUTH.invite, m = inv && team().find(x => x.code === inv.code); if (m && m.status !== 'removed') { setMe(m.id); saveTeam(team().map(x => x.id === m.id ? { ...x, status: 'joined', joinedOn: x.joinedOn || today() } : x)); } showAuth(false); render(); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the link */ } },
   dirtab: el => { UI.dir = el.dataset.k; saveUI(); render(); },
-  newsvc: () => serviceForm(), svc: el => serviceForm(el.dataset.id),
+  newsvc: () => isStaff() && serviceForm(), svc: el => serviceForm(el.dataset.id),
   svcaddmat: () => {
     const name = $('#svmname').value.trim(), qty = num($('#svmqty').value) || 1; if (!name) { $('#svmname').focus(); return; }
     const it = catalogItem(name);
@@ -3701,7 +3701,7 @@ const A = {
     settle(v); logInv(v, `Materials total changed from ${usd(was.mats)} to ${usd(n)}`); put('invoices', v); render(); repaintTop(); toast(`Materials set to ${usd(n)}. New total ${usd(invTotals(v).total)}.`); },
   matreset: el => { const v = invById(el.dataset.id); if (!v) return; delete v.matsTotal; settle(v); logInv(v, 'Materials total reset to the parts list'); put('invoices', v); render(); repaintTop(); toast('Materials total matches the parts list again.'); },
   level: el => { const i = itemById(el.dataset.id); if (!i) return; i.level = el.dataset.v; if (i.level === 'out') i.qty = 0; else if (!num(i.qty)) i.qty = 1; put('items', i); render(); },
-  ways: waysSheet,
+  ways: () => isOwner() && waysSheet(),
   matqty: el => { const j = jobById(el.dataset.id), m = j && (j.mats || []).find(x => x.id === el.dataset.m); if (!m || m.used) return; m.qty = Math.max(0, round(num(m.qty) + num(el.dataset.d))); if (!m.qty) j.mats = j.mats.filter(x => x !== m); put('jobs', j); refreshSheet(); },
   svcaddtask: () => { const n = $('#svtname').value.trim(); if (!n) { $('#svtname').focus(); return; } const u = $('#svtu').dataset.u, typed = num($('#svthrs').value); SVC.tasks.push({ id: uid(), name: n, diff: $('#svtdiff').value, hrs: typed ? toHrs(typed, u) : DIFF[$('#svtdiff').value].hrs, u: typed ? u : undefined }); $('#svtname').value = ''; $('#svthrs').value = ''; const tu = $('#svtu'); tu.dataset.u = 'min'; tu.textContent = 'Min'; $('#svtasks').innerHTML = svcTasksHTML(); $('#svtname').focus(); },
   svctaskunit: el => { const t = SVC && SVC.tasks.find(x => x.id === el.dataset.t); if (!t) return; t.u = unitOf(t) === 'h' ? 'min' : 'h'; $('#svtasks').innerHTML = svcTasksHTML(); },
@@ -4351,7 +4351,7 @@ function notifyPush(body) {
 }
 
 Object.assign(A, {
-  newtodo: el => todoForm('', el && el.dataset.day),
+  newtodo: el => todoForm('', el && el.dataset.day), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
   ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t) && !isRem(t)) setTodoDone(t, !t.done); },
   deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast(isRem(t) ? 'Reminder deleted.' : 'Task deleted.'); },
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
