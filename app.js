@@ -4358,8 +4358,8 @@ function pushSheet() {
     const box = (k, label, sub, show = true) => show ? `<label class="nprow"><input type="checkbox" data-change="pushpref" data-k="${k}"${p[k] ? ' checked' : ''}><span class="grow"><span class="t">${label}</span><span class="s">${sub}</span></span></label>` : '';
     return sheetHead('Notifications') + `<div class="sb">
       ${step}
-      <div class="box"><h3>This phone</h3><p class="hint">${granted ? '<b>On.</b> Alerts come to this phone.' : denied ? '<b>Blocked.</b> Open iPhone Settings, then Notifications, then RP Management, and turn on Allow Notifications.' : !pushReady() ? (isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.') : 'Off.'}</p>
-        <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button><button class="btn" data-act="pushoff">Turn Off</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
+      <div class="box"><h3>This phone</h3><p class="hint">${granted ? '<b>On.</b> Alerts come to this phone. To turn them off, open iPhone Settings, then Notifications, then RP Management, and turn off Allow Notifications. Or uncheck what you don’t want below.' : denied ? '<b>Blocked.</b> Open iPhone Settings, then Notifications, then RP Management, and turn on Allow Notifications.' : !pushReady() ? (isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.') : 'Off.'}</p>
+        <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
       <div class="box"><h3>What to send</h3><p class="hint">Check what you want alerts for on this phone.</p>
         <div class="nplist">
         ${box('tasks', 'Tasks and reminders', 'When made for you, and at its reminder time')}
