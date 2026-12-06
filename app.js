@@ -285,15 +285,15 @@ const invLabel = v => v.num ? numTxt(v.num) : 'No number yet';
 const sumTotals = list => list.reduce((a, v) => a + invTotals(v).total, 0);
 const sumDue = list => list.reduce((a, v) => a + invTotals(v).balance, 0);
 /* Numbers run in order and are never reused: the next one is always one past the highest on file. */
-/* Numbers look like INV-10001 and EST-10001. Older ones saved as 1043 or E-104 show as INV-1043 and EST-104. */
-const NUM_MIN = 10001;
+/* Numbers look like INV-101154 and EST-101300. Older ones saved as 1043 or E-104 show as INV-1043 and EST-104. */
+const NUM_MIN = 100001, INV_START = 101154, EST_START = 101300;   // six digits: INV-101154 and EST-101300 are the first new numbers
 const numTxt = n => { const t = String(n == null ? '' : n).trim(); if (/^\d+$/.test(t)) return 'INV-' + t; const e = /^E-?(\d+)$/i.exec(t); return e ? 'EST-' + e[1] : t.toUpperCase(); };
 const normNum = (n, quote) => { const t = String(n || '').trim(); if (!t) return ''; if (/^\d+$/.test(t)) return (quote ? 'EST-' : 'INV-') + t; return numTxt(t); };
 const numDigits = n => String(n || '').replace(/\D/g, '');
 function nextNum(quote) {
   const digits = x => parseInt(String(x || '').replace(/\D/g, ''), 10);
   const nums = S.invoices.map(v => quote ? digits(isQuote(v) ? v.num : v.quoteNum) : isQuote(v) ? NaN : digits(v.num)).filter(Number.isFinite);
-  const n = Math.max(Math.max(NUM_MIN, Math.round(num(quote ? S.cfg.estStart : S.cfg.invStart)) || NUM_MIN) - 1, ...nums) + 1;
+  const n = Math.max(Math.max(NUM_MIN, Math.round(num(quote ? S.cfg.estStart : S.cfg.invStart)) || (quote ? EST_START : INV_START)) - 1, ...nums) + 1;
   return (quote ? 'EST-' : 'INV-') + n;
 }
 /* Each invoice keeps its own history, so there is a record of what happened and when. */
@@ -454,10 +454,15 @@ function payHandles() {
     if (S.cfg.cardFee == null || S.cfg.cardFee === OLD_CARD_FEE) S.cfg.cardFee = CARD_FEE;
     setTimeout(putCfg, 0);
   }
+  if (!S.cfg.num6) {   // legal name, and six-digit numbers starting at INV-101154 and EST-101300
+    S.cfg.num6 = true;
+    if (S.cfg.legal == null) S.cfg.legal = 'Mike Rowland Plumbing, LLC';
+    if (num(S.cfg.invStart) < INV_START) S.cfg.invStart = INV_START; if (num(S.cfg.estStart) < EST_START) S.cfg.estStart = EST_START;
+    setTimeout(putCfg, 0);
+  }
   if (!S.cfg.handles4) {   // Zelle, as registered with the bank
     S.cfg.handles4 = true;
     if (!(S.cfg.zelle || '').trim()) { S.cfg.zelle = '717-577-6929'; if (!(S.cfg.zelleName || '').trim()) S.cfg.zelleName = 'Mike Rowland Plumbing, LLC'; }
-    if (S.cfg.legal == null) S.cfg.legal = 'Mike Rowland Plumbing, LLC';
     if (!(S.cfg.license || '').trim()) S.cfg.license = 'CFC1432008';   // Florida certified plumbing contractor license
     setTimeout(putCfg, 0);
   }
