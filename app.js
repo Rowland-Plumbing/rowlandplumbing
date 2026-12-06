@@ -3456,6 +3456,10 @@ function setBiz() {
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
     <div class="f"><label for="cli">License number</label><input id="cli" value="${esc(c.license)}" placeholder="Prints on estimates and invoices" autocomplete="off"></div>
+    <div class="box"><h3>State and IRS registration</h3><p class="hint">For your records and paperwork. These don’t print on estimates or invoices.</p>
+      <div class="two stack"><div class="f"><label for="cfein">FEIN</label><input id="cfein" value="${esc(c.fein || '')}" placeholder="00-0000000" inputmode="numeric" autocomplete="off"></div><div class="f"><label for="cfldoc">FL Document Number</label><input id="cfldoc" value="${esc(c.flDoc || '')}" placeholder="L00000000000" autocomplete="off"></div></div>
+      <div class="two stack"><div class="f"><label for="cficname">Fictitious Name</label><input id="cficname" value="${esc(c.ficName || '')}" placeholder="Rowland Plumbing" autocomplete="off"></div><div class="f"><label for="cficreg">Fictitious Name Registration Number</label><input id="cficreg" value="${esc(c.ficReg || '')}" placeholder="G00000000000" autocomplete="off"></div></div>
+      <div class="f"><label for="crtid">FL Reemployment Tax ID</label><input id="crtid" value="${esc(c.rtId || '')}" placeholder="0000000" inputmode="numeric" autocomplete="off"><span class="hint">Your Florida Department of Revenue account number for the RT-6 quarterly report.</span></div></div>
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
   </form>`, { form: true });
 }
@@ -3986,7 +3990,7 @@ const F = {
   bizform: () => {
     if (!isOwner()) return;
     const web = $('#cwe').value.trim();
-    Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), license: $('#cli').value.trim() });
+    Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), license: $('#cli').value.trim(), fein: $('#cfein').value.trim(), flDoc: $('#cfldoc').value.trim(), ficName: $('#cficname').value.trim(), ficReg: $('#cficreg').value.trim(), rtId: $('#crtid').value.trim() });
     putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
   },
   invcfgform: () => {
