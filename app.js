@@ -85,7 +85,7 @@ const QUOTE_TERMS = 'This estimate covers the work and materials listed. Materia
 const PRIVACY = 'We keep your name, contact information and service address only to provide service, billing and warranty support. We never sell or share it.';
 const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 card fee applies.', STRIPE_PLACEHOLDER = 'https://buy.stripe.com/test_rowlandplumbing';
 const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 1001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
-const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches'];
+const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], cfg: { ...DEF_CFG } };
 
@@ -218,6 +218,12 @@ const byStart = (a, b) => (a.start || '9').localeCompare(b.start || '9');
 
 /* Progress is weighted by each task's estimated hours, so a hard task counts for more than a quick one. */
 const taskWeight = t => num(t.hrs) || (DIFF[t.diff] || DIFF.m).hrs;
+/* Task time: stored in hours, typed in minutes (the default) or hours. */
+const unitOf = t => t.u || (num(t.hrs) >= 1 ? 'h' : 'min');
+const durTxt = h => { h = num(h); if (h < 1) return `${Math.round(h * 60)} min`; const w = Math.floor(h + 1e-9), m = Math.round((h - w) * 60); return m ? `${w} h ${m} min` : `${w} h`; };
+const unitVal = (t, u = unitOf(t)) => num(t.hrs) ? (u === 'min' ? Math.round(num(t.hrs) * 60) : round(num(t.hrs))) : '';
+const toHrs = (v, u) => u === 'h' ? num(v) : num(v) / 60;
+const unitBtn = (act, u, extra = '') => `<button type="button" class="ut" data-act="${act}" data-u="${u}"${extra} aria-label="Switch between minutes and hours">${u === 'h' ? 'Hr' : 'Min'}</button>`;
 function progress(job) {
   const tasks = job.tasks || [];
   const total = tasks.reduce((a, t) => a + taskWeight(t), 0);
@@ -525,6 +531,7 @@ function vHome() {
   </div></section>
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
+  ${todoCard()}
   ${taxDatesCard()}
   <div class="grid2"><div>
     <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">View All</button></div>
@@ -546,7 +553,7 @@ function nextCard(j) {
   const id = esc(j.id), tel = telHref(j.phone), isToday = dayOf(j.start) === today();
   return `<section class="next card"><div class="nh"><span class="pill ${isToday ? 'scheduled' : 'open'}">${isToday ? 'Next up today' : 'Next job'}</span><span class="hint">${esc(fmtTime(j.start) || 'Any time')} · ${esc(shortDay(j.start))}</span></div>
     <button class="nt" data-act="job" data-id="${id}"><b>${esc(j.title)}</b><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span>${esc(j.address)}</span>` : ''}</button>
-    <div class="nbtns">${j.address ? `<a class="btn big" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">Complete and Invoice</button></div></section>`;
+    <div class="nbtns">${j.address ? `<a class="btn big" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
 }
 
 function bizCard() {
@@ -672,7 +679,7 @@ const svcMatCost = f => (f.mats || []).reduce((a, m) => a + num(m.qty) * (num(m.
 function dirServices() {
   const list = sortedFlat();
   return `<div class="list">${list.map(f => { const mc = svcMatCost(f); return `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>
-    <span class="s">${esc([num(f.hrs) ? f.hrs + ' h typical' : '', (f.mats || []).length ? plural(f.mats.length, 'material') : '', f.note || ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span>
+    <span class="s">${esc([num(f.hrs) ? durTxt(f.hrs) + ' typical' : '', (f.mats || []).length ? plural(f.mats.length, 'material') : '', f.note || ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span>
     <span class="rt num"><b>${usd(f.price)}</b>${mc ? `<span class="s">materials about ${usd0(mc)}</span>` : ''}</span></button>`; }).join('')
     || '<div class="empty">No services yet. Tap + New Service to add what you offer, like Water heater replacement or Drain cleaning.</div>'}</div>
   <p class="hint" style="margin-top:10px">Your typical price for each service. Add one to an estimate or invoice in a tap under Other charges.</p>`;
@@ -689,7 +696,7 @@ function serviceForm(id) {
     <div class="box"><h3>Tasks</h3>
       <div id="svtasks">${svcTasksHTML()}</div>
       <div class="f addf"><label for="svtname">Add a task</label><input id="svtname" data-keep placeholder="Like: Shut off water, drain the tank" autocomplete="off"></div>
-      <div class="addrow"><select id="svtdiff" data-keep aria-label="Difficulty">${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select><input id="svthrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" placeholder="Hours" aria-label="Hours"><button type="button" class="btn" data-act="svcaddtask">${ICON.plus}Add</button></div></div>
+      <div class="addrow"><select id="svtdiff" data-keep aria-label="Difficulty">${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select><input id="svthrs" data-keep type="number" inputmode="decimal" min="0" step="any" placeholder="Time" aria-label="Time">${unitBtn('tuflip', 'min', ' id="svtu"')}<button type="button" class="btn" data-act="svcaddtask">${ICON.plus}Add</button></div></div>
     <div class="box"><h3>Materials It Takes</h3>
       <div id="svmats">${svcMatsHTML()}</div>
       <datalist id="svmatlist">${FLAT.map(it => `<option value="${esc(it.n)}">`).join('')}</datalist>
@@ -700,8 +707,8 @@ function serviceForm(id) {
 }
 function svcTasksHTML() {
   if (!SVC.tasks.length) return '<p class="hint">Add the usual steps. They are copied onto a job when you start it from this service, and you can change them there.</p>';
-  const hrs = round(SVC.tasks.reduce((a, t) => a + num(t.hrs), 0));
-  return SVC.tasks.map(t => `<div class="srow"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="0.25" value="${esc(t.hrs)}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="Hours for ${esc(t.name)}"><span class="u">h</span><button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${hrs} h in all. Change hours right in the list.</p>`;
+  const hrs = SVC.tasks.reduce((a, t) => a + num(t.hrs), 0);
+  return SVC.tasks.map(t => `<div class="srow"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(unitVal(t))}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="${unitOf(t) === 'h' ? 'Hours' : 'Minutes'} for ${esc(t.name)}">${unitBtn('svctaskunit', unitOf(t), ` data-t="${esc(t.id)}"`)}<button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${durTxt(hrs)} in all. Type the time right in the list, and tap Min or Hr to switch.</p>`;
 }
 function svcMatsHTML() {
   if (!SVC.mats.length) return '<p class="hint">Add the parts this job usually takes. Prices come from your price book so you can see what the materials cost.</p>';
@@ -907,9 +914,9 @@ function jobSheet(id) {
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
       <div data-adv>${pipe(p.pct, true)}
       <p class="hint">${p.doneCount} of ${plural(p.count, 'task')} done, ${p.doneHrs} of ${p.hrs} estimated hours. Each task counts by its hours, so one hard task moves the bar more than several quick ones.</p></div>
-      <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(taskWeight(t))} h</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet. Add your own below or start from a template.</p>'}</div>
+      <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(durTxt(taskWeight(t)))}</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet. Add your own below or start from a template.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
-      <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. hours</label><input id="taskhrs" data-keep type="number" inputmode="decimal" step="0.25" min="0" placeholder="Auto"></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add Task</button></div>
+      <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. time</label><span class="tuin"><input id="taskhrs" data-keep type="number" inputmode="decimal" step="any" min="0" placeholder="Auto">${unitBtn('tuflip', 'min', ' id="tasktu"')}</span></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add Task</button></div>
       <div class="f"><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
     </div>
     <div class="box">
@@ -948,7 +955,7 @@ function applyTemplate(j, id) {
   const f = S.flat.find(x => x.id === id) || S.flat.find(x => x.name === id); if (!f) return;
   if (!j.svcId) j.svcId = f.id;
   const tasks = (f.tasks || []).length ? f.tasks : num(f.hrs) ? [{ name: f.name, diff: 'm', hrs: num(f.hrs) }] : [];
-  j.tasks = (j.tasks || []).concat(tasks.map(t => ({ id: uid(), name: t.name, diff: t.diff || 'm', hrs: num(t.hrs), done: false })));
+  j.tasks = (j.tasks || []).concat(tasks.map(t => ({ id: uid(), name: t.name, diff: t.diff || 'm', hrs: num(t.hrs), u: t.u, done: false })));
   (f.mats || []).forEach(m => addJobMat(j, { name: m.name, size: m.size, qty: m.qty, unit: m.unit || (catalogItem(m.name) || {}).u }));
   return f;
 }
@@ -3367,7 +3374,8 @@ const A = {
     const name = $('#taskname').value.trim(); if (!name) { $('#taskname').focus(); return; }
     const j = jobById(el.dataset.id); if (!j) return;
     const diff = $('#taskdiff').value;
-    j.tasks = (j.tasks || []).concat({ id: uid(), name, diff, hrs: num($('#taskhrs').value) || DIFF[diff].hrs, done: false });
+    const typed = num($('#taskhrs').value), u = ($('#tasktu') || { dataset: {} }).dataset.u || 'min';
+    j.tasks = (j.tasks || []).concat({ id: uid(), name, diff, hrs: typed ? toHrs(typed, u) : DIFF[diff].hrs, u: typed ? u : undefined, done: false });
     put('jobs', j); $('#taskname').value = ''; $('#taskhrs').value = ''; refreshSheet(); $('#taskname').focus();
   },
   deltask: el => { const j = jobById(el.dataset.id); if (!j) return; j.tasks = j.tasks.filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); },
@@ -3410,7 +3418,9 @@ const A = {
   level: el => { const i = itemById(el.dataset.id); if (!i) return; i.level = el.dataset.v; if (i.level === 'out') i.qty = 0; else if (!num(i.qty)) i.qty = 1; put('items', i); render(); },
   ways: waysSheet,
   matqty: el => { const j = jobById(el.dataset.id), m = j && (j.mats || []).find(x => x.id === el.dataset.m); if (!m || m.used) return; m.qty = Math.max(0, round(num(m.qty) + num(el.dataset.d))); if (!m.qty) j.mats = j.mats.filter(x => x !== m); put('jobs', j); refreshSheet(); },
-  svcaddtask: () => { const n = $('#svtname').value.trim(); if (!n) { $('#svtname').focus(); return; } SVC.tasks.push({ id: uid(), name: n, diff: $('#svtdiff').value, hrs: num($('#svthrs').value) || DIFF[$('#svtdiff').value].hrs }); $('#svtname').value = ''; $('#svthrs').value = ''; $('#svtasks').innerHTML = svcTasksHTML(); $('#svtname').focus(); },
+  svcaddtask: () => { const n = $('#svtname').value.trim(); if (!n) { $('#svtname').focus(); return; } const u = $('#svtu').dataset.u, typed = num($('#svthrs').value); SVC.tasks.push({ id: uid(), name: n, diff: $('#svtdiff').value, hrs: typed ? toHrs(typed, u) : DIFF[$('#svtdiff').value].hrs, u: typed ? u : undefined }); $('#svtname').value = ''; $('#svthrs').value = ''; const tu = $('#svtu'); tu.dataset.u = 'min'; tu.textContent = 'Min'; $('#svtasks').innerHTML = svcTasksHTML(); $('#svtname').focus(); },
+  svctaskunit: el => { const t = SVC && SVC.tasks.find(x => x.id === el.dataset.t); if (!t) return; t.u = unitOf(t) === 'h' ? 'min' : 'h'; $('#svtasks').innerHTML = svcTasksHTML(); },
+  tuflip: el => { el.dataset.u = el.dataset.u === 'h' ? 'min' : 'h'; el.textContent = el.dataset.u === 'h' ? 'Hr' : 'Min'; },
   svcdeltask: el => { SVC.tasks = SVC.tasks.filter(t => t.id !== el.dataset.t); $('#svtasks').innerHTML = svcTasksHTML(); },
   pbitem: el => pbForm(el.dataset.n),
   pbnew: () => pbForm(),
@@ -3468,7 +3478,7 @@ const C = {
     if (j.status === 'done' && (j.mats || []).some(m => !m.used)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
     toast(j.status === 'done' ? 'Job complete.' : msg);
   },
-  svctaskhrs: el => { const t = SVC && SVC.tasks.find(x => x.id === el.dataset.t); if (t) { t.hrs = num(el.value); $('#svtasks').innerHTML = svcTasksHTML(); } },
+  svctaskhrs: el => { const t = SVC && SVC.tasks.find(x => x.id === el.dataset.t); if (t) { const u = unitOf(t); t.hrs = toHrs(el.value, u); t.u = u; $('#svtasks').innerHTML = svcTasksHTML(); } },
   svcmatqty: el => { const m = SVC && SVC.mats.find(x => x.id === el.dataset.m); if (m) { m.qty = num(el.value) || 1; $('#svmats').innerHTML = svcMatsHTML(); } },
   tasktoggle: el => {
     const j = jobById(el.dataset.id), t = j && j.tasks.find(x => x.id === el.dataset.t); if (!t) return;
@@ -3879,6 +3889,165 @@ Object.assign(F, {
   bankform: () => { if (BANK.rows) saveBank(); }
 });
 ['bkdel'].forEach(k => CHANGES_DATA.add(k)); ['taxdateshome', 'rtrate'].forEach(k => CHANGE_SAVES.add(k));
+
+/* ================= tasks: reminders and assignments =================
+   Owner can assign to anyone. Admin can assign to anyone too (owner, themselves, crew).
+   Crew can only make tasks for themselves, as reminders. */
+const todos = () => Array.isArray(S.todos) ? S.todos : [];
+const todoSeen = t => isStaff() || t.who === meId() || t.by === meId();
+const todoCanEdit = t => isOwner() || t.by === meId();
+const todoCanTick = t => isStaff() || t.who === meId() || t.by === meId();
+const todoWhen = t => t.due ? fmtDay(t.due) + (t.due.length > 10 ? ' at ' + fmtTime(t.due) : '') : '';
+const todoLate = t => !t.done && !!t.due && (t.due.length > 10 ? new Date(t.due) < new Date() : t.due < today());
+const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.ts || 0) - (b.ts || 0);
+const assignable = () => isStaff() ? people().filter(p => p.status !== 'removed') : [me()];
+const nameFor = id => (personById(id) || {}).name || '';
+function todoRow(t) {
+  const who = t.who !== meId() ? 'For ' + (t.whoName || nameFor(t.who) || 'someone') : t.by && t.by !== meId() ? 'From ' + (t.byName || nameFor(t.by) || 'the office') : '';
+  const sub = [who, todoWhen(t), t.place].filter(Boolean).join(' · ');
+  return `<div class="row todo${t.done ? ' dn' : ''}"><input type="checkbox" class="tdck" data-change="tododone" data-id="${esc(t.id)}"${t.done ? ' checked' : ''}${todoCanTick(t) ? '' : ' disabled'} aria-label="Done: ${esc(t.title)}">
+    <button class="grow plain" data-act="todo" data-id="${esc(t.id)}"><span class="t">${esc(t.title)}</span>${sub ? `<span class="s${todoLate(t) ? ' lowdot' : ''}">${esc(sub)}</span>` : ''}${t.cart ? '<span class="s">Shopping cart attached</span>' : ''}</button></div>`;
+}
+function todoCard() {
+  if (mode === 'loading' || removedMe()) return '';
+  const open = todos().filter(t => !t.done && todoSeen(t)).sort(byDue);
+  const mine = open.filter(t => t.who === meId()), others = open.filter(t => t.who !== meId());
+  const doneToday = todos().filter(t => t.done && t.doneOn === today() && todoSeen(t));
+  return `<section class="sec"><div class="sh"><h2>Tasks</h2><button class="link" data-act="newtodo">+ New Task</button></div>
+    <div class="list">${mine.map(todoRow).join('') || '<div class="empty">Nothing on your list. Tap New Task to add a reminder.</div>'}</div>
+    ${others.length ? `<h3 class="subh">${isStaff() ? 'Assigned to others' : 'Made by you'}</h3><div class="list">${others.map(todoRow).join('')}</div>` : ''}
+    ${doneToday.length ? `<details class="more"><summary>Done today (${doneToday.length})</summary><div class="list">${doneToday.map(todoRow).join('')}</div></details>` : ''}
+    ${pushPrompt()}</section>`;
+}
+function todoSheet(id) {
+  openSheet(() => {
+    const t = todos().find(x => x.id === id); if (!t) return gone('Task');
+    const rows = [['For', esc(t.whoName || nameFor(t.who))], ['From', esc(t.byName || nameFor(t.by))], ['When', esc(todoWhen(t))], ['Where', esc(t.place || '')], ['Notes', esc(t.note || '')], ['Done', t.done ? esc(fmtDay(t.doneOn) + (t.doneByName ? ' by ' + t.doneByName : '')) : '']].filter(r => r[1]);
+    return sheetHead('Task') + `<div class="sb">
+      <h2 class="tdh">${esc(t.title)}</h2>
+      <dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
+      ${t.cart ? '<div class="acts"><button class="btn" data-act="shopping">Open the Shopping Cart</button></div>' : ''}
+      <div class="acts end">${todoCanEdit(t) ? `<button class="btn d" data-act="deltodo" data-id="${esc(id)}" style="margin-right:auto">Delete</button><button class="btn" data-act="edittodo" data-id="${esc(id)}">Edit</button>` : ''}
+      ${todoCanTick(t) ? `<button class="btn ${t.done ? '' : 'ok'}" data-act="ticktodo" data-id="${esc(id)}">${t.done ? 'Not Done Yet' : 'Mark Done'}</button>` : ''}</div>
+    </div>`;
+  }, { live: true, tag: 'todo' });
+}
+function todoForm(id) {
+  const ex = id && todos().find(x => x.id === id);
+  if (ex && !todoCanEdit(ex)) return;
+  const t = ex || { who: meId(), title: '', due: '', place: '', note: '', cart: false };
+  const ppl = assignable(), d = (t.due || '').slice(0, 10), tm = (t.due || '').slice(11, 16);
+  openSheet(() => sheetHead(ex ? 'Edit Task' : 'New Task') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}">
+    <div class="f"><label for="tdtitle">What needs doing <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
+    ${ppl.length > 1 ? `<div class="f"><label for="tdwho">For</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks are reminders for yourself.</p>'}
+    <div class="two"><div class="f"><label for="tddate">Day</label><input id="tddate" data-keep type="date" value="${esc(d)}"></div><div class="f"><label for="tdtime">Time</label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
+    <div class="f"><label for="tdplace">Where</label><input id="tdplace" data-keep value="${esc(t.place || '')}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
+    <label class="pon"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
+    <div class="f"><label for="tdnote">Notes</label><textarea id="tdnote" data-keep rows="2">${esc(t.note || '')}</textarea></div>
+    <p class="hint">With notifications on, the person gets an alert when the task is made and again at the time you set.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Add Task'}</button></div>
+  </form>`, { form: true });
+}
+function setTodoDone(t, done) {
+  t.done = done; if (done) { t.doneOn = today(); t.doneBy = meId(); t.doneByName = me().name; } else { delete t.doneOn; delete t.doneBy; delete t.doneByName; }
+  put('todos', t); render(); refreshSheet();
+  if (done && t.by && t.by !== meId()) notifyPush({ kind: 'done', id: t.id });
+  toast(done ? 'Task done.' : 'Task reopened.');
+}
+
+/* ================= iPhone and Android notifications =================
+   Works once the app is on the Home Screen (iPhone needs iOS 16.4 or later) and the person taps Allow.
+   Supabase sends them: the notify function, run every morning and every 15 minutes. */
+const VAPID_PUB = 'BNfLtzjTA_RKDvGN2_1CsTdYzJ6VyWj53RuhiRi1P_EeN9DkEtKoDLwCTLqXlQ_skcwyIZGz3-0h_O1KFrxVwXw';
+const PUSH = { state: '' };
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushDismissed = () => { try { return localStorage.getItem('rp-push-later') === today(); } catch (e) { return false; } };
+const PUSH_PREFS_DEF = { jobs: true, tasks: true, invoices: true, estimates: true };
+const pushPrefs = () => { try { return { ...PUSH_PREFS_DEF, ...JSON.parse(localStorage.getItem('rp-push-prefs') || '{}') }; } catch (e) { return { ...PUSH_PREFS_DEF }; } };
+function pushPrompt() {
+  if (!SB.client || !SB.session || window.claude || pushDismissed()) return '';
+  if (pushReady() && Notification.permission === 'granted') return `<p class="hint">Notifications are on for this phone. <button class="link" data-act="pushsheet">Notification settings</button></p>`;
+  return `<p class="hint">Get a pop-up alert for new tasks, today's jobs${isStaff() ? ' and invoices due' : ''}. <button class="link" data-act="pushsheet">Turn on notifications</button></p>`;
+}
+function pushSheet() {
+  openSheet(() => {
+    const p = pushPrefs(), granted = pushReady() && Notification.permission === 'granted', denied = pushReady() && Notification.permission === 'denied';
+    const step = isIOS() && !isStandalone() ? `<div class="box"><h3>First, add the app to your Home Screen</h3><ol class="steps"><li>In Safari, tap the Share button (the square with the arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Close Safari and open <b>RP Management</b> from the Home Screen icon.</li><li>Come back here and tap Turn On.</li></ol><p class="hint">iPhones only allow notifications from apps on the Home Screen, not from a Safari tab.</p></div>` : '';
+    const box = (k, label, show = true) => show ? `<label class="pon"><input type="checkbox" data-change="pushpref" data-k="${k}"${p[k] ? ' checked' : ''}> ${label}</label>` : '';
+    return sheetHead('Notifications') + `<div class="sb">
+      ${step}
+      <div class="box"><h3>This phone</h3><p class="hint">${granted ? '<b>On.</b> Alerts come to this phone.' : denied ? '<b>Blocked.</b> Open iPhone Settings, then Notifications, then RP Management, and turn on Allow Notifications.' : !pushReady() ? (isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.') : 'Off.'}</p>
+        <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button><button class="btn" data-act="pushoff">Turn Off</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
+      <div class="box"><h3>What to send</h3>
+        ${box('tasks', 'Tasks: when one is assigned to me, and at its time')}
+        ${box('jobs', 'Today’s jobs, each morning at 7')}
+        ${box('invoices', 'Invoices due today or overdue, each morning', isStaff())}
+        ${box('estimates', 'Estimates expiring today', isStaff())}
+      </div>
+      ${PUSH.state ? `<p class="hint">${esc(PUSH.state)}</p>` : ''}
+    </div>`;
+  }, { live: true, tag: 'push' });
+}
+const b64uBytes = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushSave(sub) {
+  const { error } = await SB.client.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: SB.session.user.id, member_id: meId(), sub: sub.toJSON(), prefs: pushPrefs(), ua: navigator.userAgent.slice(0, 150), updated_at: new Date().toISOString() });
+  return error;
+}
+async function pushOn() {
+  if (!pushReady()) return toast(isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { PUSH.state = 'Notifications were not allowed. You can turn them on in your phone’s Settings.'; refreshSheet(); return; }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUB) });
+    const err = await pushSave(sub);
+    PUSH.state = err ? 'Allowed on this phone, but couldn’t save it online (' + err.message + '). Ask Solomon to run push.sql in Supabase.' : 'Done. This phone will get alerts.';
+    if (!err) notifyPush({ kind: 'test' });
+  } catch (e) { PUSH.state = 'Couldn’t turn on notifications: ' + (e.message || e); }
+  render(); refreshSheet();
+}
+async function pushOff() {
+  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await SB.client.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } } catch (e) { /* already off */ }
+  PUSH.state = 'Notifications are off for this phone.'; render(); refreshSheet();
+}
+async function pushPrefsSync() {
+  try { if (!pushReady() || Notification.permission !== 'granted') return; const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await pushSave(sub); } catch (e) { /* next time */ }
+}
+function notifyPush(body) {
+  if (!SB.client || !SB.session) return;
+  SB.client.functions.invoke('notify', { body }).then(({ error }) => { if (error) console.log('RP notify:', error.message); }).catch(() => {});
+}
+
+Object.assign(A, {
+  newtodo: () => todoForm(), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
+  ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, !t.done); },
+  deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast('Task deleted.'); },
+  pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
+});
+Object.assign(C, {
+  tododone: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, el.checked); else el.checked = !el.checked; },
+  pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
+});
+Object.assign(F, {
+  todoform: f => {
+    const title = $('#tdtitle').value.trim(); if (!title) { $('#tdtitle').focus(); return; }
+    const id = f.dataset.id, ex = id && todos().find(x => x.id === id);
+    if (ex && !todoCanEdit(ex)) return;
+    let who = $('#tdwho') ? $('#tdwho').value : meId();
+    if (!assignable().some(p => p.id === who)) who = meId();
+    const d = $('#tddate').value, tm = $('#tdtime').value;
+    const due = d ? (tm ? d + 'T' + tm : d) : tm ? today() + 'T' + tm : '';
+    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked };
+    if (!ex || ex.due !== due) delete t.reminded;
+    put('todos', t); back(); render();
+    if (who !== meId() && (!ex || ex.who !== who)) notifyPush({ kind: 'task', id: t.id });
+    toast(ex ? 'Task saved.' : who === meId() ? 'Task added.' : `Task sent to ${firstName(t.whoName)}.`);
+  }
+});
+
+['newtodo', 'edittodo', 'ticktodo', 'deltodo'].forEach(x => CHANGES_DATA.add(x)); CHANGE_SAVES.add('tododone');
 
 /* ================= start-up ================= */
 function startLocal() {

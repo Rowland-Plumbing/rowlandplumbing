@@ -1,0 +1,163 @@
+// RP Management: phone notifications (Web Push).
+// Called three ways:
+//   1. By the app, signed in:  { kind: 'test' }, { kind: 'task', id }, { kind: 'done', id }
+//   2. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'daily' } each morning, { kind: 'tick' } every 15 minutes
+// Secrets it reads (Supabase, Edge Functions, Secrets):
+//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY  (required) the key pair; the public one is also in app.js
+//   CRON_SECRET                          (required) the same value as in push.sql
+//   VAPID_SUBJECT                        (optional) mailto: or https: contact for the push services
+//   APP_TZ                               (optional) defaults to America/Chicago
+// Deploy with "Verify JWT" turned OFF. The function checks the sign-in itself.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
+
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const TZ = Deno.env.get('APP_TZ') || 'America/Chicago';
+const env = (k: string) => (Deno.env.get(k) || '').trim();
+const admin = () => createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+
+type Doc = Record<string, any>;
+type Sub = { endpoint: string; member_id: string; sub: any; prefs: Record<string, boolean> };
+type Msg = { title: string; body: string; tag?: string; url?: string };
+
+// Local wall-clock time in the business's time zone, as "YYYY-MM-DDTHH:MM".
+function localNow(add = 0) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(Date.now() + add)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+const usd = (n: number) => '$' + (Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const clock = (s: string) => { const [h, m] = s.slice(11, 16).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const first = (n: string) => String(n || '').trim().split(/\s+/)[0] || '';
+
+async function docs(db: any, col: string): Promise<Doc[]> {
+  const out: Doc[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('docs').select('path,data').eq('col', col).range(from, from + 999);
+    if (error) throw new Error(`read ${col}: ${error.message}`);
+    out.push(...(data || []).map((r: any) => ({ ...r.data, id: r.data?.id || r.path.split('/').pop() })));
+    if (!data || data.length < 1000) return out;
+  }
+}
+async function subsFor(db: any, memberIds?: string[]): Promise<Sub[]> {
+  let q = db.from('push_subs').select('endpoint,member_id,sub,prefs');
+  if (memberIds) q = q.in('member_id', memberIds);
+  const { data, error } = await q;
+  if (error) throw new Error(`read push_subs: ${error.message}`);
+  return data || [];
+}
+let ready = false;
+function setup() {
+  if (ready) return;
+  const pub = env('VAPID_PUBLIC_KEY'), priv = env('VAPID_PRIVATE_KEY');
+  if (!pub || !priv) throw new Error('VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are missing in Supabase secrets');
+  webpush.setVapidDetails(env('VAPID_SUBJECT') || 'https://solomonrowland.github.io/rowlandplumbing/', pub, priv);
+  ready = true;
+}
+async function send(db: any, subs: Sub[], msg: Msg, pref?: string) {
+  setup();
+  let sent = 0;
+  for (const s of subs) {
+    if (pref && s.prefs && s.prefs[pref] === false) continue;
+    try { await webpush.sendNotification(s.sub, JSON.stringify(msg), { TTL: 60 * 60 * 12 }); sent++; }
+    catch (e: any) {
+      if (e && (e.statusCode === 404 || e.statusCode === 410)) await db.from('push_subs').delete().eq('endpoint', s.endpoint);
+      else console.log('push failed:', e?.statusCode, e?.body || e?.message);
+    }
+  }
+  return sent;
+}
+
+// Each morning: today's jobs for everyone, invoices and estimates for the owner and admin, tasks due today.
+async function daily(db: any) {
+  const day = localNow().slice(0, 10);
+  const [jobs, invoices, todos, subs, members] = await Promise.all([docs(db, 'jobs'), docs(db, 'invoices'), docs(db, 'todos'), subsFor(db), db.from('members').select('member_id,is_owner,is_admin,status').then((r: any) => r.data || [])]);
+  const staff = new Set(members.filter((m: any) => m.status === 'active' && (m.is_owner || m.is_admin)).map((m: any) => m.member_id));
+  const jobById = new Map(jobs.map(j => [j.id, j]));
+  const live = (j: Doc) => j.status !== 'cancelled' && j.status !== 'done' && j.start && String(j.start).slice(0, 10) <= day && String(j.end || j.start).slice(0, 10) >= day;
+  const todaysJobs = jobs.filter(live).sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  const isQuote = (v: Doc) => v.status === 'quote';
+  const custOf = (v: Doc) => (jobById.get(v.jobId) || {}).customer || 'a customer';
+  const bal = (v: Doc) => Number(v.bal ?? 0);
+  const dueToday = invoices.filter(v => !isQuote(v) && v.status === 'unpaid' && v.due === day);
+  const overdue = invoices.filter(v => !isQuote(v) && v.status === 'unpaid' && v.due && v.due < day);
+  const quotesEnding = invoices.filter(v => isQuote(v) && v.due === day);
+  let sent = 0;
+  const byMember = new Map<string, Sub[]>();
+  subs.forEach(s => byMember.set(s.member_id, [...(byMember.get(s.member_id) || []), s]));
+  for (const [mid, list] of byMember) {
+    if (todaysJobs.length) {
+      const names = todaysJobs.slice(0, 3).map(j => `${String(j.start).length > 10 ? clock(String(j.start)) + ' ' : ''}${j.title}${j.customer ? ' (' + j.customer + ')' : ''}`);
+      sent += await send(db, list, { title: `${todaysJobs.length} job${todaysJobs.length === 1 ? '' : 's'} today`, body: names.join('\n') + (todaysJobs.length > 3 ? `\nand ${todaysJobs.length - 3} more` : ''), tag: 'jobs-' + day, url: './index.html#jobs' }, 'jobs');
+    }
+    const mine = todos.filter(t => !t.done && t.who === mid && t.due && String(t.due).slice(0, 10) === day);
+    if (mine.length) sent += await send(db, list, { title: mine.length === 1 ? 'Task for today' : `${mine.length} tasks for today`, body: mine.slice(0, 4).map(t => (String(t.due).length > 10 ? clock(t.due) + ' ' : '') + t.title).join('\n'), tag: 'tasks-' + day, url: './index.html#home' }, 'tasks');
+    if (!staff.has(mid)) continue;
+    for (const v of dueToday.slice(0, 5)) sent += await send(db, list, { title: `Invoice #${v.num || ''} due today`, body: `${custOf(v)} owes ${usd(bal(v))}. Send a reminder?`, tag: 'inv-' + v.id, url: './index.html#invoices' }, 'invoices');
+    if (overdue.length) sent += await send(db, list, { title: `${overdue.length} overdue invoice${overdue.length === 1 ? '' : 's'}`, body: `${usd(overdue.reduce((a, v) => a + bal(v), 0))} past due. Oldest: ${custOf(overdue.sort((a, b) => a.due.localeCompare(b.due))[0])}.`, tag: 'overdue-' + day, url: './index.html#invoices' }, 'invoices');
+    for (const v of quotesEnding.slice(0, 3)) sent += await send(db, list, { title: 'Estimate expires today', body: `${custOf(v)}: estimate ${v.num ? '#' + v.num : ''}. Follow up?`, tag: 'est-' + v.id, url: './index.html#invoices' }, 'estimates');
+  }
+  return sent;
+}
+
+// Every 15 minutes: tasks with a time that comes up in the next 15 minutes.
+async function tick(db: any) {
+  const now = localNow(-60 * 1000), soon = localNow(15 * 60 * 1000);
+  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && String(t.due || '').length > 10 && t.due >= now.slice(0, 16) && t.due <= soon);
+  let sent = 0;
+  for (const t of todos) {
+    const subs = await subsFor(db, [t.who]);
+    sent += await send(db, subs, { title: `At ${clock(t.due)}: ${t.title}`, body: [t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+    await db.from('docs').update({ data: { ...t, reminded: new Date().toISOString() } }).eq('path', `todos/${t.id}`);
+  }
+  return sent;
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...CORS, 'Access-Control-Allow-Headers': req.headers.get('Access-Control-Request-Headers') || CORS['Access-Control-Allow-Headers'] } });
+  if (req.method === 'GET') {
+    const miss = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'CRON_SECRET'].filter(k => !env(k));
+    return new Response(`RP Management notify is running.\n${miss.length ? 'MISSING secrets: ' + miss.join(', ') : 'Secrets: all set.'}\nTime here: ${localNow()} (${TZ})`, { headers: CORS });
+  }
+  try {
+    const body = await req.json().catch(() => ({}));
+    const db = admin();
+    const cron = req.headers.get('x-cron-secret') || '';
+    if (body.kind === 'daily' || body.kind === 'tick') {
+      if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) return json({ error: 'not allowed' }, 403);
+      if (body.kind === 'daily') {
+        // The schedule fires at 12:00 and 13:00 UTC so 7 AM Central works in summer and winter. Send only at 7.
+        if (!body.force && localNow().slice(11, 13) !== '07') return json({ ok: true, skipped: 'not 7 AM here' });
+        return json({ ok: true, sent: await daily(db) });
+      }
+      return json({ ok: true, sent: await tick(db) });
+    }
+    // Everything else comes from a signed-in team member.
+    const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const { data: u, error: uErr } = await db.auth.getUser(token);
+    if (uErr || !u?.user) return json({ error: 'Please sign in again.' }, 401);
+    const { data: me } = await db.from('members').select('member_id,name,status').eq('user_id', u.user.id).maybeSingle();
+    if (!me || me.status !== 'active') return json({ error: 'Only team members can send notifications.' }, 403);
+    if (body.kind === 'test') {
+      const n = await send(db, await subsFor(db, [me.member_id]), { title: 'Notifications are on', body: 'RP Management will send alerts to this phone.', tag: 'test', url: './index.html#home' });
+      return json({ ok: true, sent: n });
+    }
+    if (body.kind === 'task' || body.kind === 'done') {
+      const { data: row } = await db.from('docs').select('data').eq('path', `todos/${String(body.id || '')}`).maybeSingle();
+      const t = row?.data; if (!t) return json({ error: 'Task not found' }, 404);
+      if (body.kind === 'task') {
+        if (t.by !== me.member_id) return json({ error: 'Only the person who made the task can send it.' }, 403);
+        const when = t.due ? ` ${String(t.due).length > 10 ? 'at ' + clock(t.due) + ' ' : ''}on ${new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}` : '';
+        const n = await send(db, await subsFor(db, [t.who]), { title: `New task from ${first(t.byName || me.name)}`, body: `${t.title}${when}${t.place ? '\n' + t.place : ''}`, tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+        return json({ ok: true, sent: n });
+      }
+      if (t.who !== me.member_id && !t.done) return json({ ok: true, sent: 0 });
+      const n = await send(db, await subsFor(db, [t.by]), { title: `${first(t.doneByName || me.name)} finished a task`, body: t.title, tag: 'done-' + t.id, url: './index.html#home' }, 'tasks');
+      return json({ ok: true, sent: n });
+    }
+    return json({ error: 'Unknown request' }, 400);
+  } catch (e) {
+    console.log('notify failed:', (e as Error).message);
+    return json({ error: (e as Error).message }, 500);
+  }
+});
