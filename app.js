@@ -126,7 +126,7 @@ function tplServices() {
   });
 }
 const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true } }; d.flat = d.flat.concat(tplServices()); return d; };
-if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT };
+if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT, archTask: () => archTask(), archJobs: () => archJobs(), render: () => render() };
 /* Existing data gets the templates once, as services. */
 let TPL_BUSY = false;
 function seedServices() {
@@ -489,6 +489,7 @@ function render() {
   document.body.classList.toggle('simple', SIMPLE());
   document.body.classList.toggle('crewview', !isStaff());
   document.body.classList.toggle('notowner', !isOwner());
+  if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
   movePunches();
@@ -1858,6 +1859,8 @@ async function download(btn, build, filename) {
     if (DL) await DL.save({ filename: name, data: blob });
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     say(/\.pdf$/.test(name) ? 'PDF saved.' : 'File saved.');
+    if (btn.isConnected) btn.disabled = false;
+    return true;
   }
   catch (e) {
     const code = e && e.code;
@@ -2528,7 +2531,7 @@ function zipStore(files) {
   const enc = new TextEncoder(), parts = [], central = []; let off = 0;
   const u16 = n => [n & 255, (n >>> 8) & 255], u32 = n => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
   files.forEach(([name, text]) => {
-    const nm = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const nm = enc.encode(name), data = typeof text === 'string' ? enc.encode(text) : text, crc = crc32(data);
     const head = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nm.length), ...u16(0)];
     parts.push(new Uint8Array([0x50, 0x4B, 3, 4, ...head]), nm, data);
     central.push(new Uint8Array([0x50, 0x4B, 1, 2, ...u16(20), ...head, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nm);
@@ -3546,10 +3549,59 @@ function setData() {
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
       <p class="hint">A backup is one file with every job, invoice, customer and stock item. Keep a copy somewhere safe, like email or iCloud. Photos aren’t included.</p>
+      </div>
+    ${archBox()}
+    <div class="box danger"><h3>Clear</h3>
       <div class="acts">${window.RP_TEST_SAMPLE ? '<button type="button" class="btn" data-act="loadsample">Reset to sample data</button>' : ''}<button type="button" class="btn d" data-act="wipeask" data-k="services">Delete all services</button><button type="button" class="btn d" data-act="wipeask">Clear all data</button></div></div>
     <p class="hint">Clearing data asks for your password first. Only the owner can see this page.</p>
   </div>`, { live: true, tag: 'data' });
 }
+/* ================= archive: records older than 18 months =================
+   A job is ready to archive when it is done or cancelled, nothing on it is owed, and nothing happened on it
+   (work, invoice or payment) for 18 months. The owner downloads the archive first, then confirms the delete.
+   Customers are never deleted. */
+const ARCH = { saved: '' };
+const archCutoff = () => { const d = new Date(today() + 'T12:00:00'); d.setMonth(d.getMonth() - 18); return ymd(d); };
+function archJobs() {
+  const cut = archCutoff();
+  return S.jobs.filter(j => {
+    if (j.status !== 'done' && j.status !== 'cancelled') return false;
+    const invs = invoicesOf(j.id);
+    if (invs.some(v => !isQuote(v) && v.status !== 'void' && v.status !== 'paid')) return false;
+    const dates = [j.doneOn, (j.end || '').slice(0, 10), (j.start || '').slice(0, 10), j.ts ? ymd(new Date(j.ts)) : '',
+      ...invs.flatMap(v => [v.date, v.paidOn, ...(v.payments || []).map(x => x.date)])].filter(Boolean);
+    return dates.length && dates.sort().pop() < cut;
+  });
+}
+async function archiveZip(jobs) {
+  const ids = new Set(jobs.map(j => j.id)), invs = S.invoices.filter(v => ids.has(v.jobId)), files = [];
+  for (const j of jobs) await loadPhotos(j.id);
+  const pics = jobs.flatMap(j => (PHOTOS[j.id] || []).filter(x => safeImg(x.data)).map((x, i) => ({ j, x, i })));
+  files.push(['archive.json', JSON.stringify({ app: 'rp-management', kind: 'archive', made: new Date().toISOString(), before: archCutoff(), jobs, invoices: invs, customers: S.customers.filter(c => jobs.some(j => custIdOf(j) === c.id)) }, null, 1)]);
+  files.push(['jobs.csv', csvText([['Job', 'Customer', 'Address', 'Status', 'Start', 'Completed', 'Description'], ...jobs.map(j => [j.title, j.customer, j.address, JOB_STATUS[j.status] || j.status, (j.start || '').slice(0, 10), j.doneOn || '', j.desc || ''])])]);
+  files.push(['invoices.csv', csvText([['Number', 'Type', 'Customer', 'Job', 'Date', 'Status', 'Total', 'Paid'], ...invs.map(v => { const j = jobById(v.jobId) || {}, t = invTotals(v); return [numTxt(v.num), isQuote(v) ? 'Estimate' : 'Invoice', j.customer || '', j.title || '', v.date || '', v.status, r2(t.total), r2(t.paid)]; })])]);
+  pics.forEach(({ j, x, i }) => { const b = atob(x.data.split(',')[1]); files.push([`photos/${ymdSafe(j)}-${(j.customer || 'job').replace(/[^\w]+/g, '-')}-${i + 1}.jpg`, Uint8Array.from(b, c => c.charCodeAt(0))]); });
+  return new Blob([zipStore(files)], { type: 'application/zip' });
+}
+const ymdSafe = j => (j.doneOn || (j.start || '').slice(0, 10) || 'job').replace(/[^\d-]/g, '');
+function archBox() {
+  const jobs = archJobs(), ids = new Set(jobs.map(j => j.id)), invN = S.invoices.filter(v => ids.has(v.jobId)).length;
+  return `<div class="box"><h3>Archive old records</h3>
+    <p class="hint">Jobs finished more than 18 months ago (before ${esc(fmtLong(archCutoff()))}), with nothing still owed. Download the archive and save it to iCloud Drive, then delete them here to keep the app fast. Customers are never deleted.</p>
+    ${jobs.length ? `<p><b>${plural(jobs.length, 'job')}</b> and <b>${invN} ${invN === 1 ? 'estimate or invoice' : 'estimates and invoices'}</b>, with their photos.</p>
+      <div class="acts">${canDL() ? `<button type="button" class="btn${ARCH.saved ? '' : ' p'}" data-act="archdl">Download Archive</button>` : ''}${ARCH.saved ? `<button type="button" class="btn d" data-act="archdel">Delete ${plural(jobs.length, 'archived job')}</button>` : ''}</div>
+      <p class="hint" id="dlmsg">${ARCH.saved ? `Archive saved ${esc(ARCH.saved)}. Check it opened, then delete.` : 'Delete unlocks after the archive is downloaded.'}</p>` : '<p class="hint"><b>Nothing to archive yet.</b></p>'}</div>`;
+}
+/* Each quarter the owner gets a task to archive. One per quarter, same id on every phone so it never doubles. */
+function archTask() {
+  if (!isOwner() || readOnly) return;
+  const d = new Date(today() + 'T12:00:00'), qn = Math.floor(d.getMonth() / 3), id = `arch-${d.getFullYear()}q${qn + 1}`;
+  if (todos().some(t => t.id === id) || !archJobs().length) return;   // only when there is something to archive
+  const start = `${d.getFullYear()}-${String(qn * 3 + 1).padStart(2, '0')}-01`;
+  put('todos', { id, ts: Date.now(), by: meId(), byName: me().name, who: meId(), whoName: me().name, done: false, kind: 'task', title: 'Archive records older than 18 months',
+    due: addDaysFrom(start, 14), remind: '', place: '', cart: false, note: 'Settings, then Data, then Archive old records. Download the archive, save it to iCloud Drive, then delete those jobs.' });
+}
+const addDaysFrom = (day, n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
 function setAbout() {
   const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : '';
   openSheet(() => sheetHead('About and Help') + `<div class="sb">
@@ -3562,7 +3614,7 @@ function setAbout() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'convertquote', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'convertquote', 'archdel', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
@@ -3699,6 +3751,8 @@ const A = {
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
+  archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `RP-Management-archive-before-${archCutoff()}.zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
+  archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
   restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportSheet(el.dataset.id),
   pdfreport: el => { const j = jobById(el.dataset.id); if (j) download(el, () => reportPDF(j), `Rowland-Plumbing-report-${j.customer || j.title}.pdf`); },
