@@ -193,8 +193,15 @@ function drop(col, id) {
   S[col] = S[col].filter(x => x.id !== id);
   write(`${col}/${id}`, null); saveLocal();
 }
+/* Tax and state ID numbers and the owner's own phone and address live in meta/private, which only Owner and Admin can read.
+   meta/settings is readable by Crew too, so it never holds them. */
+const PRIV_KEYS = ['fein', 'flDoc', 'ficName', 'ficReg', 'rtId', 'ownerPhone', 'ownerAddress'];
+let PRIV_DOC = {}, PRIV_MOVED = false;
 function putCfg() {
-  if (SB.client) { if (!isOwner()) return; const { team: t, punches: _p, ...rest } = S.cfg; write('meta/settings', rest); write('meta/team', { list: t || [] }); return; }
+  if (SB.client) { if (!isOwner()) return; const { team: t, punches: _p, ...rest } = S.cfg, priv = {};
+    PRIV_KEYS.forEach(k => { if (k in rest) { priv[k] = rest[k]; delete rest[k]; } });
+    PRIV_DOC = { ...PRIV_DOC, ...priv };
+    write('meta/settings', rest); write('meta/team', { list: t || [] }); write('meta/private', PRIV_DOC); return; }
   write('meta/settings', S.cfg); saveLocal();
 }
 function freshData(flat, cfg) {
@@ -4310,8 +4317,8 @@ function todoForm(id, day) {
     <div class="f"><label for="tdtitle">What needs doing <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
     ${ppl.length > 1 ? `<div class="f"><label for="tdwho">Assign to</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks are for yourself.</p>'}
     <div class="two"><div class="f"><label for="tddate">Deadline <b>*</b></label><input id="tddate" data-keep type="date" required value="${esc(d)}"></div><div class="f"><label for="tdtime">Due by</label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
-    <div class="two"><div class="f"><label for="tdrdate">Reminder</label><input id="tdrdate" data-keep type="date" value="${esc(rd)}"></div><div class="f"><label for="tdrtime">Reminder time</label><input id="tdrtime" data-keep type="time" value="${esc(rt)}"></div></div>
-    <p class="hint">Optional. With notifications on, the person gets an alert at the reminder time.</p>
+    <label class="pon"><input type="checkbox" id="tdron" data-keep data-change="tdron"${t.remind ? ' checked' : ''}> Send a reminder alert <span class="hint">Sends a phone alert at the time you pick. Off means no alert.</span></label>
+    <div id="tdrbox"${t.remind ? '' : ' hidden'}><div class="two"><div class="f"><label for="tdrdate">Reminder date</label><input id="tdrdate" data-keep type="date" value="${esc(rd || d)}"></div><div class="f"><label for="tdrtime">Reminder time</label><input id="tdrtime" data-keep type="time" value="${esc(rt || '08:00')}"></div></div></div>
     <div class="f"><label for="tdplace">Where</label><input id="tdplace" data-keep value="${esc(t.place || '')}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
     <label class="pon"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
     <div class="f"><label for="tdnote">Notes</label><textarea id="tdnote" data-keep rows="2">${esc(t.note || '')}</textarea></div>
@@ -4352,7 +4359,7 @@ function pushSheet() {
         <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button><button class="btn" data-act="pushoff">Turn Off</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
       <div class="box"><h3>What to send</h3><p class="hint">Check what you want alerts for on this phone.</p>
         <div class="nplist">
-        ${box('tasks', 'Tasks and reminders', 'When made for you, and at its time')}
+        ${box('tasks', 'Tasks and reminders', 'When made for you, and at its reminder time')}
         ${box('jobs', 'Today’s jobs', 'Each morning at 7 AM')}
         ${box('invoices', 'Invoices due', 'Due or overdue, each morning at 7 AM', isStaff())}
         ${box('estimates', 'Estimates expiring', 'Expiring today, each morning at 7 AM', isStaff())}
@@ -4404,6 +4411,7 @@ Object.assign(A, {
 });
 Object.assign(C, {
   tododone: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, el.checked); else el.checked = !el.checked; },
+  tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
 });
 Object.assign(F, {
@@ -4415,7 +4423,7 @@ Object.assign(F, {
     if (!assignable().some(p => p.id === who)) who = meId();
     const d = $('#tddate').value, tm = $('#tdtime').value, rd = $('#tdrdate').value, rt = $('#tdrtime').value;
     if (!d) { $('#tddate').focus(); toast('Pick a deadline for the task.'); return; }
-    const remind = rd || rt ? (rd || d) + 'T' + (rt || '08:00') : '';
+    const remind = $('#tdron').checked ? (rd || d) + 'T' + (rt || '08:00') : '';
     const due = d ? (tm ? d + 'T' + tm : d) : tm ? today() + 'T' + tm : '';
     const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked, remind, kind: 'task' };
     if (!ex || ex.due !== due || ex.remind !== remind) delete t.reminded;
@@ -4450,7 +4458,8 @@ function startCloud(db) {
       entered = true; clearTimeout(slow); DB = db; mode = 'cloud'; loadSlow = false;
       COLS.forEach(c => applySnap(c, got[c]));
     } else if (key !== 'meta') applySnap(key, got[key]);
-    if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list } : {}) };
+    if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list, ...PRIV_DOC } : {}) };
+    if (SB.client && isOwner() && got.meta && PRIV_KEYS.some(k => k in got.meta) && !PRIV_MOVED) { PRIV_MOVED = true; setTimeout(putCfg, 0); }   // move older saved IDs out of the shared settings
     cloudFresh = all.every(k => fresh[k]);
     cloudEmpty = cloudFresh && !got.meta && COLS.every(c => !S[c].length);
     if (cloudEmpty && !window.RP_TEST_SAMPLE && !readOnly && canWrite !== false && (!SB.client || isOwner())) { cloudEmpty = false; replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); }
@@ -4468,6 +4477,7 @@ function startCloud(db) {
   }, failed));
   S.books = [];
   if (!SB.client || isStaff()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }))); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
+  if (SB.client && isStaff()) UNSUB.push(db.doc('meta/private').onSnapshot(snap => { PRIV_DOC = snap.exists ? clone(snap.data() || {}) : {}; if (!PEND.has('meta/settings')) { Object.assign(S.cfg, PRIV_DOC); render(); refreshSheet(); } }, () => {}));
   if (SB.client && isStaff()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
 }
 window.addEventListener('hashchange', () => { if (/type=recovery/.test(location.hash)) location.reload(); });

@@ -102,17 +102,21 @@ async function daily(db: any) {
   return sent;
 }
 
-// Every 15 minutes: tasks with a time that comes up in the next 15 minutes.
+// Every 15 minutes: tasks whose alert time falls in this 15 minute slot (or a slot a late run missed).
 async function tick(db: any) {
-  const now = localNow(-60 * 1000), soon = localNow(15 * 60 * 1000);
-  // A task alerts at its Reminder time, or at its deadline time when it has no reminder.
-  const at = (t: Doc) => String(t.remind || (String(t.due || '').length > 10 ? t.due : ''));
-  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && at(t).length > 10 && at(t) >= now.slice(0, 16) && at(t) <= soon);
+  const end = localNow(15 * 60 * 1000), since = localNow(-30 * 60 * 1000);
+  const endSlot = end.slice(0, 14) + String(Math.floor(Number(end.slice(14, 16)) / 15) * 15).padStart(2, '0');
+  // A task alerts only at its Reminder time. With the reminder turned off, it sends no alert (it still shows in the morning summary).
+  const at = (t: Doc) => String(t.remind || '');
+  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && at(t).length > 10 && at(t) >= since && at(t) < endSlot);
   let sent = 0;
   for (const t of todos) {
+    // Claim the task first, so two runs at once can never both send it. Only the run that claims it sends.
+    const stamp = new Date().toISOString();
+    const { data: won } = await db.from('docs').update({ data: { ...t, reminded: stamp } }).eq('path', `todos/${t.id}`).is('data->>reminded', null).select('path');
+    if (!won || !won.length) continue;
     const subs = await subsFor(db, [t.who]);
-    sent += await send(db, subs, { title: t.remind || t.kind === 'reminder' ? `Reminder: ${t.title}` : `Due at ${clock(t.due)}: ${t.title}`, body: [t.remind && t.due ? 'Due ' + new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) + (String(t.due).length > 10 ? ' at ' + clock(t.due) : '') : '', t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
-    await db.from('docs').update({ data: { ...t, reminded: new Date().toISOString() } }).eq('path', `todos/${t.id}`);
+    sent += await send(db, subs, { title: `Reminder: ${t.title}`, body: [t.remind && t.due ? 'Due ' + new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) + (String(t.due).length > 10 ? ' at ' + clock(t.due) : '') : '', t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
   }
   return sent;
 }
