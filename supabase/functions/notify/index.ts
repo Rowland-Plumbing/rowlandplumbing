@@ -105,11 +105,13 @@ async function daily(db: any) {
 // Every 15 minutes: tasks with a time that comes up in the next 15 minutes.
 async function tick(db: any) {
   const now = localNow(-60 * 1000), soon = localNow(15 * 60 * 1000);
-  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && String(t.due || '').length > 10 && t.due >= now.slice(0, 16) && t.due <= soon);
+  // A task alerts at its Reminder time, or at its deadline time when it has no reminder.
+  const at = (t: Doc) => String(t.remind || (String(t.due || '').length > 10 ? t.due : ''));
+  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && at(t).length > 10 && at(t) >= now.slice(0, 16) && at(t) <= soon);
   let sent = 0;
   for (const t of todos) {
     const subs = await subsFor(db, [t.who]);
-    sent += await send(db, subs, { title: t.kind === 'reminder' ? `Reminder: ${t.title}` : `At ${clock(t.due)}: ${t.title}`, body: [t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+    sent += await send(db, subs, { title: t.remind || t.kind === 'reminder' ? `Reminder: ${t.title}` : `Due at ${clock(t.due)}: ${t.title}`, body: [t.remind && t.due ? 'Due ' + new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) + (String(t.due).length > 10 ? ' at ' + clock(t.due) : '') : '', t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
     await db.from('docs').update({ data: { ...t, reminded: new Date().toISOString() } }).eq('path', `todos/${t.id}`);
   }
   return sent;
@@ -149,7 +151,7 @@ Deno.serve(async req => {
       if (body.kind === 'task') {
         if (t.by !== me.member_id) return json({ error: 'Only the person who made the task can send it.' }, 403);
         const when = t.due ? ` ${String(t.due).length > 10 ? 'at ' + clock(t.due) + ' ' : ''}on ${new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}` : '';
-        const n = await send(db, await subsFor(db, [t.who]), { title: `New ${t.kind === 'reminder' ? 'reminder' : 'task'} from ${first(t.byName || me.name)}`, body: `${t.title}${when}${t.place ? '\n' + t.place : ''}`, tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+        const n = await send(db, await subsFor(db, [t.who]), { title: `New task from ${first(t.byName || me.name)}`, body: `${t.title}${when}${t.place ? '\n' + t.place : ''}`, tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
         return json({ ok: true, sent: n });
       }
       if (t.who !== me.member_id && !t.done) return json({ ok: true, sent: 0 });

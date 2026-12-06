@@ -389,7 +389,7 @@ const OPEN = {};
 try { const u = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ['jobFilter', 'invFilter', 'loc', 'dir', 'jobView'].forEach(k => { if (typeof u[k] === 'string') UI[k] = u[k]; }); } catch (e) { /* no saved filters */ }
 const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ jobFilter: UI.jobFilter, invFilter: UI.invFilter, loc: UI.loc, dir: UI.dir, jobView: UI.jobView })); } catch (e) { /* fine */ } };
 const isOpen = (key, fallback) => key in OPEN ? OPEN[key] : fallback;
-const TABS = ['home', 'jobs', 'invoices', 'inventory'];
+const TABS = ['home', 'calendar', 'jobs', 'invoices', 'inventory'];
 
 let toastTimer;
 function toast(msg) {
@@ -493,13 +493,12 @@ function render() {
   if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   const view = $('#view'), focus = keepFocus(view);
   setTimeout(paintCartBadge, 0);
-  view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)());
+  view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, calendar: vCalTab, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)());
   restoreFocus(focus);
   $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === UI.tab ? 'page' : 'false'));
   syncLabel();
 }
 function go(tab) {
-  if (tab === 'calendar') { UI.jobView = 'calendar'; tab = 'jobs'; }
   UI.tab = TABS.includes(tab) ? tab : 'home';
   if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   try { if (location.hash.slice(1) !== UI.tab) location.hash = UI.tab; } catch (e) { /* hash not available here */ }
@@ -622,12 +621,15 @@ function jobList() {
 }
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'open';
-  const cal = UI.jobView === 'calendar', calHtml = cal ? vCalendar() : '';
-  return `${pageHead('Jobs', `${cal ? `<button class="btn" data-act="newtodo" data-kind="reminder" data-day="${esc(UI.calDay || today())}">${ICON.plus}Reminder</button>` : ''}<button class="btn p" data-act="newjob"${cal ? ` data-day="${esc(UI.calDay || today())}"` : ''}>${ICON.plus}New Job</button>`)}
-  <div class="viewsw" role="group" aria-label="View"><button data-act="jobview" data-k="list" aria-pressed="${!cal}">List</button><button data-act="jobview" data-k="calendar" aria-pressed="${cal}">Calendar</button></div>
-  ${cal ? calHtml : `<div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
+  return `${pageHead('Jobs', `<button class="btn p" data-act="newjob">${ICON.plus}New Job</button>`)}
+  <div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
-  <div class="jobs" id="joblist">${jobList()}</div>`}`;
+  <div class="jobs" id="joblist">${jobList()}</div>`;
+}
+/* The Calendar tab: jobs, tasks, invoices due and payments by day. + New adds a task, job or invoice. */
+function vCalTab() {
+  return `${pageHead('Calendar', `<button class="btn p" data-act="calnew" data-day="${esc(UI.calDay || today())}">${ICON.plus}New</button>`)}
+  ${vCalendar()}`;
 }
 
 const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState(v) === 'unpaid'], quote: ['Estimates', v => isQuote(v)], paid: ['Paid', v => v.status === 'paid'], void: ['Voided', v => v.status === 'void'] };
@@ -2933,7 +2935,7 @@ async function onRestorePick(el) {
 }
 
 /* ================= month calendar ================= */
-const CAL_KIND = { job: 'Jobs', todo: 'Tasks and reminders', due: 'Invoices due', quote: 'Estimates expiring', paid: 'Payments in' };
+const CAL_KIND = { job: 'Jobs', todo: 'Tasks', due: 'Invoices due', quote: 'Estimates expiring', paid: 'Payments in' };
 function calItems(from, to) {
   const out = {}, add = (d, k, x) => { if (d < from || d > to) return; (out[d] = out[d] || { job: [], todo: [], due: [], quote: [], paid: [] })[k].push(x); };
   S.jobs.forEach(j => { if (!j.start || j.status === 'cancelled') return; let d = dayOf(j.start); const end = dayOf(j.end || j.start); for (let n = 0; d <= end && n < 62; n++, d = addDays(1, d)) add(d, 'job', j); });
@@ -2972,8 +2974,8 @@ function vCalendar() {
   ${UI.calMonth ? '<div class="mtoday"><button class="link" data-act="calmonth" data-d="0">Back to today</button></div>' : ''}
   <div class="month"><div class="wk">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<span>${w}</span>`).join('')}</div><div class="cells">${grid}</div></div>
   <div class="legend">${Object.entries(CAL_KIND).filter(([k]) => k === 'job' || k === 'todo' || isStaff()).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
-  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2><span class="rowbtns"><button class="link" data-act="newtodo" data-day="${sel}">+ Task</button><button class="link" data-act="newtodo" data-kind="reminder" data-day="${sel}">+ Reminder</button></span></div>
-  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button> or <button class="link" data-act="newtodo" data-kind="reminder" data-day="${sel}">+ Reminder</button></div>`}</section>`;
+  <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2><button class="link" data-act="calnew" data-day="${sel}">+ New</button></div>
+  ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="calnew" data-day="${sel}">+ New</button></div>`}</section>`;
 }
 
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
@@ -3501,6 +3503,13 @@ const A = {
     <button class="pick" data-act="pickinv"><b>Invoice</b><span>The work is done or agreed. Bill the customer now.</span></button>
   </div>`, { tag: 'newpick' }),
   pickquote: () => { closeSheet(); invForm(null, '', 'quote'); },
+  calnew: el => { const day = el.dataset.day || today(); openSheet(() => sheetHead('Add New') + `<div class="sb">
+    <p class="hint">For ${esc(fmtLong(day))}. Pick one to start.</p>
+    <button class="pick" data-act="calpick" data-v="task" data-day="${esc(day)}"><b>Task</b><span>Something to get done by a deadline. Assign it to anyone and set a reminder alert.</span></button>
+    <button class="pick" data-act="calpick" data-v="job" data-day="${esc(day)}"><b>Job</b><span>Schedule work for a customer on this day.</span></button>
+    ${isStaff() ? `<button class="pick" data-act="calpick" data-v="inv"><b>Invoice</b><span>Bill a customer, the same as New Invoice on the Invoices tab.</span></button>` : ''}
+  </div>`, { tag: 'calnew' }); },
+  calpick: el => { const v = el.dataset.v, day = el.dataset.day; closeSheet(); if (v === 'task') todoForm('', day); else if (v === 'job') jobForm(null, undefined, day); else if (isStaff()) invForm(null, ''); },
   pickinv: () => { closeSheet(); invForm(null, ''); },
   newquote: el => isStaff() && invForm(null, el.dataset.job, 'quote'),
   approvequote: el => {
@@ -4207,7 +4216,8 @@ const todoSeen = t => isStaff() || t.who === meId() || t.by === meId();
 const todoCanEdit = t => isOwner() || t.by === meId();
 const todoCanTick = t => isStaff() || t.who === meId() || t.by === meId();
 const todoWhen = t => t.due ? fmtDay(t.due) + (t.due.length > 10 ? ' at ' + fmtTime(t.due) : '') : '';
-const isRem = t => t.kind === 'reminder';
+const remWhen = t => t.remind ? fmtDay(t.remind) + ' at ' + fmtTime(t.remind) : '';
+const isRem = () => false; /* reminders are now part of tasks (the Reminder alert time) */
 const remPast = t => isRem(t) && !!t.due && (t.due.length > 10 ? new Date(t.due) < new Date(Date.now() - 3600e3) : t.due < today());
 const todoLate = t => !isRem(t) && !t.done && !!t.due && (t.due.length > 10 ? new Date(t.due) < new Date() : t.due < today());
 const byDue = (a, b) => (a.due || '9').localeCompare(b.due || '9') || (a.ts || 0) - (b.ts || 0);
@@ -4215,7 +4225,7 @@ const assignable = () => isStaff() ? people().filter(p => p.status !== 'removed'
 const nameFor = id => (personById(id) || {}).name || '';
 function todoRow(t) {
   const who = t.who !== meId() ? 'For ' + (t.whoName || nameFor(t.who) || 'someone') : t.by && t.by !== meId() ? 'From ' + (t.byName || nameFor(t.by) || 'the office') : '';
-  const sub = [who, todoWhen(t), t.place].filter(Boolean).join(' · ');
+  const sub = [who, t.due ? 'Due ' + todoWhen(t) : '', t.place].filter(Boolean).join(' · ');
   if (isRem(t)) return `<div class="row todo rem${remPast(t) ? ' dn' : ''}"><span class="tdbell" aria-hidden="true">🔔</span>
     <button class="grow plain" data-act="todo" data-id="${esc(t.id)}"><span class="t">${esc(t.title)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ''}</button></div>`;
   return `<div class="row todo${t.done ? ' dn' : ''}"><input type="checkbox" class="tdck" data-change="tododone" data-id="${esc(t.id)}"${t.done ? ' checked' : ''}${todoCanTick(t) ? '' : ' disabled'} aria-label="Done: ${esc(t.title)}">
@@ -4226,20 +4236,16 @@ function todoCard() {
   const open = todos().filter(t => !isRem(t) && !t.done && todoSeen(t)).sort(byDue);
   const mine = open.filter(t => t.who === meId()), others = open.filter(t => t.who !== meId());
   const doneToday = todos().filter(t => !isRem(t) && t.done && t.doneOn === today() && todoSeen(t));
-  const rems = todos().filter(t => isRem(t) && !remPast(t) && todoSeen(t)).sort(byDue);
   return `<section class="sec"><div class="sh"><h2>Tasks</h2><button class="link" data-act="newtodo">+ New Task</button></div>
     <div class="list">${mine.map(todoRow).join('') || '<div class="empty">Nothing on your list.</div>'}</div>
     ${others.length ? `<h3 class="subh">${isStaff() ? 'Assigned to others' : 'Made by you'}</h3><div class="list">${others.map(todoRow).join('')}</div>` : ''}
     ${doneToday.length ? `<details class="more"><summary>Done today (${doneToday.length})</summary><div class="list">${doneToday.map(todoRow).join('')}</div></details>` : ''}
-    </section>
-    <section class="sec"><div class="sh"><h2>Reminders</h2><button class="link" data-act="newtodo" data-kind="reminder">+ New Reminder</button></div>
-    <div class="list">${rems.map(todoRow).join('') || '<div class="empty">No reminders coming up.</div>'}</div>
     ${pushPrompt()}</section>`;
 }
 function todoSheet(id) {
   openSheet(() => {
     const t = todos().find(x => x.id === id); if (!t) return gone('Task');
-    const rows = [['For', esc(t.whoName || nameFor(t.who))], ['From', esc(t.byName || nameFor(t.by))], ['When', esc(todoWhen(t))], ['Where', esc(t.place || '')], ['Notes', esc(t.note || '')], ['Done', t.done ? esc(fmtDay(t.doneOn) + (t.doneByName ? ' by ' + t.doneByName : '')) : '']].filter(r => r[1]);
+    const rows = [['For', esc(t.whoName || nameFor(t.who))], ['From', esc(t.byName || nameFor(t.by))], ['Deadline', esc(todoWhen(t))], ['Reminder', esc(remWhen(t))], ['Where', esc(t.place || '')], ['Notes', esc(t.note || '')], ['Done', t.done ? esc(fmtDay(t.doneOn) + (t.doneByName ? ' by ' + t.doneByName : '')) : '']].filter(r => r[1]);
     return sheetHead(isRem(t) ? 'Reminder' : 'Task') + `<div class="sb">
       <h2 class="tdh">${esc(t.title)}</h2>
       <dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
@@ -4249,24 +4255,21 @@ function todoSheet(id) {
     </div>`;
   }, { live: true, tag: 'todo' });
 }
-function todoForm(id, day, kind) {
+function todoForm(id, day) {
   const ex = id && todos().find(x => x.id === id);
   if (ex && !todoCanEdit(ex)) return;
-  const t = ex || { who: meId(), title: '', due: day || today(), place: '', note: '', cart: false, kind: kind === 'reminder' ? 'reminder' : 'task' };
-  const k = t.kind === 'reminder' ? 'reminder' : 'task';
-  const ppl = assignable(), d = (t.due || '').slice(0, 10), tm = (t.due || '').slice(11, 16);
-  openSheet(() => sheetHead(ex ? (k === 'reminder' ? 'Edit Reminder' : 'Edit Task') : 'New Task or Reminder') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}" data-kind="${k}">
-    <div class="authseg viewseg" role="group" aria-label="Kind"><button type="button" data-act="todokind" data-v="task" aria-pressed="${k === 'task'}">Task</button><button type="button" data-act="todokind" data-v="reminder" aria-pressed="${k === 'reminder'}">Reminder</button></div>
-    <p class="hint tonly">A task is something to get done by a deadline. Check it off when it’s finished.</p>
-    <p class="hint ronly">A reminder is just an alert at a set time. Nothing to check off.</p>
-    <div class="f"><label for="tdtitle"><span class="tonly">What needs doing</span><span class="ronly">Remind about</span> <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
-    ${ppl.length > 1 ? `<div class="f"><label for="tdwho">For</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks and reminders are for yourself.</p>'}
-    <div class="two"><div class="f"><label for="tddate"><span class="tonly">Deadline</span><span class="ronly">Day</span> <b>*</b></label><input id="tddate" data-keep type="date" required value="${esc(d)}"></div><div class="f"><label for="tdtime">Time<span class="ronly"> <b>*</b></span></label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
+  const t = ex || { who: meId(), title: '', due: day || today(), remind: '', place: '', note: '', cart: false };
+  const ppl = assignable(), d = (t.due || '').slice(0, 10), tm = (t.due || '').slice(11, 16), rd = (t.remind || '').slice(0, 10), rt = (t.remind || '').slice(11, 16);
+  openSheet(() => sheetHead(ex ? 'Edit Task' : 'New Task') + `<form class="sb" id="todoform" data-id="${esc(ex ? ex.id : '')}">
+    <div class="f"><label for="tdtitle">What needs doing <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
+    ${ppl.length > 1 ? `<div class="f"><label for="tdwho">Assign to</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks are for yourself.</p>'}
+    <div class="two"><div class="f"><label for="tddate">Deadline <b>*</b></label><input id="tddate" data-keep type="date" required value="${esc(d)}"></div><div class="f"><label for="tdtime">Due by</label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
+    <div class="two"><div class="f"><label for="tdrdate">Reminder</label><input id="tdrdate" data-keep type="date" value="${esc(rd)}"></div><div class="f"><label for="tdrtime">Reminder time</label><input id="tdrtime" data-keep type="time" value="${esc(rt)}"></div></div>
+    <p class="hint">Optional. With notifications on, the person gets an alert at the reminder time.</p>
     <div class="f"><label for="tdplace">Where</label><input id="tdplace" data-keep value="${esc(t.place || '')}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
-    <label class="pon tonly"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
+    <label class="pon"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
     <div class="f"><label for="tdnote">Notes</label><textarea id="tdnote" data-keep rows="2">${esc(t.note || '')}</textarea></div>
-    <p class="hint">With notifications on, the person gets an alert when it’s made and again at the time you set.</p>
-    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : '<span class="tonly">Add Task</span><span class="ronly">Add Reminder</span>'}</button></div>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Add Task'}</button></div>
   </form>`, { form: true });
 }
 function setTodoDone(t, done) {
@@ -4348,8 +4351,7 @@ function notifyPush(body) {
 }
 
 Object.assign(A, {
-  newtodo: el => todoForm('', el && el.dataset.day, el && el.dataset.kind),
-  todokind: el => { const f = $('#todoform'); if (!f) return; f.dataset.kind = el.dataset.v; $$('[data-act=todokind]', f).forEach(x => x.setAttribute('aria-pressed', x === el)); }, edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
+  newtodo: el => todoForm('', el && el.dataset.day),
   ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t) && !isRem(t)) setTodoDone(t, !t.done); },
   deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast(isRem(t) ? 'Reminder deleted.' : 'Task deleted.'); },
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
@@ -4365,15 +4367,15 @@ Object.assign(F, {
     if (ex && !todoCanEdit(ex)) return;
     let who = $('#tdwho') ? $('#tdwho').value : meId();
     if (!assignable().some(p => p.id === who)) who = meId();
-    const kind = f.dataset.kind === 'reminder' ? 'reminder' : 'task', d = $('#tddate').value, tm = $('#tdtime').value;
-    if (!d) { $('#tddate').focus(); toast(kind === 'reminder' ? 'Pick a day for the reminder.' : 'Pick a deadline for the task.'); return; }
-    if (kind === 'reminder' && !tm) { $('#tdtime').focus(); toast('Pick a time for the reminder.'); return; }
+    const d = $('#tddate').value, tm = $('#tdtime').value, rd = $('#tdrdate').value, rt = $('#tdrtime').value;
+    if (!d) { $('#tddate').focus(); toast('Pick a deadline for the task.'); return; }
+    const remind = rd || rt ? (rd || d) + 'T' + (rt || '08:00') : '';
     const due = d ? (tm ? d + 'T' + tm : d) : tm ? today() + 'T' + tm : '';
-    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: kind === 'task' && $('#tdcart').checked, kind };
-    if (!ex || ex.due !== due) delete t.reminded;
+    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked, remind, kind: 'task' };
+    if (!ex || ex.due !== due || ex.remind !== remind) delete t.reminded;
     put('todos', t); back(); render();
     if (who !== meId() && (!ex || ex.who !== who)) notifyPush({ kind: 'task', id: t.id });
-    const word = kind === 'reminder' ? 'Reminder' : 'Task';
+    const word = 'Task';
     toast(ex ? word + ' saved.' : who === meId() ? word + ' added.' : `${word} sent to ${firstName(t.whoName)}.`);
   }
 });

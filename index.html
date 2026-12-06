@@ -74,7 +74,7 @@ p{margin:0}
 .ib:hover{background:var(--panel)}
 .ib svg{width:22px;height:22px}
 main{max-width:1152px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0 max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left))}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:0 max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left))}
 .tabs button{border:0;background:none;padding:8px 2px 9px;display:grid;justify-items:center;gap:2px;font-size:12.5px;font-weight:600;color:var(--mute);min-height:58px}
 .tabs svg{width:24px;height:24px}
 .tabs button[aria-current=page]{color:var(--brand)}
@@ -497,6 +497,7 @@ details.more>div{margin-top:8px}
 <div id="auth" class="auth" hidden></div>
 <nav class="tabs" aria-label="Sections">
   <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
+  <button data-tab="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendar</button>
   <button data-tab="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-40 12 12)"><path d="M5 3.5h9.5l3 2v3h-3l-1 -.5H5z"/><path d="M10 9v11.5a1.25 1.25 0 0 0 2.5 0V9"/></g></svg>Jobs</button>
   <button data-tab="invoices" data-owner><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Invoices</button>
   <button data-tab="inventory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5z"/><path d="M5 3v18"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16a3.6 3.6 0 0 1 7 0"/><path d="M19 7h2M19 12h2M19 17h2"/></svg>Directory</button>
@@ -505,9 +506,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612061710"></script>
-<script src="catalog.js?v=202612061710"></script>
-<script src="content.js?v=202612061710"></script>
-<script src="app.js?v=202612061710"></script>
+<script src="assets.js?v=202612061720"></script>
+<script src="catalog.js?v=202612061720"></script>
+<script src="content.js?v=202612061720"></script>
+<script src="app.js?v=202612061720"></script>
 </body>
 </html>
