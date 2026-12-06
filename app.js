@@ -252,6 +252,8 @@ function invTotals(v) {
   return { labor, mats, matsAuto, adjusted, fees, sub, discount, tax, total, paid, balance: v.status === 'void' || v.status === 'quote' ? 0 : c(Math.max(0, total - paid)) };
 }
 function invState(v) { return v.status === 'draft' ? 'unpaid' : INV_STATUS[v.status] ? v.status : 'unpaid'; }
+/* Pipe sizes get an inch mark: 1/2 shows as 1/2", 4×3 as 4" × 3". Sizes with their own unit (16 oz, 3 in) stay as they are. */
+const szTxt = z => { const t = String(z || '').trim(), parts = t.split(/\s*[×x]\s*/); return t && parts.every(p => /^\d+(?:-\d+\/\d+|\/\d+|\.\d+)?$/.test(p)) ? parts.map(p => p + '"').join(' × ') : t; };
 const invLabel = v => v.num ? '#' + v.num : 'No number yet';
 const sumTotals = list => list.reduce((a, v) => a + invTotals(v).total, 0);
 const sumDue = list => list.reduce((a, v) => a + invTotals(v).balance, 0);
@@ -332,7 +334,7 @@ function verifyMatsSheet(id) {
   return sheetHead('Verify Materials Used') + `<div class="sb">
     <p class="hint">Here is what this job was expected to use. Everything is selected. Unselect anything you did not use, then tap Use Selected to take it out of inventory.</p>
     <div class="clist">${list.map(m => { const h = onHand(m.name, m.size), sh = round(num(m.qty) - h.qty);
-      return `<div class="crow"><label><input type="checkbox" class="vmat" value="${esc(m.id)}" checked><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${m.size ? esc(m.size) + ' · ' : ''}${esc(m.qty)} ${esc(m.unit || '')}${sh > 0 ? (h.qty ? ` · only ${h.qty} in inventory, takes those` : ' · not in inventory, nothing to take out') : ''}</span></span></label></div>`; }).join('')}</div>
+      return `<div class="crow"><label><input type="checkbox" class="vmat" value="${esc(m.id)}" checked><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${m.size ? esc(szTxt(m.size)) + ' · ' : ''}${esc(m.qty)} ${esc(m.unit || '')}${sh > 0 ? (h.qty ? ` · only ${h.qty} in inventory, takes those` : ' · not in inventory, nothing to take out') : ''}</span></span></label></div>`; }).join('')}</div>
     <div class="acts"><button class="btn link" type="button" data-act="vmatall">Select All</button><button class="btn link" type="button" data-act="vmatnone">Select None</button></div>
     <div class="acts"><button class="btn p big" data-act="vmatuse" data-id="${esc(id)}">${AFTER_VERIFY === id ? 'Use Selected and Invoice' : 'Use Selected'}</button><button class="btn" data-act="vmatskip" data-id="${esc(id)}">Skip For Now</button></div>
   </div>`;
@@ -497,11 +499,11 @@ function vHome() {
 
   const jobRow = j => { const p = progress(j); return `<button class="row" data-act="job" data-id="${esc(j.id)}">
     <span class="when">${esc(fmtTime(j.start) || 'Any time')}<small>${esc(shortDay(j.start))}</small></span>
-    <span class="grow"><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? `<span data-adv> · ${esc(j.crew.join(', '))}</span>` : ''}</span><span data-adv>${pipe(p.pct)}</span></span>
+    <span class="grow"><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}</span>${(j.crew || []).length ? `<span class="s" data-adv>Crew: ${esc(j.crew.join(', '))}</span>` : ''}<span data-adv>${pipe(p.pct)}</span></span>
     <span class="pill ${esc(j.status)}" data-adv>${p.pct}%</span><span class="chev" data-simple aria-hidden="true">›</span></button>`; };
-  const needRow = n => `<button class="row" data-act="shopping"><span class="grow"><span class="t">${esc(n.name)}</span><span class="s">${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))}</span></span>
+  const needRow = n => `<button class="row" data-act="shopping"><span class="grow"><span class="t">${esc(n.name)}${n.size ? `, ${esc(szTxt(n.size))}` : ''}</span><span class="s">For ${esc(n.jobs.join(', '))}</span></span>
     <span class="rt num"><b class="lowdot">Buy ${n.short}</b><span class="s">have ${n.have} of ${n.qty}</span></span></button>`;
-  const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${esc([i.size, whereOf(i)].filter(Boolean).join(' · '))}</span></span>
+  const lowRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}${i.size ? `, ${esc(szTxt(i.size))}` : ''}</span><span class="s">${esc(whereOf(i))}</span></span>
     <span class="rt num">${trackOf(i) === 'level' ? `<b class="lowdot">${LEVELS[levelOf(i)]}</b>` : `<b class="lowdot">${esc(i.qty)} ${esc(i.unit || '')}</b><span class="s">alert at ${esc(i.min)}</span>`}</span></button>`;
 
   return `${SB.client && SB.session && (mode === 'local' || readOnly) && !(SB.me && SB.me.status === 'removed') ? `<div class="banner"><span class="grow"><b>Not saving online.</b> Changes stay on this phone only, and pay links won’t work. Reason: ${esc(SYNC_ERR || 'not connected')}. Send this to Solomon.</span><button class="btn sm p" data-act="reloadapp">Try Again</button></div>` : ''}${cloudEmpty && window.RP_TEST_SAMPLE ? `<div class="banner q"><span class="grow"><b>Welcome to RP Management.</b> Test build.</span><span class="rowbtns"><button class="btn sm p" data-act="startfresh">Start Fresh</button><button class="btn sm" data-act="loadsample">Try Sample Data</button></span></div>` : ''}
@@ -587,8 +589,8 @@ const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
   const main = `<span class="grow"><span class="t">${esc(j ? j.customer || j.title : 'Job removed')} <span class="pill ${s === 'unpaid' && isOverdue(v) ? 'overdue' : s}">${s === 'unpaid' && isOverdue(v) ? 'Past due' : INV_STATUS[s]}</span></span>
-    <span class="s">${esc(invLabel(v))}${j ? ' · ' + esc(j.title) : ''}</span>
-    <span class="s">${v.status === 'void' ? 'Voided, kept for your records' : v.status === 'paid' ? 'Paid ' + esc(fmtDay(v.paidOn || v.date)) : (isQuote(v) ? 'Valid until ' : isOverdue(v) ? 'Past due since ' : 'Due ') + esc(fmtDay(v.due)) + (!isQuote(v) && (v.payments || []).length ? ` · ${usd(invTotals(v).balance)} left` : '')}</span></span>
+    ${j && j.customer ? `<span class="s ijob">${esc(j.title)}</span>` : ''}
+    <span class="s">${esc(invLabel(v))}: ${v.status === 'void' ? 'voided, kept for your records' : v.status === 'paid' ? 'paid ' + esc(fmtDay(v.paidOn || v.date)) : (isQuote(v) ? 'valid until ' : isOverdue(v) ? 'past due since ' : 'due ') + esc(fmtDay(v.due)) + (!isQuote(v) && (v.payments || []).length ? `, ${usd(invTotals(v).balance)} left` : '')}</span></span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
   if (!withShare) return `<button class="row" data-act="inv" data-id="${esc(v.id)}">${main}</button>`;
   return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button><button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button></div>`;
@@ -607,7 +609,7 @@ function vInvoices() {
 function itemRow(i) {
   const where = i.bin || (trackOf(i) === 'level' ? 'Shelf stock' : 'No bin set');
   return `<div class="irow"><button class="nmb" data-act="item" data-id="${esc(i.id)}"><span class="t">${esc(i.name)}</span>
-    <span class="s">${i.size ? esc(i.size) + ' · ' : ''}${esc(where)}${num(i.len) ? ` · ${esc(i.len)} ft each` : ''}${num(i.cost) ? ` · ${usd(i.cost)} each` : ''}${isLow(i) ? ' · <span class="lowdot">Low</span>' : ''}</span></button>
+    <span class="s">${i.size ? esc(szTxt(i.size)) + ' · ' : ''}${esc(where)}${num(i.len) ? ` · ${esc(i.len)} ft each` : ''}${num(i.cost) ? ` · ${usd(i.cost)} each` : ''}${isLow(i) ? ' · <span class="lowdot">Low</span>' : ''}</span></button>
     ${trackOf(i) === 'level' ? `<div class="lvl" role="group" aria-label="Stock level">${Object.entries(LEVELS).map(([k, l]) => `<button class="l-${k}" data-act="level" data-id="${esc(i.id)}" data-v="${k}" aria-pressed="${levelOf(i) === k}">${l}</button>`).join('')}</div>`
       : `<div class="step"><button data-act="qty" data-id="${esc(i.id)}" data-d="-1" aria-label="Remove one">−</button><span>${esc(i.qty)}<small>${esc(i.unit || 'ea')}</small></span><button data-act="qty" data-id="${esc(i.id)}" data-d="1" aria-label="Add one">+</button></div>`}</div>`;
 }
@@ -698,7 +700,7 @@ function svcTasksHTML() {
 function svcMatsHTML() {
   if (!SVC.mats.length) return '<p class="hint">Add the parts this job usually takes. Prices come from your price book so you can see what the materials cost.</p>';
   const total = svcMatCost(SVC), price = num(($('#svprice') || {}).value || SVC.price);
-  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="srow"><span class="tx"><b>${esc(m.name)}</b><small>${esc([m.size, c ? 'about ' + usd(c) : 'no price yet'].filter(Boolean).join(' · '))}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(m.qty)}" data-change="svcmatqty" data-m="${esc(m.id)}" aria-label="Quantity of ${esc(m.name)}"><span class="u">${esc(m.unit || 'ea')}</span><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div>`; }).join('')
+  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="srow"><span class="tx"><b>${esc(m.name)}</b><small>${esc([szTxt(m.size), c ? 'about ' + usd(c) : 'no price yet'].filter(Boolean).join(' · '))}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(m.qty)}" data-change="svcmatqty" data-m="${esc(m.id)}" aria-label="Quantity of ${esc(m.name)}"><span class="u">${esc(m.unit || 'ea')}</span><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div>`; }).join('')
     + (total ? `<p class="hint">Materials about ${usd(total)}${price ? `, leaving about ${usd(price - total)} for labor and profit at ${usd(price)}` : ''}.</p>` : '<p class="hint">Pick names from the suggestions to see price book costs.</p>');
 }
 
@@ -842,7 +844,7 @@ function matRow(j, m) {
   const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill paid">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
     : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty && !h.level ? `Short ${short}` : 'Out of stock'}</button>`;
-  return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc([m.size, m.used ? `${m.qty} ${m.unit || ''}`.trim() : have].filter(Boolean).join(' · '))}</div></div>
+  return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc([szTxt(m.size), m.used ? `${m.qty} ${m.unit || ''}`.trim() : have].filter(Boolean).join(' · '))}</div></div>
     <div class="mact">${m.used ? '' : `<span class="step sm"><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="-1" aria-label="One less">−</button><span>${esc(m.qty)}<small>${esc(m.unit || 'ea')}</small></span><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="1" aria-label="One more">+</button></span>`}${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
 }
 /* One tap at the end of a job: mark it done, confirm materials, build the invoice and open Send. */
@@ -972,7 +974,7 @@ function lineRow(v, j, l) {
   const h = onHand(l.name, l.size), short = round(num(l.qty) - h.qty);
   const state = isQuote(v) || v.status === 'void' ? '' : m && m.used ? '<span class="pill paid">Used on job</span>' : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="btn sm cu" data-act="buyline" data-id="${esc(v.id)}" data-l="${esc(l.id)}">Bought ${short}</button>`;
-  return `<div class="mline"><div class="tx"><div class="t">${esc(l.name)}</div><div class="s">${l.size ? esc(l.size) + ' · ' : ''}${esc(l.qty)} ${esc(l.unit || '')} at ${usd(l.price)} = <b class="num">${usd(num(l.qty) * num(l.price))}</b>${m && m.used ? '' : ` · ${haveText(h)}`}</div></div><div class="mact">${state}</div></div>`;
+  return `<div class="mline"><div class="tx"><div class="t">${esc(l.name)}</div><div class="s">${l.size ? esc(szTxt(l.size)) + ' · ' : ''}${esc(l.qty)} ${esc(l.unit || '')} at ${usd(l.price)} = <b class="num">${usd(num(l.qty) * num(l.price))}</b>${m && m.used ? '' : ` · ${haveText(h)}`}</div></div><div class="mact">${state}</div></div>`;
 }
 function totRows(v, t) {
   const r = (a, b, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${a}</span><span class="num">${b}</span></div>`;
@@ -1039,7 +1041,7 @@ function invForm(id, jobId, kind) {
   };
   const jobs = [...S.jobs].sort((a, b) => !isLive(a) - !isLive(b) || byStart(a, b));
   openSheet(() => sheetHead((ex ? 'Edit ' : 'New ') + (q ? 'Estimate' : 'Invoice')) + `<form class="sb" id="invform" data-new="${ex ? '' : '1'}">
-    <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, `${j.title}${j.customer ? ' · ' + j.customer : ''}`]), DRAFT.jobId)}</select></div>
+    <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, j.customer ? `${j.customer}: ${j.title}` : j.title]), DRAFT.jobId)}</select></div>
     ${q ? `<div class="f"><label for="vnum">Estimate #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Auto: ${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
       : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : 'Auto: ' + esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status === 'draft' ? 'unpaid' : DRAFT.status)}</select></div></div>`}
     <div class="two"><div class="f"><label for="vdate">${q ? 'Estimate date' : 'Invoice date'}</label><input id="vdate" type="date" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" value="${esc(DRAFT.due)}"></div></div>
@@ -1074,7 +1076,7 @@ function readDraft() {
 }
 function paintLines() {
   const el = $('#vlines'); if (!el) return;
-  el.innerHTML = DRAFT.lines.map(l => `<div class="ln"><div><b>${esc(l.name)}</b><div class="hint">${l.size ? esc(l.size) + ' · ' : ''}per ${esc(l.unit || 'ea')}</div></div><b class="num" data-linetotal>${usd(num(l.qty) * num(l.price))}</b>
+  el.innerHTML = DRAFT.lines.map(l => `<div class="ln"><div><b>${esc(l.name)}</b><div class="hint">${l.size ? esc(szTxt(l.size)) + ' · ' : ''}per ${esc(l.unit || 'ea')}</div></div><b class="num" data-linetotal>${usd(num(l.qty) * num(l.price))}</b>
     <div class="ctl"><label>Qty <input type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty)}" data-line="${esc(l.id)}" data-k="qty" aria-label="Quantity of ${esc(l.name)}"></label><label>$ each <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(l.price)}" data-line="${esc(l.id)}" data-k="price" aria-label="Price each for ${esc(l.name)}"></label><button type="button" class="x" data-act="delline" data-l="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">×</button></div></div>`).join('')
     || '<p class="hint">No materials yet. Copy them from the job or add from the price book.</p>';
   paintTotals();
@@ -1397,7 +1399,7 @@ function shoppingSheet() {
   openSheet(() => { const need = toBuy(); return sheetHead('Shopping list') + `<div class="sb">
     <p class="hint">Everything open jobs need that isn’t covered by stock in any inventory. Tap Bought as you shop and items land in the inventory you choose.</p>
     ${need.length ? `<div class="two" style="align-items:end"><div class="f" hidden><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div><button class="btn" data-act="copyshop">Copy list</button></div>` : ''}
-    <div class="list">${need.map(n => `<div class="row"><span class="grow"><span class="t">${esc(n.name)}</span><span class="s">${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}</span></span><button class="btn sm cu" data-act="buyneed" data-k="${esc(n.key)}">Bought ${n.short}</button></div>`).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}</div></div>`; }, { live: true });
+    <div class="list">${need.map(n => `<div class="row"><span class="grow"><span class="t">${esc(n.name)}</span><span class="s">${n.size ? esc(szTxt(n.size)) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}</span></span><button class="btn sm cu" data-act="buyneed" data-k="${esc(n.key)}">Bought ${n.short}</button></div>`).join('') || '<div class="empty">Nothing to buy. Stock covers every open job.</div>'}</div></div>`; }, { live: true });
 }
 /* ================= shopping cart ================= */
 /* What open jobs need plus what's running low. Check an item off as it's picked up and it goes into inventory. */
@@ -1419,9 +1421,9 @@ function cartSheet() {
     <p class="hint">Check items off as you pick them up. Change the amount first if you bought more or less, and it goes straight into inventory.</p>
     ${need.length ? `<div class="box"><h3>Needed for jobs <span class="hint">${need.length}</span></h3>
       <div class="f" hidden><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
-      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(n.size) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
+      <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(szTxt(n.size)) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
     ${low.length ? `<div class="box"><h3>Running low <span class="hint">${low.length}</span></h3>
-      <div class="clist">${low.map(i => row('low:' + i.id, i.name, esc([i.size, whereOf(i), stockText(i)].filter(Boolean).join(' · ')), restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
+      <div class="clist">${low.map(i => row('low:' + i.id, i.name, esc([szTxt(i.size), whereOf(i), stockText(i)].filter(Boolean).join(' · ')), restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
     ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
     ${CART.got.length ? `<div class="box"><h3>Picked up</h3>${CART.got.map((g, i) => `<div class="mline"><div class="tx"><div class="t">✓ ${esc(g.name)}</div><div class="s">${esc(g.qty)} ${esc(g.unit || 'ea')} into ${esc(locName(g.loc))}</div></div><div class="mact"><button class="btn sm" data-act="cartundo" data-i="${i}">Undo</button></div></div>`).join('')}</div>` : ''}
     ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
@@ -1825,7 +1827,7 @@ function reportPaper(j) {
     ${j.desc ? `<div><div class="k">What we were called for</div>${esc(j.desc)}</div>` : ''}
     <div><div class="k">Work completed</div>${d.finished.map(t => `<div>✓ ${esc(t.name)}</div>`).join('') || '<div>No tasks checked off yet.</div>'}</div>
     ${!d.done && d.open.length ? `<div><div class="k">Still to do</div>${d.open.map(t => `<div>○ ${esc(t.name)}</div>`).join('')}</div>` : ''}
-    ${d.used.length ? `<div><div class="k">Parts and materials installed</div><table>${d.used.map(m => `<tr><td>${esc(m.name)}${m.size ? ', ' + esc(m.size) : ''}</td><td class="r">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</table></div>` : ''}
+    ${d.used.length ? `<div><div class="k">Parts and materials installed</div><table>${d.used.map(m => `<tr><td>${esc(m.name)}${m.size ? ', ' + esc(szTxt(m.size)) : ''}</td><td class="r">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</table></div>` : ''}
     ${pics('Before', d.before)}${pics('After', d.after)}
     ${d.warranty ? `<div><div class="k">Warranty</div>${esc(d.warranty)}</div>` : ''}
     <div class="note">Thank you for choosing ${esc(c.company)}. Questions about this work? Call or text ${esc(c.phone)}.</div>
@@ -1860,7 +1862,7 @@ function restockSheet(loc) {
     return sheetHead('Restock list') + `<div class="sb">
     <p class="hint">Everything at or under its alert level. The suggested amount brings each item back to twice that level. Tap Bought as you restock and the count goes up.</p>
     <div class="f" hidden><label for="restockloc">Inventory</label><select id="restockloc" data-change="restockloc">${options([['all', `All inventory (${low.length} low)`], ...sortedLocs().map(l => [l.id, `${l.name} (${count(l.id)} low)`])], all ? 'all' : UI.restockLoc)}</select></div>
-    <div class="list">${rows.map(i => `<div class="row"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${i.size ? esc(i.size) + ' · ' : ''}${all ? esc(locName(i.loc)) + ' · ' : ''}${i.bin ? esc(i.bin) + ' · ' : ''}${esc(stockText(i))}</span></span><button class="btn sm cu" data-act="restock" data-id="${esc(i.id)}" data-n="${restockQty(i)}">Bought ${restockQty(i)}</button></div>`).join('') || `<div class="empty">Nothing is running low${all ? '' : ' in ' + esc(locName(UI.restockLoc))}.</div>`}</div>
+    <div class="list">${rows.map(i => `<div class="row"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${i.size ? esc(szTxt(i.size)) + ' · ' : ''}${all ? esc(locName(i.loc)) + ' · ' : ''}${i.bin ? esc(i.bin) + ' · ' : ''}${esc(stockText(i))}</span></span><button class="btn sm cu" data-act="restock" data-id="${esc(i.id)}" data-n="${restockQty(i)}">Bought ${restockQty(i)}</button></div>`).join('') || `<div class="empty">Nothing is running low${all ? '' : ' in ' + esc(locName(UI.restockLoc))}.</div>`}</div>
     ${rows.length ? `<div class="acts">${canDL() ? '<button class="btn p" data-act="pdfrestock">Download PDF</button>' : ''}<button class="btn" data-act="copyrestock">Copy list</button></div><p class="hint" id="dlmsg">${canDL() ? 'The PDF is a checklist with tick boxes, sorted by bin, to print or pull up at the supply house.' : NO_PDF}</p>` : ''}
   </div>`; }, { live: true });
 }
@@ -2271,7 +2273,7 @@ function vCalendar() {
     const n = x ? Object.values(x).reduce((a, l) => a + l.length, 0) : 0;
     return `<button class="cd${out ? ' out' : ''}${d === today() ? ' now' : ''}${d === sel ? ' sel' : ''}" data-act="calday" data-day="${d}" aria-pressed="${d === sel}" aria-label="${esc(fmtLong(d))}${n ? `, ${plural(n, 'item')}` : ''}"><b>${+d.slice(8)}</b>${titles}<span class="dots">${dots}</span></button>`;
   }).join('');
-  const jobLine = j => `<div class="calj"><button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="calt">${esc(dayOf(j.start) === sel ? fmtTime(j.start) || 'Any time' : 'Continues from ' + fmtDay(j.start))}</span><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}${(j.crew || []).length ? ' · ' + esc(j.crew.join(', ')) : ''}</span></span><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></button>
+  const jobLine = j => `<div class="calj"><button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="calt">${esc(dayOf(j.start) === sel ? fmtTime(j.start) || 'Any time' : 'Continues from ' + fmtDay(j.start))}</span><span class="t">${esc(j.title)}</span><span class="s">${esc(j.customer || 'No customer')}</span>${(j.crew || []).length ? `<span class="s">Crew: ${esc(j.crew.join(', '))}</span>` : ''}</span><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></button>
     <span class="calmv"><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="-1" aria-label="Move ${esc(j.title)} a day earlier">‹</button><button data-act="shiftjob" data-id="${esc(j.id)}" data-d="1" aria-label="Move ${esc(j.title)} a day later">›</button></span></div>`;
   const group = (k, html) => html ? `<div class="calg"><div class="k"><i class="dot k-${k}"></i>${CAL_KIND[k]}</div><div class="list">${html}</div></div>` : '';
   const agenda = group('job', it.job.sort(byStart).map(jobLine).join(''))
@@ -2321,7 +2323,7 @@ const hrsOf = t => Math.max(0, ((t.out ? new Date(t.out) : new Date()) - new Dat
 const clockedHrs = (j, who) => (j.time || []).filter(t => !who || t.who === who).reduce((a, t) => a + hrsOf(t), 0);
 const h1 = n => (Math.round(n * 10) / 10).toFixed(1);
 function timeBox(j) {
-  const id = j.id, names = (j.crew || []).length ? j.crew : crewNames(), total = clockedHrs(j), est = progress(j).hrs, log = j.time || [];
+  const id = j.id, names = ((j.crew || []).length ? j.crew : crewP().map(p => firstName(p.name))).filter(n => !(S.cfg.owner && n === firstName(S.cfg.owner))), total = clockedHrs(j), est = progress(j).hrs, log = j.time || [];
   return `<div class="box"><h3>Time on the job <span class="big num">${h1(total)} h</span></h3>
     <div>${names.map(n => { const open = log.find(t => t.who === n && !t.out); return `<div class="mline"><div class="tx"><div class="t">${esc(n)}</div><div class="s">${open ? `On the clock since ${esc(new Date(open.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}` : `${h1(clockedHrs(j, n))} h so far`}</div></div><div class="mact"><button class="btn sm${open ? ' d' : ' p'}" data-act="clock" data-id="${esc(id)}" data-who="${esc(n)}">${open ? 'Clock out' : 'Clock in'}</button></div></div>`; }).join('') || '<p class="hint">Assign crew to this job to clock them in.</p>'}</div>
     <p class="hint">${est ? `Tasks were estimated at ${est} h. ` : ''}Clocked hours fill in the invoice’s labor${num(S.cfg.wage) ? ' and count as a cost in what the job made' : ''}.</p>
