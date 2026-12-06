@@ -493,9 +493,9 @@ function render() {
   if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   const view = $('#view'), focus = keepFocus(view);
   setTimeout(paintCartBadge, 0);
-  view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, calendar: vCalTab, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)());
+  view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, calendar: vCalTab, jobs: () => workToggle(vJobs()), invoices: () => workToggle(vInvoices()), inventory: vInventory }[UI.tab] || vHome)());
   restoreFocus(focus);
-  $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === UI.tab ? 'page' : 'false'));
+  $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === (UI.tab === 'invoices' ? 'jobs' : UI.tab) ? 'page' : 'false'));
   syncLabel();
 }
 function go(tab) {
@@ -627,6 +627,13 @@ function vJobs() {
   <div class="jobs" id="joblist">${jobList()}</div>`;
 }
 /* The Calendar tab: jobs, tasks, invoices due and payments by day. + New adds a task, job or invoice. */
+/* Work tab: a Jobs / Invoices switch under the page title. Crew don't get the switch. */
+function workToggle(html) {
+  if (!isStaff()) return html;
+  const sw = `<div class="viewsw worksw" role="group" aria-label="Show"><button data-tab="jobs" aria-pressed="${UI.tab === 'jobs'}">Jobs</button><button data-tab="invoices" aria-pressed="${UI.tab === 'invoices'}">Invoices</button></div>`;
+  html = html.replace(/<h1>(Jobs|Invoices)<\/h1>/, '<h1>Work</h1>');
+  const i = html.indexOf('</div></div>'); return i < 0 ? sw + html : html.slice(0, i + 12) + sw + html.slice(i + 12);
+}
 function vCalTab() {
   return `${pageHead('Calendar', `<button class="btn p" data-act="calnew" data-day="${esc(UI.calDay || today())}">${ICON.plus}New</button>`)}
   ${vCalendar()}`;
