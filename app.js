@@ -610,7 +610,7 @@ function invTag(j) {
   const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
   if (!v) return '<span class="ist none" data-owner><i></i>No invoice</span>';
   const st = invState(v), late = !isQuote(v) && isOverdue(v), cls = isQuote(v) ? 'est' : st === 'paid' ? 'ok' : st === 'void' ? 'none' : 'due';
-  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? numTxt(v.num) : 'Invoice')} • ${isQuote(v) ? 'Not approved' : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
+  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? numTxt(v.num) : 'Invoice')} • ${isQuote(v) ? (v.qSent ? 'Sent' : 'Not sent') : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
 }
 function jobSum(j) {
   const when = j.start ? `<b>${esc(shortDay(j.start))}</b>${fmtTime(j.start) ? `<span>${esc(fmtTime(j.start))}</span>` : ''}` : '<b class="mute">Not scheduled</b>';
@@ -657,7 +657,7 @@ const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
   const late = s === 'unpaid' && isOverdue(v), cls = isQuote(v) ? 'est' : s === 'paid' ? 'ok' : s === 'void' ? 'none' : 'due';
-  const main = `<span class="grow"><span class="ist ${cls}">${esc(v.num ? numTxt(v.num) : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? 'Not approved' : INV_STATUS[s]}</span>
+  const main = `<span class="grow"><span class="ist ${cls}">${esc(v.num ? numTxt(v.num) : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? (v.qSent ? 'Estimate sent' : 'Not sent') : INV_STATUS[s]}</span>
     <span class="t">${esc(j ? j.customer || 'No customer' : 'Job removed')}</span>
     ${j ? `<span class="s ijob">${esc(j.title)}</span>` : ''}</span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
@@ -961,7 +961,8 @@ function autoInvoice(j) {
   const invs = invoicesOf(j.id), have = invs.find(v => !isQuote(v) && v.status !== 'void');
   if (have) return have;
   const est = invs.find(v => isQuote(v) && v.status !== 'void');
-  if (est) { approveQuote(est); return est; }
+  if (est && !(est.options || []).length) { approveQuote(est); return est; }
+  if (est) return est;
   const f = j.svcId && S.flat.find(x => x.id === j.svcId);
   const v = { id: uid(), ts: Date.now(), num: nextNum(false), jobId: j.id, date: today(), due: addDays(14), status: 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [], fees: [], options: [], discount: '', discType: 'amt', detail: 'items', payments: [], sentOn: today() };
   if (f && num(f.price)) v.fees.push({ id: uid(), name: f.name, amount: r2(f.price) });
@@ -974,6 +975,7 @@ function autoInvoice(j) {
 }
 function invoiceJob(j) {
   const v = autoInvoice(j); render(); refreshSheet();
+  if (isQuote(v)) { openInv(v.id); toast('Job complete. Pick the option the customer chose to make the invoice.'); return; }
   openInv(v.id); shareInvoice(v.id); toast(`Job complete. Invoice ${numTxt(v.num)} is ready to send.`);
 }
 function completeAndInvoice(id) {
@@ -989,7 +991,7 @@ function jobSheet(id) {
   const ready = mats.filter(m => !m.used && onHand(m.name, m.size).qty >= num(m.qty)).length;
   const shortCount = mats.filter(m => !m.used).length - ready;
   return sheetHead('<span data-no-tc>' + esc(j.title) + '</span>') + `<div class="sb">
-    ${!isStaff() ? (j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">Mark Job Complete</button>` : '') : j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">Complete and Invoice</button>` : invs.some(v => !isQuote(v) && v.status === 'unpaid') ? '' : j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${esc(id)}">Create and Send Invoice</button>` : ''}
+    ${!isStaff() ? (j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">Mark Job Complete</button>` : '') : j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">${invs.some(v => isQuote(v) && v.status !== 'void') && !billed ? 'Complete and Convert Estimate' : 'Complete and Invoice'}</button>` : invs.some(v => !isQuote(v) && v.status === 'unpaid') ? '' : j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${esc(id)}">Create and Send Invoice</button>` : ''}
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
     <div class="box">
       <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
@@ -998,6 +1000,7 @@ function jobSheet(id) {
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc ? `<p>${esc(j.desc)}</p>` : ''}
     </div>
+    ${isStaff() ? billBox(j, invs) : ''}
     <div class="box">
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
       <div data-adv>${pipe(p.pct, true)}
@@ -1015,15 +1018,31 @@ function jobSheet(id) {
     </div>
     <div data-adv>${timeBox(j)}</div>
     ${photosBox(j)}
-    <div class="box" data-owner>
-      <h3>Estimate and invoice</h3>
-      ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : '<p class="hint">Nothing yet. Send an estimate first, or go straight to the invoice.</p>'}
-      <div class="acts"><button class="btn" data-act="newquote" data-job="${esc(id)}">${ICON.plus}New Estimate</button><button class="btn${billed ? '' : ' cu'}" data-act="newinv" data-job="${esc(id)}">${ICON.plus}New Invoice</button></div>
-    </div>
     <div data-adv>${costsBox(j)}
     ${equipBox(j)}</div>
     <div class="acts end"><button class="btn d" data-act="deljob" data-id="${esc(id)}">Delete job</button></div>
   </div>`;
+}
+/* Estimate, then job, then invoice, then paid. Shows where the job is and the one next step. Estimate is optional. */
+function billBox(j, invs) {
+  const id = esc(j.id), est = invs.find(v => isQuote(v) && v.status !== 'void'), inv = invs.find(v => !isQuote(v) && v.status !== 'void');
+  const done = j.status === 'done', paid = inv && inv.status === 'paid';
+  const steps = [['Estimate', est || (inv && inv.quoteNum) ? 'ok' : inv ? 'skip' : 'now'], ['Job done', done ? 'ok' : est || inv ? 'now' : ''], ['Invoice', inv ? 'ok' : done || est ? 'now' : ''], ['Paid', paid ? 'ok' : inv ? 'now' : '']];
+  let first = false; const bar = steps.map(([t, st]) => { const cls = st === 'now' && !first ? (first = true, 'now') : st === 'now' ? '' : st; return `<span class="bstep ${cls}">${st === 'skip' ? '<s>' + t + '</s>' : t}</span>`; }).join('');
+  let next = '';
+  if (inv) next = paid ? `<p class="hint">Paid in full. Nothing left to do.</p>` : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(inv.id)}">${ICON.share}Send Invoice</button></div>`;
+  else if (est) next = est.qSent
+    ? `<p class="hint">Estimate sent ${esc(fmtDay(est.qSent))}. When the job is done, convert it to the invoice and send it for payment.</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button><button class="btn" data-act="shareinv" data-id="${esc(est.id)}">Send Estimate Again</button></div>`
+    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(est.id)}">${ICON.share}Send Estimate</button><button class="btn" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`;
+  else next = `<div class="acts"><button class="btn p" data-act="newquote" data-job="${id}">${ICON.plus}Create Estimate</button><button class="btn" data-act="newinv" data-job="${id}">Invoice Without Estimate</button></div><p class="hint">Most customers like to see the estimate first. You can also go straight to the invoice.</p>`;
+  return `<div class="box billbox"><h3>Estimate and invoice</h3><div class="bsteps">${bar}</div>
+    ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : ''}${next}
+    ${invs.length ? `<p class="hint">Extra work? <button class="link" data-act="newquote" data-job="${id}">Add another estimate</button> or <button class="link" data-act="newinv" data-job="${id}">another invoice</button>.</p>` : ''}</div>`;
+}
+/* Turn the job's estimate into its invoice, then open it ready to send. */
+function convertQuote(v) {
+  if ((v.options || []).length) { openInv(v.id); toast('Pick the option the customer chose. That makes it the invoice.'); return; }
+  approveQuote(v); render(); refreshSheet(); openInv(v.id); toast(`Converted. Invoice ${numTxt(v.num)} is ready to send.`);
 }
 function openJob(id) {
   const pid = 'jm_' + id;
@@ -1131,7 +1150,7 @@ function invSheet(id) {
       <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`} Send a friendly reminder with the balance and ways to pay.</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
-    ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the customer says yes, approve it. The estimate becomes the invoice and its materials go on the job and the shopping list.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Approve: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Approve estimate</button>`}</div>` : ''}
+    ${q ? `<div class="banner q"><span class="grow">${v.sig ? `Signed by ${esc(v.sig.name || 'the customer')} on ${esc(fmtLong(v.sig.date))}. ` : ''}When the job is done (or the customer says yes), convert it. The estimate becomes the invoice, ready to send for payment, and its materials go on the job.</span><button class="btn sm" data-act="signquote" data-id="${e}">${v.sig ? 'Sign again' : 'Customer signs here'}</button>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
       <div><div class="lab">Job</div>${j ? `<button class="link" style="padding:0" data-act="job" data-id="${esc(j.id)}">${esc(j.title)}</button>` : '<span class="hint">Removed</span>'}<div class="hint">Dated ${esc(fmtDay(v.date))}, ${q ? 'valid until' : 'due'} ${esc(fmtDay(v.due))}</div></div></div>
@@ -3543,7 +3562,7 @@ function setAbout() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'convertquote', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
@@ -3571,10 +3590,11 @@ const A = {
   calpick: el => { const v = el.dataset.v, day = el.dataset.day; closeSheet(); if (v === 'task') todoForm('', day); else if (v === 'job') jobForm(null, undefined, day); else if (isStaff()) invForm(null, ''); },
   pickinv: () => { if (!isStaff()) return; closeSheet(); invForm(null, ''); },
   newquote: el => isStaff() && invForm(null, el.dataset.job, 'quote'),
+  convertquote: el => { const v = invById(el.dataset.id); if (isStaff() && v && isQuote(v)) convertQuote(v); },
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
     if ((v.options || []).length && !el.dataset.o) return;
-    approveQuote(v, el.dataset.o); refreshSheet(); toast(`Estimate approved. It’s now invoice ${numTxt(v.num)} and its materials are on the job.`);
+    approveQuote(v, el.dataset.o); render(); refreshSheet(); toast(`Converted. It’s now invoice ${numTxt(v.num)}, ready to send.`);
   },
   signquote: el => signSheet(el.dataset.id),
   sigclear: () => { const cv = $('#sigpad'); if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); SIG.drawn = false; },
@@ -3610,7 +3630,7 @@ const A = {
     logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
   },
   voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
-  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`, invMessage(v), invSubject(v)); },
+  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; if (isQuote(v) && !v.qSent) { v.qSent = today(); logInv(v, 'Estimate sent'); put('invoices', v); } const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`, invMessage(v), invSubject(v)); },
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
@@ -3976,7 +3996,7 @@ const F = {
     if (jc && em && !jc.email) { jc.email = em; put('customers', jc); }
     jobAuto(j);
     if (j.status === 'done') { j.doneOn = j.doneOn || today(); useMaterials(j); } else delete j.doneOn;
-    put('jobs', j); closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast(ex ? 'Job saved.' : 'Job created.');
+    put('jobs', j); closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast(ex ? 'Job saved.' : isStaff() ? 'Job created. Next: create the estimate, or invoice without one.' : 'Job created.');
   },
   invform: () => {
     readDraft();
