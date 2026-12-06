@@ -1251,6 +1251,12 @@ function paidHow(v) {
   const ref = ms.length === 1 && ms[0] === 'Check' && last && /^\s*(check\s*)?(#|no\.?\s*)?\d+\s*$/i.test(last.note || '') ? ' #' + last.note.replace(/\D/g, '') : '';
   return ms.length > 1 ? 'Multiple payments' : (ms[0] || '') + ref;
 }
+/* A mailing address as two lines: street on top, then city, state and ZIP. */
+function checkAddr(a) {
+  a = String(a || '').trim(); if (!a) return [];
+  if (/\n/.test(a)) return a.split(/\n+/).map(x => x.trim().replace(/,$/, '')).filter(Boolean);
+  const i = a.indexOf(','); return i < 0 ? [a] : [a.slice(0, i).trim(), a.slice(i + 1).trim()];
+}
 function payWays(c, num, tiles) {
   const off = c.payOff || {}, out = [], memo = num && !tiles ? ` Put invoice #${num} in the memo.` : '';
   if (!off.card) { const has = /^https:\/\//.test(c.payLink || ''); out.push(has ? { k: 'Card', label: 'Pay by Card', v: (tiles ? 'Secure Square checkout' : 'Pay securely with Square.') + ((c.cardFee || '').trim() ? (tiles ? '. ' + c.cardFee.trim().replace(/\.$/, '') : ' ' + c.cardFee.trim()) : '') + (tiles ? '' : ' Link:'), link: c.payLink }
@@ -1258,7 +1264,7 @@ function payWays(c, num, tiles) {
   if (!off.zelle && (c.zelle || '').trim()) out.push({ k: 'Zelle', v: `Send to ${c.zelle.trim()}${(c.zelleName || '').trim() ? `, shows as ${c.zelleName.trim()}` : ''}.${memo}`, link: 'https://www.zelle.com/' });
   const vh = (c.venmo || '').trim().replace(/^@/, ''); if (vh && !off.venmo) out.push({ k: 'Venmo', v: `@${vh}.${memo}`, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
   const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct && !off.cashapp) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
-  const to = (c.checkTo || c.company || '').trim(); if (to && !off.check) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
+  const to = (c.checkTo || c.company || '').trim(); if (to && !off.check) out.push({ k: 'Check', v: tiles ? [`Make payable to ${to}`, ...checkAddr(c.checkMail)].join('\n') : `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
   if (c.cash !== false && !off.cash) out.push({ k: 'Cash', v: tiles ? 'In person, with a receipt' : 'In person. We give you a receipt.' });
   const order = ['Zelle', 'Venmo', 'Cash App', 'Check', 'Card', 'Cash'];   // row 1: Zelle, Venmo, Cash App. Row 2: Check, Card, Cash.
   out.sort((x, y) => order.indexOf(x.k) - order.indexOf(y.k));
@@ -2133,8 +2139,8 @@ function pdfHeader(k, title, lines) {
   doc.addImage(LOGO, 'PNG', M, k.y, 190, 48.7);
   k.font('bold', 20, NAVY); k.text(title, R, k.y + 16, { align: 'right' });
   k.font('normal', 10); lines.forEach((s, i) => k.text(s, R, k.y + 32 + i * 13, { align: 'right' }));
-  k.y += 68; k.font('normal', 9.5, GREY); k.text(`${[c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join('  |  ')}${c.license ? '  |  License ' + c.license : ''}`, M, k.y);
-  k.y += 10; k.rule(k.y); k.y += 24;
+  k.y += Math.max(72, 32 + (lines.length - 1) * 13 + 28); k.font('normal', 9.5, GREY); k.text(`${[c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join('  |  ')}${c.license ? '  |  License ' + c.license : ''}`, M, k.y);
+  k.y += 10; k.rule(k.y); k.y += 30;
 }
 function pdfParties(k, la, left, lb, right) {
   const mid = k.W / 2 + 6; left = left.filter(Boolean); right = right.filter(Boolean);
