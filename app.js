@@ -2410,7 +2410,8 @@ function bkExpenses(y) {
   const byCat = new Map(); list.forEach(e => byCat.set(e.cat, (byCat.get(e.cat) || 0) + num(e.amount)));
   if (job.total) byCat.set('mats', (byCat.get('mats') || 0) + job.total);
   return `<div class="sum" style="margin:0"><div><b>${usd0(total)}</b><span>Expenses in ${y}</span></div><div><b>${plural(list.length + job.n, 'receipt')}</b><span>Recorded</span></div></div>
-    <div class="acts"><button class="btn p" data-act="expform">${ICON.plus}Add Expense</button></div>
+    <div class="acts"><label class="btn p">Import Bank Statement<input type="file" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel" hidden data-bankfile="1"></label><button class="btn" data-act="expform">${ICON.plus}Add One</button></div>
+    <p class="hint">Once a month, download last month’s statement from your bank’s website as a CSV file, then tap Import. You pick a category for each charge, and the app remembers them for next time.</p>
     ${byCat.size ? `<div class="box"><h3>By category</h3><div class="tot">${EXP_CATS.filter(([k]) => byCat.has(k)).map(([k, n]) => `<div><span>${esc(n)}</span><span class="num">${usd(byCat.get(k))}</span></div>`).join('')}<div class="g"><span>Total</span><span class="num">${usd(total)}</span></div></div>
       ${job.total ? `<p class="hint">Job materials include ${usd(job.total)} from ${plural(job.n, 'receipt')} added on jobs.</p>` : ''}</div>` : ''}
     <div class="list">${list.map(e => `<button class="row" data-act="expform" data-id="${esc(e.id)}"><span class="grow"><span class="t">${esc(e.vendor || EXP_CAT[e.cat] || 'Expense')}</span><span class="s">${esc(EXP_CAT[e.cat] || 'Other')}</span><span class="s">${esc(fmtDay(e.date))}${e.paidWith ? ', ' + esc(e.paidWith.toLowerCase()) : ''}${e.photo ? ', receipt photo saved' : ''}</span></span><span class="rt num"><b>${usd(e.amount)}</b></span></button>`).join('')
@@ -2524,6 +2525,132 @@ function savePaychecks(f) {
     n++;
   });
   BK.tab = 'pay'; BK.year = y; back(); refreshSheet(); toast(n ? `${plural(n, 'paycheck')} saved.` : 'Nothing to save. Enter a gross pay amount.');
+}
+
+/* ----- monthly bank statement import -----
+   Mike downloads last month's statement as a CSV from the bank's website, opens it here, and gives each line a category.
+   Lines already imported are spotted and skipped. Vendors he has categorized before are filled in for him. */
+const BANK = { rows: null, flip: false, name: '' };
+function csvParse(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
+}
+function bankDate(s) {
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s || ''); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/.exec(s || ''); if (!m) return '';
+  const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+}
+function bankAmt(s) {
+  const t = String(s || '').replace(/[$,\s]/g, ''); if (!t) return null;
+  const neg = /^\(.*\)$/.test(t) || /^-/.test(t) || /-$/.test(t), n = parseFloat(t.replace(/[()\-+]/g, ''));
+  return Number.isFinite(n) ? (neg ? -n : n) : null;
+}
+/* Turn a statement into money-out lines: { date, desc, amt }. Works with a header row (Chase, Bank of America, most banks) or without (Wells Fargo). */
+function bankLines(text) {
+  const rows = csvParse(text); if (!rows.length) return { lines: [], err: 'That file is empty.' };
+  let hi = rows.findIndex(r => r.some(c => /date/i.test(c)) && r.some(c => /amount|debit|withdrawal/i.test(c)));
+  let iDate, iDesc, iAmt = -1, iDebit = -1, iCredit = -1, iType = -1, body;
+  if (hi >= 0) {
+    const h = rows[hi].map(c => c.toLowerCase());
+    iDate = h.findIndex(c => /post|trans/.test(c) && /date/.test(c)); if (iDate < 0) iDate = h.findIndex(c => /date/.test(c));
+    iDesc = h.findIndex(c => /desc|payee|merchant|name|memo|details/.test(c) && !/^details$/.test(c)); if (iDesc < 0) iDesc = h.findIndex(c => /memo|details/.test(c));
+    iAmt = h.findIndex(c => /^amount|amount$/.test(c)); iDebit = h.findIndex(c => /debit|withdraw/.test(c)); iCredit = h.findIndex(c => /credit|deposit/.test(c)); iType = h.findIndex(c => /^type$|transaction type/.test(c));
+    body = rows.slice(hi + 1);
+  } else {
+    const r0 = rows[0]; iDate = r0.findIndex(c => bankDate(c)); iAmt = r0.findIndex((c, i) => i !== iDate && bankAmt(c) !== null && /\d/.test(c));
+    iDesc = r0.reduce((best, c, i) => (i !== iDate && i !== iAmt && c.length > ((r0[best] || '').length)) ? i : best, -1); body = rows;
+  }
+  if (iDate < 0 || (iAmt < 0 && iDebit < 0)) return { lines: [], err: 'Couldn’t find the date and amount columns. Download the statement as a CSV file (sometimes called Comma Delimited or Excel CSV).' };
+  const raw = [];
+  body.forEach(r => {
+    const date = bankDate(r[iDate]); if (!date) return;
+    const desc = (r[iDesc] || '').replace(/\s+/g, ' ').trim();
+    let out = null;
+    if (iDebit >= 0 && (r[iDebit] || '').trim()) out = Math.abs(bankAmt(r[iDebit]) || 0);
+    else if (iDebit >= 0 && iAmt < 0) out = iCredit >= 0 && (r[iCredit] || '').trim() ? -Math.abs(bankAmt(r[iCredit]) || 0) : null;
+    if (out === null && iAmt >= 0) { const a = bankAmt(r[iAmt]); if (a === null) return; const ty = iType >= 0 ? (r[iType] || '').toLowerCase() : ''; out = /debit|sale|purchase|withdraw|payment|fee/.test(ty) ? Math.abs(a) : /credit|deposit|return|refund/.test(ty) ? -Math.abs(a) : -a; }
+    if (out === null || !out) return;
+    raw.push({ date, desc, amt: r2(out) });
+  });
+  // With one amount column, banks show money out as negative and card statements as positive. Money out is whichever is more common.
+  if (iDebit < 0 && iType < 0 && raw.filter(x => x.amt > 0).length < raw.filter(x => x.amt < 0).length) raw.forEach(x => { x.amt = -x.amt; });
+  return { lines: raw };
+}
+const vendorKey = d => String(d || '').toUpperCase().replace(/^(POS|DEBIT CARD PURCHASE|CHECKCARD|CHECK CARD|PURCHASE AUTHORIZED ON \S+|PURCHASE|RECURRING|DEBIT|CARD|ACH|ONLINE|SQ \*|TST\*|PAYPAL \*)\s*/g, '').replace(/[#*]\s*\d+.*$/, '').replace(/\d{2}\/\d{2}.*$/, '').replace(/[^A-Z&' ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' ');
+const BANK_GUESS = [
+  [/TRANSFER|XFER|CREDIT CARD|CARD PAYMENT|PAYMENT THANK|AUTOPAY|EFTPS|IRS |US TREASURY|FLA DEPT REV|PAYROLL|OWNER DRAW|ATM /, 'skip'],
+  [/SHELL|EXXON|CHEVRON|WAWA|RACETRAC|RACEWAY|\bBP\b|SUNOCO|CIRCLE K|MARATHON|SPEEDWAY|CITGO|7-ELEVEN|MURPHY|QUICK ?TRIP|\bQT\b|MOBIL|VALERO|BUC-?EE/, 'fuel'],
+  [/FERGUSON|HOME DEPOT|LOWE'?S|HUGHES|HD SUPPLY|SUPPLYHOUSE|WINSUPPLY|WINNELSON|CONSOLIDATED PIPE|MORRISON SUPPLY|HAJOCA|PLUMB(ING)? SUPPLY|ACE HARDWARE|MENARDS|GRAINGER|ZORO/, 'mats'],
+  [/AUTOZONE|ADVANCE AUTO|O'?REILLY|NAPA|FIRESTONE|GOODYEAR|JIFFY|TIRE|DISCOUNT TIRE|VALVOLINE|TAKE 5|MIDAS|PEP BOYS|CAR WASH|SUNPASS|E-?PASS|TOLL/, 'truck'],
+  [/VERIZON|AT&T|\bATT\b|T-?MOBILE|SPECTRUM|COMCAST|XFINITY|CRICKET|GOOGLE FI/, 'phone'],
+  [/INSURANCE|\bINS\b|GEICO|PROGRESSIVE|STATE FARM|HISCOX|NEXT INSUR|THE HARTFORD|ALLSTATE|NATIONWIDE|LIBERTY MUTUAL/, 'ins'],
+  [/SQUARE|STRIPE|INTUIT|SERVICE CHARGE|MONTHLY FEE|\bFEE\b|OVERDRAFT/, 'fees'],
+  [/FACEBK|FACEBOOK|META ADS|GOOGLE ADS|GOOGLE \*ADS|YELP|ANGI|THUMBTACK|NEXTDOOR|VISTAPRINT|GODADDY|SQUARESPACE|WIX/, 'ads'],
+  [/MYFLORIDALICENSE|DBPR|PERMIT|BUILDING DEPT|COUNTY|CITY OF/, 'lic'],
+  [/HARBOR FREIGHT|MILWAUKEE|RIDGID|DEWALT|NORTHERN TOOL|TOOL/, 'tools'],
+  [/SUPABASE|MICROSOFT|ADOBE|DROPBOX|APPLE\.COM|OFFICE DEPOT|STAPLES|QUICKBOOKS/, 'office'],
+  [/MCDONALD|CHICK-?FIL|SUBWAY|STARBUCKS|DUNKIN|WENDY|BURGER|TACO|PUBLIX DELI|RESTAURANT|GRILL|PIZZA/, 'meals'],
+  [/CINTAS|UNIFORM|BOOT|WORK ?WEAR|CARHARTT/, 'gear']
+];
+const bankRules = () => (books().find(b => b.id === 'bankrules') || {}).map || {};
+function guessCat(desc) {
+  const k = vendorKey(desc), r = bankRules(); if (r[k]) return r[k];
+  const u = ' ' + String(desc || '').toUpperCase() + ' ', g = BANK_GUESS.find(([re]) => re.test(u)); return g ? g[1] : '';
+}
+const bankHash = x => `${x.date}|${x.amt.toFixed(2)}|${vendorKey(x.desc)}`;
+async function onBankFile(el) {
+  const f = el.files[0]; el.value = ''; if (!f) return;
+  let text = ''; try { text = await f.text(); } catch (e) { return toast('Couldn’t read that file.'); }
+  const { lines, err } = bankLines(text.replace(/^﻿/, ''));
+  if (err) return toast(err);
+  const done = new Set([...books().filter(b => b.bank).map(b => b.bank), ...((books().find(b => b.id === 'bankrules') || {}).skipped || [])]), seen = new Map();
+  BANK.name = f.name; BANK.flip = false;
+  BANK.rows = lines.map((x, i) => { const h = bankHash(x), n = (seen.get(h) || 0) + 1; seen.set(h, n); const key = n > 1 ? h + '#' + n : h; return { ...x, i, key, dup: done.has(key), cat: guessCat(x.desc) }; });
+  if (!BANK.rows.length) return toast('No transactions found in that file.');
+  bankSheet();
+}
+function bankSheet() {
+  openSheet(() => {
+    const out = BANK.rows.filter(x => (BANK.flip ? -x.amt : x.amt) > 0), fresh = out.filter(x => !x.dup), inn = BANK.rows.length - out.length;
+    const picked = fresh.filter(x => x.cat && x.cat !== 'skip'), sum = picked.reduce((a, x) => a + Math.abs(x.amt), 0);
+    const dates = out.map(x => x.date).sort(), cats = [['', 'Choose a category…'], ['skip', 'Skip: personal or not an expense'], ...EXP_CATS.map(([k, n]) => [k, n])];
+    return sheetHead('Bank Statement') + `<form class="sb" id="bankform">
+      <p class="hint">${esc(BANK.name)}: ${plural(out.length, 'charge')}${dates.length ? ` from ${esc(fmtDay(dates[0]))} to ${esc(fmtDay(dates[dates.length - 1]))}` : ''}. Money coming in (${plural(inn, 'deposit')}) is left out, since income comes from your invoices. <button type="button" class="link" data-act="bankflip">Money in and out look backwards?</button></p>
+      <div class="sum" style="margin:0"><div><b id="bkpicked">${picked.length}</b><span>To add</span></div><div><b id="bksum">${usd0(sum)}</b><span>Total</span></div>${out.length - fresh.length ? `<div><b>${out.length - fresh.length}</b><span>Added before</span></div>` : ''}</div>
+      <p class="hint">Pick a category for each business charge and Skip anything personal. Categories you choose are remembered for next month. Payroll, tax payments and transfers are skipped for you.</p>
+      <div class="list">${out.map(x => `<div class="row bkline${x.dup ? ' past' : ''}"><span class="grow"><span class="t">${esc(x.desc || 'No description')}</span><span class="s">${esc(fmtDay(x.date))}, ${usd(Math.abs(x.amt))}</span>
+        ${x.dup ? '<span class="s">Already done</span>' : `<select class="bkcat" data-i="${x.i}" data-change="bankcat" aria-label="Category for ${esc(x.desc)}">${options(cats, x.cat)}</select>`}</span></div>`).join('')}</div>
+      <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Add Expenses</button></div>
+    </form>`;
+  }, { form: true });
+}
+function bankTally() {
+  const out = BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) > 0 && x.cat && x.cat !== 'skip');
+  const a = $('#bkpicked'), b = $('#bksum'); if (a) a.textContent = out.length; if (b) b.textContent = usd0(out.reduce((s, x) => s + Math.abs(x.amt), 0));
+}
+function saveBank() {
+  const rules = { ...bankRules() }, out = BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) > 0), skipped = [...((books().find(b => b.id === 'bankrules') || {}).skipped || [])];
+  let n = 0, left = 0, y = 0;
+  out.forEach(x => {
+    if (x.cat) rules[vendorKey(x.desc)] = x.cat;
+    if (!x.cat) { left++; return; }
+    if (x.cat === 'skip') { skipped.push(x.key); return; }
+    putBook({ id: uid(), ts: Date.now() + n, kind: 'exp', date: x.date, amount: r2(Math.abs(x.amt)), cat: x.cat, vendor: x.desc.slice(0, 80), paidWith: 'Business bank', jobId: '', note: '', photo: false, bank: x.key });
+    n++; y = Math.max(y, +x.date.slice(0, 4));
+  });
+  const kept = Object.fromEntries(Object.entries(rules).filter(([k]) => k).slice(-500));
+  putBook({ id: 'bankrules', kind: 'rules', ts: Date.now(), map: kept, skipped: skipped.slice(-3000) });
+  BANK.rows = null; if (y) BK.year = y; BK.tab = 'exp'; back(); refreshSheet();
+  toast(`${plural(n, 'expense')} added.${left ? ` ${left} without a category ${left === 1 ? 'was' : 'were'} left out. Import the file again to add ${left === 1 ? 'it' : 'them'}.` : ''}`);
 }
 
 /* ----- books in the yearly report ----- */
@@ -3453,6 +3580,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.type === 'file' && el.dataset.photo) return onPhotoPick(el);
   if (el.type === 'file' && el.dataset.bkpic) return readOnly ? viewOnly() : onBookPic(el);
+  if (el.type === 'file' && el.dataset.bankfile) return readOnly ? viewOnly() : onBankFile(el);
   if (el.type === 'file' && el.dataset.eqphoto) return onEquipPhoto(el);
   if (el.type === 'file' && el.dataset.restore) return readOnly ? viewOnly() : onRestorePick(el);
   if (el.dataset.pk) return pkChange(el);
@@ -3615,12 +3743,14 @@ Object.assign(A, {
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
   expform: el => expForm(el.dataset.id),
   paysheet: el => paySheet(num(el.dataset.k)),
+  bankflip: () => { if (!BANK.rows) return; BANK.flip = !BANK.flip; back(); bankSheet(); },
   bkdel: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id, inForm = !!el.closest('#expform'); dropBook(id); if (inForm) back(); refreshSheet(); toast('Deleted.'); }
 });
 Object.assign(C, {
   bkyear: el => { BK.year = +el.value; refreshSheet(); },
   excat: el => { const h = $('#excathint'); if (h) h.textContent = (EXP_CATS.find(c => c[0] === el.value) || [])[2] || ''; },
   paycalc: () => payCalc(),
+  bankcat: el => { const x = BANK.rows && BANK.rows[+el.dataset.i]; if (x) { x.cat = el.value; bankTally(); } },
   rtrate: el => { S.cfg.rtRate = el.value === '' ? '' : num(el.value); putCfg(); refreshSheet(); },
   taxdateshome: el => { S.cfg.taxDatesOff = !el.checked; putCfg(); render(); }
 });
@@ -3639,7 +3769,8 @@ Object.assign(F, {
     putBook({ id: uid(), ts: Date.now(), kind: 'mile', date, miles, purpose: $('#mipurp').value.trim() });
     BK.year = +date.slice(0, 4); refreshSheet(); toast(`${miles} miles logged.`);
   },
-  payform: f => savePaychecks(f)
+  payform: f => savePaychecks(f),
+  bankform: () => { if (BANK.rows) saveBank(); }
 });
 ['bkdel'].forEach(k => CHANGES_DATA.add(k)); ['taxdateshome', 'rtrate'].forEach(k => CHANGE_SAVES.add(k));
 
