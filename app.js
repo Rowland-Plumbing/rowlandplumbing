@@ -4317,8 +4317,8 @@ function todoForm(id, day) {
     <div class="f"><label for="tdtitle">What needs doing <b>*</b></label><input id="tdtitle" data-keep required value="${esc(t.title)}" placeholder="Like: Pick up the cart items" autocomplete="off"></div>
     ${ppl.length > 1 ? `<div class="f"><label for="tdwho">Assign to</label><select id="tdwho" data-keep>${options(ppl.map(p => [p.id, p.id === meId() ? p.name + ' (me)' : p.name + (roleOf(p) !== 'Crew' ? ', ' + roleOf(p) : '')]), t.who)}</select></div>` : '<p class="hint">Crew tasks are for yourself.</p>'}
     <div class="two"><div class="f"><label for="tddate">Deadline <b>*</b></label><input id="tddate" data-keep type="date" required value="${esc(d)}"></div><div class="f"><label for="tdtime">Due by</label><input id="tdtime" data-keep type="time" value="${esc(tm)}"></div></div>
-    <label class="pon"><input type="checkbox" id="tdron" data-keep data-change="tdron"${t.remind ? ' checked' : ''}> Send a reminder alert <span class="hint">Sends a phone alert at the time you pick. Off means no alert.</span></label>
-    <div id="tdrbox"${t.remind ? '' : ' hidden'}><div class="two"><div class="f"><label for="tdrdate">Reminder date</label><input id="tdrdate" data-keep type="date" value="${esc(rd || d)}"></div><div class="f"><label for="tdrtime">Reminder time</label><input id="tdrtime" data-keep type="time" value="${esc(rt || '08:00')}"></div></div></div>
+    <label class="pon"><input type="checkbox" id="tdron" data-keep data-change="tdron"${t.remind || !ex ? ' checked' : ''}> Send a reminder alert <span class="hint">Sends a phone alert at the time you pick. Off means no alert.</span></label>
+    <div id="tdrbox"${t.remind || !ex ? '' : ' hidden'}><div class="two"><div class="f"><label for="tdrdate">Reminder date</label><input id="tdrdate" data-keep type="date" value="${esc(rd || d)}"></div><div class="f"><label for="tdrtime">Reminder time</label><input id="tdrtime" data-keep type="time" value="${esc(rt)}"></div></div><p class="hint">Leave the time blank to get the alert at the Due by time, or 8 AM if there is none.</p></div>
     <div class="f"><label for="tdplace">Where</label><input id="tdplace" data-keep value="${esc(t.place || '')}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
     <label class="pon"><input type="checkbox" id="tdcart" data-keep${t.cart ? ' checked' : ''}> Attach the shopping cart <span class="hint">They can open the cart right from the task.</span></label>
     <div class="f"><label for="tdnote">Notes</label><textarea id="tdnote" data-keep rows="2">${esc(t.note || '')}</textarea></div>
@@ -4437,7 +4437,7 @@ Object.assign(F, {
     if (!assignable().some(p => p.id === who)) who = meId();
     const d = $('#tddate').value, tm = $('#tdtime').value, rd = $('#tdrdate').value, rt = $('#tdrtime').value;
     if (!d) { $('#tddate').focus(); toast('Pick a deadline for the task.'); return; }
-    const remind = $('#tdron').checked ? (rd || d) + 'T' + (rt || '08:00') : '';
+    const remind = $('#tdron').checked ? (rd || d) + 'T' + (rt || tm || '08:00') : '';
     const due = d ? (tm ? d + 'T' + tm : d) : tm ? today() + 'T' + tm : '';
     const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked, remind, kind: 'task' };
     if (!ex || ex.due !== due || ex.remind !== remind) delete t.reminded;

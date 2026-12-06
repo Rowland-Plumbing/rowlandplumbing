@@ -20,7 +20,7 @@ create policy push_own on public.push_subs for all to authenticated
 grant select, insert, update, delete on public.push_subs to authenticated;
 grant select, insert, update, delete on public.push_subs to service_role;
 
--- 2. The schedule: every 15 minutes for task times. The 7 AM Eastern morning summary goes out on the 7:00 tick.
+-- 2. The schedule: every minute for task reminders. The 7 AM Eastern morning summary goes out on the first run after 7:00.
 --    (rp-notify-daily is harmless: the function ignores it unless forced.)
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
@@ -31,7 +31,7 @@ select cron.schedule('rp-notify-daily', '0 12,13 * * *', $$
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'PASTE_CRON_SECRET_HERE'),
     body := '{"kind":"daily"}'::jsonb)
 $$);
-select cron.schedule('rp-notify-tick', '*/15 * * * *', $$
+select cron.schedule('rp-notify-tick', '* * * * *', $$
   select net.http_post(
     url := 'https://nocsbsddrpklglxpuqjc.supabase.co/functions/v1/notify',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'PASTE_CRON_SECRET_HERE'),

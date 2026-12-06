@@ -1,7 +1,7 @@
 // RP Management: phone notifications (Web Push).
 // Called three ways:
 //   1. By the app, signed in:  { kind: 'test' }, { kind: 'task', id }, { kind: 'done', id }
-//   2. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'tick' } every 15 minutes (the 7:00 AM tick also sends the morning summary)
+//   2. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'tick' } every minute (the first run after 7:00 AM also sends the morning summary)
 // Secrets it reads (Supabase, Edge Functions, Secrets):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY  (required) the key pair; the public one is also in app.js
 //   CRON_SECRET                          (required) the same value as in push.sql
@@ -102,13 +102,12 @@ async function daily(db: any) {
   return sent;
 }
 
-// Every 15 minutes: tasks whose alert time falls in this 15 minute slot (or a slot a late run missed).
+// Every minute: tasks whose reminder time has come (up to an hour late, in case a run was missed).
 async function tick(db: any) {
-  const end = localNow(15 * 60 * 1000), since = localNow(-30 * 60 * 1000);
-  const endSlot = end.slice(0, 14) + String(Math.floor(Number(end.slice(14, 16)) / 15) * 15).padStart(2, '0');
+  const now = localNow(), since = localNow(-60 * 60 * 1000);
   // A task alerts only at its Reminder time. With the reminder turned off, it sends no alert (it still shows in the morning summary).
   const at = (t: Doc) => String(t.remind || '');
-  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && at(t).length > 10 && at(t) >= since && at(t) < endSlot);
+  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && at(t).length > 10 && at(t) >= since && at(t) <= now);
   let sent = 0;
   for (const t of todos) {
     // Claim the task first, so two runs at once can never both send it. Only the run that claims it sends.
@@ -119,6 +118,16 @@ async function tick(db: any) {
     sent += await send(db, subs, { title: `Reminder: ${t.title}`, body: [t.remind && t.due ? 'Due ' + new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) + (String(t.due).length > 10 ? ' at ' + clock(t.due) : '') : '', t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
   }
   return sent;
+}
+
+// The morning summary goes out once a day, on the first run after 7:00 AM Eastern (before 8).
+// The day is claimed in one database step, so two runs at once can never both send it.
+async function morningDue(db: any) {
+  const n = localNow(), day = n.slice(0, 10), hm = n.slice(11, 16);
+  if (hm < '07:00' || hm >= '08:00') return false;
+  await db.from('docs').upsert({ path: 'meta/notify-state', col: 'meta', data: { day: '' } }, { onConflict: 'path', ignoreDuplicates: true });
+  const { data } = await db.from('docs').update({ data: { day } }).eq('path', 'meta/notify-state').neq('data->>day', day).select('path');
+  return !!(data && data.length);
 }
 
 Deno.serve(async req => {
@@ -133,11 +142,8 @@ Deno.serve(async req => {
     const cron = req.headers.get('x-cron-secret') || '';
     if (body.kind === 'daily' || body.kind === 'tick') {
       if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) return json({ error: 'not allowed' }, 403);
-      // The morning summary rides on the 15 minute tick: it goes out on the first tick between 7:00 and 7:14 AM
-      // Eastern, so daylight saving time never moves it. The old 'daily' schedule is kept only for a manual force.
-      if (body.kind === 'daily') return json(body.force ? { ok: true, sent: await daily(db) } : { ok: true, skipped: 'the morning summary is sent by the 15 minute tick' });
-      const hm = localNow().slice(11, 16), morning = hm >= '07:00' && hm < '07:15';
-      return json({ ok: true, sent: await tick(db) + (morning ? await daily(db) : 0) });
+      if (body.kind === 'daily') return json(body.force ? { ok: true, sent: await daily(db) } : { ok: true, skipped: 'the morning summary is sent by the every-minute tick' });
+      return json({ ok: true, sent: await tick(db) + (await morningDue(db) ? await daily(db) : 0) });
     }
     // Everything else comes from a signed-in team member.
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
