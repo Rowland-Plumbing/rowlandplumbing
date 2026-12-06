@@ -419,7 +419,7 @@ details.more>div{margin-top:8px}
 #jobform details.more .f{margin-bottom:12px}
 @media(max-width:560px){.mline{flex-wrap:wrap;row-gap:6px}.mline .tx{flex:1 1 100%}.mline .mact{flex:1;justify-content:space-between}.mline .mact .step.sm{margin-right:auto}}
 @media(max-width:430px){.acts.grid4{grid-template-columns:1fr 1fr}}
-.crewview [data-owner]{display:none!important}.lockedout .tabs,.lockedout .top .ib{display:none!important}
+.crewview [data-owner],.notowner [data-onlyowner]{display:none!important}.crewview .tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.lockedout .tabs,.lockedout .top .ib{display:none!important}
 .lockmsg{padding:48px 20px;text-align:center}.lockmsg h2{margin:0 0 8px}
 .clockc{margin:14px 0;padding:14px 16px}.clockc .ch,.ch{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}.clockc h2{margin:0;font-size:20px}
 .clockc .sum,#sheet .sum{margin:10px 0}
@@ -478,7 +478,7 @@ details.more>div{margin-top:8px}
   <div class="grow"></div>
   <div class="sync" id="sync" aria-live="polite"></div>
   <button class="ib cartbtn" data-act="cart" aria-label="Shopping cart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L21 7.5H6"/></svg><span class="badge" id="cartn" hidden></span></button>
-  <button class="ib" data-act="settings" data-owner aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="ib" data-act="settings" data-onlyowner aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
 
 <main id="view"><div class="loading"><p>Loading RP Management…</p></div></main>
@@ -487,16 +487,16 @@ details.more>div{margin-top:8px}
 <nav class="tabs" aria-label="Sections">
   <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
   <button data-tab="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-40 12 12)"><path d="M5 3.5h9.5l3 2v3h-3l-1 -.5H5z"/><path d="M10 9v11.5a1.25 1.25 0 0 0 2.5 0V9"/></g></svg>Jobs</button>
-  <button data-tab="invoices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Invoices</button>
+  <button data-tab="invoices" data-owner><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Invoices</button>
   <button data-tab="inventory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5z"/><path d="M5 3v18"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16a3.6 3.6 0 0 1 7 0"/><path d="M19 7h2M19 12h2M19 17h2"/></svg>Directory</button>
 </nav>
 
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612061427"></script>
-<script src="catalog.js?v=202612061427"></script>
-<script src="content.js?v=202612061427"></script>
-<script src="app.js?v=202612061427"></script>
+<script src="assets.js?v=202612061453"></script>
+<script src="catalog.js?v=202612061453"></script>
+<script src="content.js?v=202612061453"></script>
+<script src="app.js?v=202612061453"></script>
 </body>
 </html>

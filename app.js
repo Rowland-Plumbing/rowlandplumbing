@@ -441,7 +441,8 @@ const viewHint = () => (SIMPLE() ? 'Simple hides the extras most days don’t ne
 function render() {
   if (selBusy($('#view'))) return;
   document.body.classList.toggle('simple', SIMPLE());
-  document.body.classList.toggle('crewview', !isOwner());
+  document.body.classList.toggle('crewview', !isStaff());
+  document.body.classList.toggle('notowner', !isOwner());
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
   movePunches();
@@ -457,6 +458,7 @@ function render() {
   if (staleBal.length) setTimeout(() => staleBal.forEach(v => put('invoices', v)), 0);
   const sqPaid = S.invoices.filter(v => v.sqSettle);
   if (sqPaid.length && mode !== 'loading' && !readOnly) setTimeout(() => sqPaid.forEach(v => { if (!v.sqSettle) return; delete v.sqSettle; settle(v); put('invoices', v); toast(`Card payment received${v.num ? ' for invoice #' + v.num : ''}.`); }), 0);
+  if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   const view = $('#view'), focus = keepFocus(view);
   setTimeout(paintCartBadge, 0);
   view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, jobs: vJobs, invoices: vInvoices, inventory: vInventory }[UI.tab] || vHome)());
@@ -467,6 +469,7 @@ function render() {
 function go(tab) {
   if (tab === 'calendar') { UI.jobView = 'calendar'; tab = 'jobs'; }
   UI.tab = TABS.includes(tab) ? tab : 'home';
+  if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   try { if (location.hash.slice(1) !== UI.tab) location.hash = UI.tab; } catch (e) { /* hash not available here */ }
   render(); window.scrollTo(0, 0);
 }
@@ -515,7 +518,7 @@ function vHome() {
     </div>
     <div class="kpis">
       <button class="kpi" data-tab="jobs"><b>${open.length}</b><span>Open jobs</span><em>${sched.length} scheduled${unsched.length ? `, ${unsched.length} not scheduled yet` : ''}</em></button>
-      <button class="kpi" data-tab="invoices"><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span><em>${plural(unpaid.length, 'invoice')}${overdue.length ? `, ${overdue.length} overdue` : ''}</em></button>
+      <button class="kpi" data-owner data-tab="invoices"><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span><em>${plural(unpaid.length, 'invoice')}${overdue.length ? `, ${overdue.length} overdue` : ''}</em></button>
       <button class="kpi" data-act="shopping"><b>${need.length}</b><span>Materials to buy</span><em>short for open jobs</em></button>
       <button class="kpi" data-act="lowlist"><b>${low.length}</b><span>Running low</span><em>at or under alert level</em></button>
     </div>
@@ -531,7 +534,7 @@ function vHome() {
   </div><div>
     <section class="sec"><div class="sh"><h2>Running low</h2><button class="link" data-tab="inventory" data-dir="inventory">View All</button></div>
       <div class="list">${low.slice(0, 5).map(lowRow).join('') || '<div class="empty">All stock is above its alert level.</div>'}${low.length > 5 ? `<button class="row" data-act="lowlist"><span class="grow s">And ${low.length - 5} more running low</span></button>` : ''}</div></section>
-    <section class="sec"><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">View All</button></div>
+    <section class="sec" data-owner><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">View All</button></div>
       <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>Overdue</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
       <div class="list">${openInv.map(v => invRow(v)).join('') || '<div class="empty">No open invoices.</div>'}${quotes.length ? `<button class="row" data-act="quotes"><span class="grow"><span class="t">${plural(quotes.length, 'estimate')} waiting on a yes</span><span class="s">Approve one and it becomes the invoice</span></span><span class="amt num">${usd0(sumTotals(quotes))}</span></button>` : ''}</div></section>
     <section class="sec">${bizCard()}</section>
@@ -601,7 +604,7 @@ function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).sort((a, b) => (b.date || '').localeCompare(a.date || '') || num(b.ts) - num(a.ts));
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button>`, `<button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isOwner() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newinv">${ICON.plus}New Invoice</button>`, `<button class="btn" data-act="newquote">${ICON.plus}New Estimate</button><button class="btn" data-act="ways">Ways to Pay</button><button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="list">${list.map(v => invRow(v, true)).join('') || `<div class="empty">${S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`}</div>
@@ -637,9 +640,10 @@ function locSummary() {
 }
 /* Page header: title with one main button, then a row of small tool buttons. */
 const pageHead = (title, main, tools) => `<div class="head"><h1>${title}</h1><div class="acts">${main}</div></div>${tools ? `<div class="tools">${tools}</div>` : ''}`;
-const DIRS = [['customers', 'Customers'], ['services', 'Services'], ['inventory', 'Inventory']];
+const DIRS_ALL = [['customers', 'Customers'], ['services', 'Services'], ['inventory', 'Inventory']];
+const dirList = () => isStaff() ? DIRS_ALL : DIRS_ALL.filter(x => x[0] !== 'customers');
 function vInventory() {
-  const d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : 'customers';
+  const DIRS = dirList(), d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : DIRS[0][0];
   const main = {
     customers: `<button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
     services: `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>`,
@@ -880,6 +884,7 @@ function invoiceJob(j) {
 function completeAndInvoice(id) {
   const j = jobById(id); if (!j) return;
   if (j.status !== 'done') { j.status = 'done'; j.doneOn = j.doneOn || today(); put('jobs', j); }
+  if (!isStaff()) { refreshSheet(); render(); if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } toast('Job complete. The invoice goes out from the office.'); return; }
   if ((j.mats || []).some(m => !m.used && !m.skip)) { AFTER_VERIFY = j.id; openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
   invoiceJob(j);
 }
@@ -889,10 +894,10 @@ function jobSheet(id) {
   const ready = mats.filter(m => !m.used && onHand(m.name, m.size).qty >= num(m.qty)).length;
   const shortCount = mats.filter(m => !m.used).length - ready;
   return sheetHead('<span data-no-tc>' + esc(j.title) + '</span>') + `<div class="sb">
-    ${j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">Complete and Invoice</button>` : invs.some(v => !isQuote(v) && v.status === 'unpaid') ? '' : j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${esc(id)}">Create and Send Invoice</button>` : ''}
+    ${!isStaff() ? (j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">Mark Job Complete</button>` : '') : j.status !== 'done' && j.status !== 'cancelled' ? `<button class="btn ok big wide" data-act="completeinv" data-id="${esc(id)}">Complete and Invoice</button>` : invs.some(v => !isQuote(v) && v.status === 'unpaid') ? '' : j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${esc(id)}">Create and Send Invoice</button>` : ''}
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
     <div class="box">
-      <div>${cid ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : '<b style="font-size:17px">No customer yet</b>'}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
+      <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
       ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
       <div><b>${esc(jobSpan(j))}</b>${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
@@ -915,7 +920,7 @@ function jobSheet(id) {
     </div>
     <div data-adv>${timeBox(j)}</div>
     ${photosBox(j)}
-    <div class="box">
+    <div class="box" data-owner>
       <h3>Estimate and invoice</h3>
       ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : '<p class="hint">Nothing yet. Send an estimate first, or go straight to the invoice.</p>'}
       <div class="acts"><button class="btn" data-act="newquote" data-job="${esc(id)}">${ICON.plus}New Estimate</button><button class="btn${billed ? '' : ' cu'}" data-act="newinv" data-job="${esc(id)}">${ICON.plus}New Invoice</button></div>
@@ -1807,7 +1812,7 @@ function jobMoney(j) {
 function costsBox(j) {
   const id = j.id, m = jobMoney(j), rc = j.receipts || [], pend = RC[id];
   return `<div class="box"><h3>Costs and receipts</h3>
-    <div class="sum" style="margin:0"><div><b>${usd0(m.billed)}</b><span>${m.quoted ? 'Estimated' : 'Billed'}, before tax</span></div><div><b>${usd0(m.receipts)}</b><span>${plural(rc.length, 'receipt')}</span></div><div><b${m.left < 0 ? ' class="lowdot"' : ''}>${m.has ? usd0(m.left) : '–'}</b><span>Left after materials${m.labor ? ' and labor' : ''}</span></div></div>
+    <div class="sum" data-owner style="margin:0"><div><b>${usd0(m.billed)}</b><span>${m.quoted ? 'Estimated' : 'Billed'}, before tax</span></div><div><b>${usd0(m.receipts)}</b><span>${plural(rc.length, 'receipt')}</span></div><div><b${m.left < 0 ? ' class="lowdot"' : ''}>${m.has ? usd0(m.left) : '–'}</b><span>Left after materials${m.labor ? ' and labor' : ''}</span></div></div>
     <p class="hint">${m.labor ? `Clocked labor is costed at ${usd(m.labor)}. ` : ''}${m.has ? 'Left after materials is what the job brings in once the receipts are paid, before ' + (m.labor ? '' : 'wages and ') + 'overhead.' : 'Create an estimate or invoice to see what’s left after materials.'}${m.est ? ` The price book puts this job’s materials at about ${usd0(m.est)}.` : ''}</p>
     <div>${rc.map(r => { const p = r.photo && (PHOTOS[id] || []).find(x => x.id === r.photo && safeImg(x.data)); return `<div class="mline">${p ? `<button class="thumb1" data-act="photo" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open receipt photo"><img src="${esc(p.data)}" alt=""></button>` : ''}<div class="tx"><div class="t">${esc(r.vendor || 'Receipt')}</div><div class="s">${esc(fmtDay(r.date))}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
       <div class="mact"><b class="num">${usd(r.amount)}</b><button class="x" data-act="delreceipt" data-id="${esc(id)}" data-r="${esc(r.id)}" aria-label="Remove receipt">×</button></div></div>`; }).join('') || '<p class="hint">No receipts yet. Add one each time you buy for this job.</p>'}</div>
@@ -2193,7 +2198,7 @@ function qbSheets() {
   return [
     { name: 'Invoices for QuickBooks', widths: [10, 22, 12, 12, 13, 30, 20, 34, 11, 11, 11, 12], rows: [QB_HEAD.map(B), ...inv] },
     { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, x.note, r2(x.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.collected), b: true }]] },
-    { name: 'Payroll hours', widths: [22, 12, 12, 12, 13, 14, 12, 10, 12], rows: [PAY_HEAD.map(B), ...(isOwner() ? [...payrollRows(-1), ...payrollRows(0)] : []), [], ['Hours are after breaks. Overtime is time and a half past 40 hours in a Wednesday-to-Tuesday week. The current pay period is still adding up.']] },
+    { name: 'Payroll hours', widths: [22, 12, 12, 12, 13, 14, 12, 10, 12], rows: [PAY_HEAD.map(B), ...(isStaff() ? [...payrollRows(-1), ...payrollRows(0)] : []), [], ['Hours are after breaks. Overtime is time and a half past 40 hours in a Wednesday-to-Tuesday week. The current pay period is still adding up.']] },
     { name: 'Customers', widths: [24, 14, 26, 16, 26, 14, 7, 9, 8, 30], rows: [QB_CUST_HEAD.map(B), ...qbCustomerRows()] },
     { name: 'Material receipts', widths: [12, 20, 28, 24, 30, 12], rows: [['Date', 'Store', 'Job', 'Customer', 'Note', 'Amount'].map(B), ...d.expenses.map(e => [usDate(e.date), e.vendor, e.job, e.customer, e.note, r2(e.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.expenses), b: true }]] },
     { name: 'Sales tax', widths: [14, 10, 14, 18, 18, 14], rows: (st => [['Month', 'Invoices', 'Gross sales', 'Exempt (labor, other)', 'Taxable (materials)', 'Tax collected'].map(B), ...st,
@@ -2243,7 +2248,7 @@ function qbBox() {
       <p>2. In QuickBooks: Settings (gear), Import data, Customers. Upload the customers file and match the columns. Names already in QuickBooks are skipped.</p>
       <p>3. Settings (gear), Import data, Invoices. Upload the invoices file. Choose the date format MM/dd/yyyy, map each column to the field with the same name, and check “Add new customers” and “Add new products and services.”</p>
       <p>4. Check that the invoice count and total match Invoice Totals below. Then, as each deposit shows up in the bank feed, match it to its invoice and QuickBooks marks it paid. QuickBooks can’t import payments, so Payments Received is your checklist.</p></div></details>
-    <div class="acts"><button class="btn" data-act="invsum">Invoice Totals (CSV)</button><button class="btn" data-act="qbpaid">Payments Received (CSV)</button>${isOwner() ? '<button class="btn" data-act="qbpay">Payroll Hours (CSV)</button>' : ''}<button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
+    <div class="acts"><button class="btn" data-act="invsum">Invoice Totals (CSV)</button><button class="btn" data-act="qbpaid">Payments Received (CSV)</button>${isStaff() ? '<button class="btn" data-act="qbpay">Payroll Hours (CSV)</button>' : ''}<button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
     <p class="hint">Invoice Totals is one line per invoice: number, customer, labor, materials, tax, total, paid and balance. These are for your records and your accountant, not for importing.</p></div>`;
 }
 
@@ -2400,7 +2405,7 @@ function taxDates(y) {
 }
 const upcomingTax = days => { const t = today(), end = addDays(days), y = new Date().getFullYear(); return [...taxDates(y), ...taxDates(y + 1)].filter(x => x.date >= t && x.date <= end); };
 function taxDatesCard() {
-  if (!isOwner() || mode === 'loading' || S.cfg.taxDatesOff) return '';
+  if (!isStaff() || mode === 'loading' || S.cfg.taxDatesOff) return '';
   const list = upcomingTax(21);
   if (!list.length) return '';
   return `<section class="sec"><div class="sh"><h2>Tax dates coming up</h2><button class="link" data-act="books" data-k="dates">See All</button></div>
@@ -2447,7 +2452,7 @@ function necList(y) {
 
 /* ----- the Taxes and Books sheet ----- */
 function booksSheet(tab) {
-  if (!isOwner()) return toast('Only the owner can see the books.');
+  if (!isStaff()) return toast('Only the owner and admin can see the books.');
   if (tab) BK.tab = tab;
   openSheet(() => {
     const y = BK.year, tabs = [['exp', 'Expenses'], ['mile', 'Mileage'], ['pay', 'Payroll'], ['dates', 'Tax Dates']];
@@ -2708,7 +2713,7 @@ function saveBank() {
 
 /* ----- books in the yearly report ----- */
 function bookTotals(a, b) {
-  if (!isOwner()) return null;
+  if (!isStaff()) return null;
   const inR = s => !!s && s >= a && s <= b, exp = books().filter(x => x.kind === 'exp' && inR(x.date)), miles = books().filter(x => x.kind === 'mile' && inR(x.date)), pays = books().filter(x => x.kind === 'pay' && inR(x.date));
   const cats = new Map(); exp.forEach(e => cats.set(e.cat, r2((cats.get(e.cat) || 0) + num(e.amount))));
   const mi = miles.reduce((s, m) => s + num(m.miles), 0), mded = r2(miles.reduce((s, m) => s + num(m.miles) * mileRate(+String(m.date).slice(0, 4)), 0));
@@ -2719,7 +2724,7 @@ function bookTotals(a, b) {
 
 /* ================= backup ================= */
 let RESTORE = null;
-const backupBlob = () => new Blob([JSON.stringify({ app: 'rp-management', version: 1, exported: new Date().toISOString(), ...Object.fromEntries(COLS.map(c => [c, S[c]])), ...(isOwner() ? { books: books() } : {}), cfg: S.cfg }, null, 1)], { type: 'application/json' });
+const backupBlob = () => new Blob([JSON.stringify({ app: 'rp-management', version: 1, exported: new Date().toISOString(), ...Object.fromEntries(COLS.map(c => [c, S[c]])), ...(isStaff() ? { books: books() } : {}), cfg: S.cfg }, null, 1)], { type: 'application/json' });
 async function onRestorePick(el) {
   const f = el.files[0]; el.value = ''; if (!f) return;
   try {
@@ -2736,7 +2741,7 @@ const CAL_KIND = { job: 'Jobs', due: 'Invoices due', quote: 'Estimates expiring'
 function calItems(from, to) {
   const out = {}, add = (d, k, x) => { if (d < from || d > to) return; (out[d] = out[d] || { job: [], due: [], quote: [], paid: [] })[k].push(x); };
   S.jobs.forEach(j => { if (!j.start || j.status === 'cancelled') return; let d = dayOf(j.start); const end = dayOf(j.end || j.start); for (let n = 0; d <= end && n < 62; n++, d = addDays(1, d)) add(d, 'job', j); });
-  S.invoices.forEach(v => {
+  if (isStaff()) S.invoices.forEach(v => {
     const s = invState(v);
     if (isQuote(v)) { if (v.due) add(v.due, 'quote', v); }
     else if (s === 'unpaid' && v.due) add(v.due, 'due', v);
@@ -2768,7 +2773,7 @@ function vCalendar() {
   return `<div class="mhead"><button class="ib" data-act="calmonth" data-d="-1" aria-label="Previous month">‹</button><h2>${esc(first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</h2><button class="ib" data-act="calmonth" data-d="1" aria-label="Next month">›</button></div>
   ${UI.calMonth ? '<div class="mtoday"><button class="link" data-act="calmonth" data-d="0">Back to today</button></div>' : ''}
   <div class="month"><div class="wk">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<span>${w}</span>`).join('')}</div><div class="cells">${grid}</div></div>
-  <div class="legend">${Object.entries(CAL_KIND).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
+  <div class="legend">${Object.entries(CAL_KIND).filter(([k]) => k === 'job' || isStaff()).map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
   <section class="sec agenda"><div class="sh"><h2>${esc(nearDay(sel) ? nearDay(sel) + ', ' : '')}${esc(fmtLong(sel))}</h2></div>
   ${agenda || `<div class="empty">Nothing on this day. <button class="link" data-act="newjob" data-day="${sel}">+ New Job</button></div>`}</section>`;
 }
@@ -2853,7 +2858,10 @@ async function onEquipPhoto(el) {
 /* The screen is built now; it starts guarding the app once the shared database is connected. Until then it opens from an
    invite link or from Settings, and Continue goes straight into the app on this phone. */
 const AUTH = { show: false, mode: 'in', email: '', err: '', msg: '', invite: null, preview: false };
-const ROLES = ['Owner', 'Office', 'Crew lead', 'Crew', 'Apprentice', 'Other'];
+const ROLES = ['Crew', 'Admin'];
+const ROLE_HINT = { Crew: 'Their own time card, jobs, services and inventory. No invoices, customers, books or settings.', Admin: 'Office and paperwork: sees everything, including invoices, customers, tax books and everyone’s time cards, but not Settings. Has a time card if they want to use it.' };
+/* Older records used other position names. Office maps to Admin, everything else to Crew. Only one Owner. */
+const roleOf = m => !m ? 'Crew' : (m.id === 'owner' || m.role === 'Owner') ? 'Owner' : ['Admin', 'Office', 'Clerk'].includes(m.role) ? 'Admin' : 'Crew';
 const EMP_TYPES = ['Full-time employee (W-2)', 'Part-time employee (W-2)', 'Contractor (1099)'];
 const phoneOf = m => (m.phone || (!/@/.test(m.contact || '') ? m.contact : '') || '').trim(), emailOf = m => (m.email || (/@/.test(m.contact || '') ? m.contact : '') || '').trim();
 function readInvite() {
@@ -2896,15 +2904,15 @@ const paintAuth = () => { if (AUTH.show) { const em = $('#authemail'); if (em) A
 /* ================= team and invites ================= */
 const team = () => Array.isArray(S.cfg.team) ? S.cfg.team : [];
 const SITE_URL = 'https://solomonrowland.github.io/rowlandplumbing/';
-const inviteLink = m => `${window.claude || !/^https?:$/.test(location.protocol) ? SITE_URL : location.origin + location.pathname}?invite=${encodeURIComponent(m.code)}&n=${encodeURIComponent(m.name)}&r=${encodeURIComponent(m.role)}`;
-const inviteMsg = m => `Hi ${m.name.split(/\s+/)[0]}, ${(S.cfg.owner || '').split(/\s+/)[0] || 'we'} added you to RP Management for ${S.cfg.company} as ${m.role}. Open this link to set up your account: ${inviteLink(m)}`;
+const inviteLink = m => `${window.claude || !/^https?:$/.test(location.protocol) ? SITE_URL : location.origin + location.pathname}?invite=${encodeURIComponent(m.code)}&n=${encodeURIComponent(m.name)}&r=${encodeURIComponent(roleOf(m))}`;
+const inviteMsg = m => `Hi ${m.name.split(/\s+/)[0]}, ${(S.cfg.owner || '').split(/\s+/)[0] || 'we'} added you to RP Management for ${S.cfg.company} as ${roleOf(m)}. Open this link to set up your account: ${inviteLink(m)}`;
 function teamBox() {
   const list = team();
   const live = list.filter(m => m.status !== 'removed'), gone = list.filter(m => m.status === 'removed');
   return `<div class="box"><h3>Crew and Time Cards <button type="button" class="btn sm" data-act="timecards">Time Cards</button></h3>
     <p class="hint">Add each crew member with their contact details and hourly rate, then send them an invite. Their account links to their record. Only you see Settings, everyone’s hours and pay.</p>
     <div class="list"><div class="row"><span class="grow"><span class="t">${esc(S.cfg.owner || 'Owner')}</span><span class="s">You · No time card for the owner</span></span><span class="rt"><span class="pill paid">Owner</span></span></div>
-    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span>${missingPapers(m).length ? `<span class="s lowdot">Missing ${esc(missingPapers(m).join(' and '))}</span>` : ''}</span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(m.role)}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
+    ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span>${missingPapers(m).length ? `<span class="s lowdot">Missing ${esc(missingPapers(m).join(' and '))}</span>` : ''}</span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(roleOf(m))}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       }</div>
     ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
     <div class="f"><label for="cpayday">Next payday</label><input id="cpayday" type="date" value="${esc(ymd(payPeriod(0).payday))}"><span class="hint">Payroll runs every other Wednesday. Each pay period is the two weeks that end the Tuesday before payday.</span></div>
@@ -2916,22 +2924,21 @@ const missingPapers = m => { if (!m || noCard(m)) return []; const d = m.docs ||
 function inviteForm(id) {
   const ex = id && team().find(m => m.id === id);
   INV = ex ? clone(ex) : { id: uid(), code: Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), name: '', contact: '', role: 'Crew', status: 'invited', invitedOn: today() };
-  const roleSel = ROLES.includes(INV.role) ? INV.role : 'Other';
+  const roleSel = roleOf(INV) === 'Admin' ? 'Admin' : 'Crew';
   openSheet(() => sheetHead(ex ? 'Crew Member' : 'Add Crew Member') + `<form class="sb" id="inviteform">
     <div class="f"><label for="tmname">Name <b>*</b></label><input id="tmname" data-keep value="${esc(INV.name)}" placeholder="First and last name" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="tmphone">Phone</label><input id="tmphone" data-keep type="tel" inputmode="tel" value="${esc(phoneOf(INV))}" autocomplete="off"></div>
       <div class="f"><label for="tmemail">Email</label><input id="tmemail" data-keep type="email" inputmode="email" value="${esc(emailOf(INV))}" autocomplete="off"></div></div>
     <div class="f"><label for="tmaddr">Address</label><input id="tmaddr" data-keep value="${esc(INV.address || '')}" autocomplete="off"></div>
-    <div class="two"><div class="f"><label for="tmrole">Position</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select></div>
+    <div class="two"><div class="f"><label for="tmrole">Access</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select><span class="hint" id="tmrolehint">${esc(ROLE_HINT[roleSel])}</span></div>
       <div class="f"><label for="tmemp">Employment type</label><select id="tmemp" data-keep>${options([['', 'Choose…'], ...EMP_TYPES.map(r => [r, r])], INV.empType || '')}</select></div></div>
-    <div class="f"${roleSel === 'Other' ? '' : ' hidden'} id="tmotherf"><label for="tmother">Position name</label><input id="tmother" data-keep value="${esc(roleSel === 'Other' && INV.role !== 'Other' ? INV.role : '')}" placeholder="Estimator" autocomplete="off"></div>
     <div class="f"><label for="tmpay">Hourly rate, $</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(INV.pay || '')}"><span class="hint">Used for payroll totals. Only you see this record.</span></div>
     <div class="box"><h3>Hiring paperwork</h3>
       <div class="f"><label for="tmhire">Hire date</label><input id="tmhire" data-keep type="date" value="${esc(INV.hired || '')}"></div>
       ${PAPERS.map(([k, n, d]) => `<label class="pon"><input type="checkbox" id="tmdoc-${k}" data-keep${(INV.docs || {})[k] ? ' checked' : ''}> ${esc(n)} <span class="hint">${esc(d)}</span></label>`).join('')}
       <p class="hint">Keep the signed forms in a safe place. Don’t type Social Security numbers into the app.</p></div>
     <div class="f"><label for="tmnotes">Notes</label><textarea id="tmnotes" data-keep rows="3">${esc(INV.notes || '')}</textarea></div>
-    <p class="hint">Everyone can use jobs, invoices and inventory. Only the owner sees Settings, everyone’s time cards and who has access. Pick Owner to give someone the same control.</p>
+    <p class="hint">There is one Owner, who sees and changes everything. Admin sees everything except Settings. Crew see their own time card, jobs, services and inventory.</p>
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delteam" data-id="${esc(ex.id)}" style="margin-right:auto">Remove User</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Save and Invite'}</button></div>
     ${ex && ex.status !== 'removed' ? `<div class="box"><h3>${ex.status === 'joined' ? 'Signed in' : 'Invite to sign in'}</h3>${ex.status === 'joined' ? `<p class="hint">${esc(firstName(ex.name))} has an account, and their hours and rate are linked to this record.</p>` : `<p class="hint">Send this link. When ${esc(firstName(ex.name))} makes an account with it, the account is linked to this record and hourly rate.</p>${inviteSendHTML(ex)}`}</div>` : ''}
   </form>`, { form: true });
@@ -2959,10 +2966,13 @@ const people = () => [ownerP(), ...team().filter(m => m.status !== 'removed')];
 /* Owners run the business and don't keep a time card. Only crew clock in and out. */
 const noCard = p => !p || p.id === 'owner' || p.role === 'Owner';
 const crewP = () => people().filter(p => !noCard(p));
-const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === id) || (SB.me && id === SB.me.member_id ? { id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : undefined);
-const me = () => personById(meId()) || (SB.me ? { id: SB.me.member_id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : 'Crew', status: 'joined' } : ownerP());
+const personById = id => id === 'owner' ? ownerP() : team().find(m => m.id === id) || (SB.me && id === SB.me.member_id ? { id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : SB.me.is_admin ? 'Admin' : 'Crew', status: 'joined' } : undefined);
+const me = () => personById(meId()) || (SB.me ? { id: SB.me.member_id, name: SB.me.name, role: SB.me.is_owner ? 'Owner' : SB.me.is_admin ? 'Admin' : 'Crew', status: 'joined' } : ownerP());
 const removedMe = () => { if (SB.me) return SB.me.status === 'removed'; if (meId() === 'owner' || mode === 'loading' || !team().length) return false; const m = team().find(x => x.id === meId()); return !m || m.status === 'removed'; };
 const isOwner = () => { if (SB.me) return !!SB.me.is_owner && SB.me.status === 'active'; if (meId() === 'owner') return true; const m = team().find(x => x.id === meId()); return !!(m && m.status !== 'removed' && m.role === 'Owner'); };
+const isAdmin = () => { if (isOwner()) return false; if (SB.me) return !!SB.me.is_admin && SB.me.status === 'active'; const m = team().find(x => x.id === meId()); return !!(m && m.status !== 'removed' && roleOf(m) === 'Admin'); };
+/* Owner or Admin: sees invoices, customers, books and everyone's time cards. Settings and the team stay with the owner. */
+const isStaff = () => isOwner() || isAdmin();
 const crewNames = () => S.cfg.sample ? (S.cfg.crew || []) : people().map(p => firstName(p.name));
 const firstName = n => String(n || '').trim().split(/\s+/)[0] || 'them';
 const punches = () => S.punches || [];
@@ -3063,18 +3073,21 @@ function clockBtns(who, big) {
 }
 function clockCard() {
   if (mode === 'loading') return '';
+  let mine = '';
   if (!isOwner()) {
     const m = me(), o = openPunch(m.id), b = openBreak(o), h = cardHrs(m.id);
-    return `<section class="card clockc"><div class="ch"><h2>Time Card</h2><span class="pill ${b ? 'unpaid' : o ? 'paid' : ''}">${b ? 'On break' : o ? 'On the clock' : doneToday(m.id) ? 'Done for today' : 'Off the clock'}</span></div>
+    mine = `<section class="card clockc"><div class="ch"><h2>Time Card${isAdmin() ? ' <small class="hint">optional</small>' : ''}</h2><span class="pill ${b ? 'unpaid' : o ? 'paid' : ''}">${b ? 'On break' : o ? 'On the clock' : doneToday(m.id) ? 'Done for today' : 'Off the clock'}</span></div>
       <p class="hint">${esc(m.name)} · ${esc(clockState(m.id))}</p>
       <div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(h.month)}</b><span>This month</span></div></div>
       <div class="clockbtns">${clockBtns(m.id, true)}</div>
       <p class="hint">Breaks don’t count toward your hours. If a time is wrong, ask ${esc(firstName(S.cfg.owner || 'the owner'))} to fix it. <button class="link" data-act="person" data-id="${esc(m.id)}">See My Time Card</button>${SB.client ? ' · <button class="link" data-act="signout">Sign Out</button>' : ''}</p></section>`;
+    if (!isAdmin()) return mine;
   }
-  if (!crewP().length) return '';
-  return `<section class="sec"><div class="sh"><h2>Crew Time Cards</h2><button class="link" data-act="timecards">View All</button></div>
-    <div class="list">${crewP().map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
-      <span class="rowbtns">${clockBtns(p.id, false)}</span></div>`; }).join('')}</div></section>`;
+  const crew = crewP().filter(p => p.id !== meId());
+  if (!crew.length) return mine;
+  return `${mine}<section class="sec"><div class="sh"><h2>Crew Time Cards</h2><button class="link" data-act="timecards">View All</button></div>
+    <div class="list">${crew.map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
+      ${isOwner() ? `<span class="rowbtns">${clockBtns(p.id, false)}</span>` : ''}</div>`; }).join('')}</div></section>`;
 }
 const TC = { per: 'week' };
 const TC_PERIODS = { day: 'Today', week: 'This week', lastweek: 'Last week', month: 'This month', lastmonth: 'Last month', pay: 'This pay period', lastpay: 'Last pay period' };
@@ -3104,7 +3117,7 @@ function timeCards() {
     <div class="box"><h3>Right now</h3><div class="list">${crew.map(p => { const [cl, st] = tcStatus(p.id), sh = todayShifts(p.id); return `<button class="row" data-act="person" data-id="${esc(p.id)}"><span class="grow"><span class="t">${esc(p.name)} <span class="pill ${cl}">${st}</span></span>${sh.map(t => `<span class="s">${esc(t)}</span>`).join('') || '<span class="s">No time today</span>'}</span><span class="rt num"><b>${fmtHM(cardHrs(p.id).day)}</b><span class="s">today</span></span></button>`; }).join('') || '<p class="hint">No crew members yet.</p>'}</div></div>
     <div class="box"><h3>Hours</h3><p class="hint">Breaks are taken out. Weeks start Monday.</p>
     <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
-    ${crew.map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
+    ${crew.map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(roleOf(p))}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
     <div class="box"><h3>Download time entries</h3><div class="f"><label for="tcper">Period</label><select id="tcper" data-change="tcper">${options(Object.entries(TC_PERIODS), TC.per)}</select></div>
       <p class="hint">${plural(timeEntryRows(TC.per).length, 'shift')}: name, date, clock in, clock out, break minutes, hours worked and status, for every crew member.</p>
       ${canDL() ? '<div class="acts"><button class="btn p" data-act="tccsv">Download (CSV)</button></div>' : `<p class="hint">${NO_PDF}</p>`}</div>
@@ -3121,13 +3134,13 @@ function personSheet(id) {
     const days = new Map(); mine.forEach(x => { const k = dayOf(x.in); if (!days.has(k)) days.set(k, []); days.get(k).push(x); });
     const dur = x => workedMs(x, 0, Infinity) / 36e5;
     return sheetHead(p.name) + `<div class="sb">
-      <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : p.role)}</span><span class="hint">${esc(noCard(p) ? 'Owners don’t keep a time card' : clockState(id))}</span></div>
+      <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : roleOf(p))}</span><span class="hint">${esc(noCard(p) ? 'Owners don’t keep a time card' : clockState(id))}</span></div>
       ${noCard(p) ? '' : `<div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(pp.hrs)}</b><span>Pay period</span></div></div>
-      ${owner && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
-      ${p.status === 'removed' ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}`}
-      ${owner && id !== 'owner' ? (m => m ? `<div class="box"><h3>Record <button class="btn sm" data-act="teammate" data-id="${esc(id)}">Edit</button></h3><dl class="rec">${[
+      ${isStaff() && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
+      ${p.status === 'removed' || !(owner || id === meId()) ? '' : `<div class="clockbtns">${clockBtns(id, true)}</div>`}`}
+      ${isStaff() && id !== 'owner' ? (m => m ? `<div class="box"><h3>Record ${owner ? `<button class="btn sm" data-act="teammate" data-id="${esc(id)}">Edit</button>` : ''}</h3><dl class="rec">${[
         ['Phone', phoneOf(m) ? `<a href="tel:${esc(telHref(phoneOf(m)))}">${esc(phoneOf(m))}</a>` : ''], ['Email', emailOf(m) ? `<a href="mailto:${esc(emailOf(m))}">${esc(emailOf(m))}</a>` : ''], ['Address', esc(m.address || '')],
-        ['Position', esc(m.role || '')], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Hired', m.hired ? esc(fmtDay(m.hired)) : ''], ['Paperwork', (x => x.length ? `<span class="lowdot">Missing ${esc(x.join(' and '))}</span>` : (m.docs ? 'All on file' : ''))(missingPapers(m))], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
+        ['Access', esc(roleOf(m))], ['Employment', esc(m.empType || '')], ['Hourly rate', m.pay ? usd(m.pay) : ''], ['Hired', m.hired ? esc(fmtDay(m.hired)) : ''], ['Paperwork', (x => x.length ? `<span class="lowdot">Missing ${esc(x.join(' and '))}</span>` : (m.docs ? 'All on file' : ''))(missingPapers(m))], ['Account', m.status === 'joined' ? 'Signed up' : m.status === 'removed' ? 'Removed' : 'Invited, not signed up yet'], ['Notes', esc(m.notes || '')]
       ].filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl></div>` : '')(team().find(x => x.id === id)) : ''}
       ${noCard(p) ? '' : `<div class="box"><h3>Time Entries ${owner ? `<button class="btn sm" data-act="punchedit" data-who="${esc(id)}">${ICON.plus}Add Time</button>` : ''}</h3>
         ${[...days.entries()].map(([d, list]) => `<div class="tday"><div class="tdh"><b>${esc(fmtDay(d))}</b><span class="num">${fmtHM(list.reduce((a, x) => a + dur(x), 0))}</span></div>
@@ -3203,10 +3216,10 @@ const CHANGES_DATA = new Set(['startfresh', 'sqretry', 'wipeask', 'punchedit', '
 const A = {
   settings: () => isOwner() ? settings() : toast('Only the owner can open Settings.'), pricebook: priceBook, sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
-  customers: () => { UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => openCust(el.dataset.id), newcust: () => custForm(), editcust: el => custForm(el.dataset.id),
+  customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
   quotes: () => { UI.invFilter = 'quote'; saveUI(); go('invoices'); },
-  newquote: el => invForm(null, el.dataset.job, 'quote'),
+  newquote: el => isStaff() && invForm(null, el.dataset.job, 'quote'),
   approvequote: el => {
     const v = invById(el.dataset.id); if (!v || !isQuote(v)) return;
     if ((v.options || []).length && !el.dataset.o) return;
@@ -3257,9 +3270,9 @@ const A = {
   restoreuser: el => { if (!isOwner()) return; saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: x.joinedOn ? 'joined' : 'invited', removedOn: undefined } : x)); repaintTop(); render(); toast('Access restored.'); },
   punch: el => doClock(el.dataset.who, el.dataset.w),
   punchedit: el => punchForm(el.dataset.who, el.dataset.id),
-  person: el => { if (!isOwner() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
-  timecards: () => { if (isOwner()) timeCards(); },
-  tccsv: el => { if (isOwner()) download(el, async () => csvBlob([['Name', 'Date', 'Clock in', 'Clock out', 'Break minutes', 'Hours worked', 'Status', 'Edited by owner'], ...timeEntryRows(TC.per)]), `Time-entries-${TC_PERIODS[TC.per].replace(/\s+/g, '-')}-${today()}.csv`); },
+  person: el => { if (!isStaff() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
+  timecards: () => { if (isStaff()) timeCards(); },
+  tccsv: el => { if (isStaff()) download(el, async () => csvBlob([['Name', 'Date', 'Clock in', 'Clock out', 'Break minutes', 'Hours worked', 'Status', 'Edited by owner'], ...timeEntryRows(TC.per)]), `Time-entries-${TC_PERIODS[TC.per].replace(/\s+/g, '-')}-${today()}.csv`); },
   delpunch: el => { if (!isOwner() || !sure(el, 'Tap again to delete')) return; drop('punches', el.dataset.id); back(); repaintTop(); render(); toast('Time entry deleted.'); },
   previewas: el => { if (!isOwner()) return; setMe(el.dataset.id); try { sessionStorage.setItem(PREV_KEY, '1'); } catch (e) { /* ok */ } closeSheet(); go('home'); render(); },
   previewend: () => { try { sessionStorage.removeItem(PREV_KEY); } catch (e) { /* ok */ } setMe('owner'); render(); toast('Back to the owner view.'); },
@@ -3310,7 +3323,7 @@ const A = {
     ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [String(v.num || ''), usDate(v.date), usDate(v.due), j.customer || '', j.title || '', INV_STATUS[invState(v)] || v.status, ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
     ['Total', '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(r2)]]); }, `Invoice-totals-${repLabel()}.csv`),
   qbpaid: el => download(el, async () => csvBlob([['Date', 'Invoice No', 'Customer', 'Method', 'Amount', 'Note'], ...taxData().payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, r2(x.amount), x.note])]), `Payments-received-${repLabel()}.csv`),
-  qbpay: el => { if (isOwner()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
+  qbpay: el => { if (isStaff()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
@@ -3339,7 +3352,7 @@ const A = {
   pdfrestock: el => download(el, restockPDF, `Rowland-Plumbing-restock-${restockName()}.pdf`),
   copyrestock: () => copyText(restockText(), 'Restock list copied.'),
   newjob: el => jobForm(null, el.dataset.cust, el.dataset.day), editjob: el => jobForm(el.dataset.id), job: el => openJob(el.dataset.id),
-  newinv: el => invForm(null, el.dataset.job), editinv: el => invForm(el.dataset.id), inv: el => openInv(el.dataset.id), shareinv: el => shareInvoice(el.dataset.id),
+  newinv: el => isStaff() && invForm(null, el.dataset.job), editinv: el => isStaff() && invForm(el.dataset.id), inv: el => isStaff() && openInv(el.dataset.id), shareinv: el => shareInvoice(el.dataset.id),
   newloc: () => locForm(), editloc: el => locForm(el.dataset.id), newitem: () => itemForm(), item: el => itemForm(el.dataset.id),
   jobfilter: el => { UI.jobFilter = el.dataset.k; saveUI(); render(); },
   invfilter: el => { UI.invFilter = el.dataset.k; saveUI(); render(); },
@@ -3488,7 +3501,7 @@ const C = {
     }
     setTimeout(() => { refreshSheet(); render(); }, 250);
   },
-  tmrole: el => { const f = $('#tmotherf'); if (f) f.hidden = el.value !== 'Other'; },
+  tmrole: el => { const f = $('#tmrolehint'); if (f) f.textContent = ROLE_HINT[el.value] || ''; },
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
   formtemplate: el => { const t = $('#jtitle'), f = S.flat.find(x => x.id === el.value); if (f && (!t.value.trim() || t.dataset.auto)) { t.value = f.name; t.dataset.auto = '1'; } },
@@ -3559,7 +3572,7 @@ const F = {
     if (!name) { $('#tmname').focus(); return; }
     if (!phone && !email) { toast('Add a phone number or email so you can send the invite.'); $('#tmemail').focus(); return; }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('That email doesn’t look right.'); $('#tmemail').focus(); return; }
-    const sel = $('#tmrole').value, role = sel === 'Other' ? (v('tmother') || 'Other') : sel;
+    const role = $('#tmrole').value === 'Admin' ? 'Admin' : 'Crew';
     const was = team().some(m => m.id === INV.id), m = { ...INV, name, phone, email, contact: email || phone, address: v('tmaddr'), empType: v('tmemp'), notes: v('tmnotes'), role, pay: num(v('tmpay')) || '', hired: v('tmhire'), docs: Object.fromEntries(PAPERS.map(([k]) => [k, !!($('#tmdoc-' + k) || {}).checked])) };
     saveTeam(was ? team().map(x => x.id === m.id ? m : x) : [...team(), m]);
     if (was) { back(); toast('Saved.'); return; }
@@ -3810,7 +3823,9 @@ async function enterSupabase() {
 }
 async function syncMember(m) {
   if (!SB.client || !isOwner()) return;
-  const { error } = await SB.client.rpc('owner_sync_member', { p_member_id: m.id, p_name: m.name, p_is_owner: m.role === 'Owner', p_status: m.status === 'removed' ? 'removed' : 'active', p_code: m.code || uid() });
+  const base = { p_member_id: m.id, p_name: m.name, p_is_owner: false, p_status: m.status === 'removed' ? 'removed' : 'active', p_code: m.code || uid() };
+  let { error } = await SB.client.rpc('owner_sync_member', { ...base, p_is_admin: roleOf(m) === 'Admin' });
+  if (error && /function|schema cache|p_is_admin/i.test(error.message || '')) { ({ error } = await SB.client.rpc('owner_sync_member', base)); if (!error && roleOf(m) === 'Admin') toast('Saved. Run roles.sql in Supabase so Admin access works.'); }
   if (error) toast('Couldn’t update sign-in access. Check your connection and try again.');
 }
 async function supaAuth(mode, email, pass, name) {
@@ -3904,8 +3919,8 @@ function startCloud(db) {
     update('meta', !snap.metadata.fromCache);
   }, failed));
   S.books = [];
-  if (!SB.client || isOwner()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }))); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
-  if (SB.client && isOwner()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
+  if (!SB.client || isStaff()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }))); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
+  if (SB.client && isStaff()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
 }
 window.addEventListener('hashchange', () => { if (/type=recovery/.test(location.hash)) location.reload(); });
 async function start() {
