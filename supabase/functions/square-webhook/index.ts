@@ -61,7 +61,7 @@ Deno.serve(async req => {
   v.payments = v.payments || [];
   if (v.payments.some((p: { id?: string }) => p.id === pid)) return ok('already recorded');
   const amount = (pay.amount_money?.amount || 0) / 100;
-  const date = new Date(pay.updated_at || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  const date = new Date(pay.updated_at || Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   v.payments.push({ id: pid, amount, method: 'Card', date, note: `Square${pay.receipt_number ? ' receipt ' + pay.receipt_number : ''}`, square: true });
   if (v.status !== 'void' && v.sq && amount >= Number(v.sq.amount) - 0.005) { v.status = 'paid'; v.paidOn = date; }
   v.sqSettle = true; // the app double-checks the balance next time it opens

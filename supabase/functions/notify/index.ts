@@ -1,19 +1,19 @@
 // RP Management: phone notifications (Web Push).
 // Called three ways:
 //   1. By the app, signed in:  { kind: 'test' }, { kind: 'task', id }, { kind: 'done', id }
-//   2. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'daily' } each morning, { kind: 'tick' } every 15 minutes
+//   2. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'tick' } every 15 minutes (the 7:00 AM tick also sends the morning summary)
 // Secrets it reads (Supabase, Edge Functions, Secrets):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY  (required) the key pair; the public one is also in app.js
 //   CRON_SECRET                          (required) the same value as in push.sql
 //   VAPID_SUBJECT                        (optional) mailto: or https: contact for the push services
-//   APP_TZ                               (optional) defaults to America/Chicago
+//   APP_TZ                               (optional) defaults to America/New_York (Longwood, FL)
 // Deploy with "Verify JWT" turned OFF. The function checks the sign-in itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-const TZ = Deno.env.get('APP_TZ') || 'America/Chicago';
+const TZ = Deno.env.get('APP_TZ') || 'America/New_York';
 const env = (k: string) => (Deno.env.get(k) || '').trim();
 const admin = () => createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 
@@ -125,12 +125,11 @@ Deno.serve(async req => {
     const cron = req.headers.get('x-cron-secret') || '';
     if (body.kind === 'daily' || body.kind === 'tick') {
       if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) return json({ error: 'not allowed' }, 403);
-      if (body.kind === 'daily') {
-        // The schedule fires at 12:00 and 13:00 UTC so 7 AM Central works in summer and winter. Send only at 7.
-        if (!body.force && localNow().slice(11, 13) !== '07') return json({ ok: true, skipped: 'not 7 AM here' });
-        return json({ ok: true, sent: await daily(db) });
-      }
-      return json({ ok: true, sent: await tick(db) });
+      // The morning summary rides on the 15 minute tick: it goes out on the first tick between 7:00 and 7:14 AM
+      // Eastern, so daylight saving time never moves it. The old 'daily' schedule is kept only for a manual force.
+      if (body.kind === 'daily') return json(body.force ? { ok: true, sent: await daily(db) } : { ok: true, skipped: 'the morning summary is sent by the 15 minute tick' });
+      const hm = localNow().slice(11, 16), morning = hm >= '07:00' && hm < '07:15';
+      return json({ ok: true, sent: await tick(db) + (morning ? await daily(db) : 0) });
     }
     // Everything else comes from a signed-in team member.
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');

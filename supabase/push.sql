@@ -20,7 +20,8 @@ create policy push_own on public.push_subs for all to authenticated
 grant select, insert, update, delete on public.push_subs to authenticated;
 grant select, insert, update, delete on public.push_subs to service_role;
 
--- 2. The schedule: each morning (7 AM Central, the function skips the other hour) and every 15 minutes for task times.
+-- 2. The schedule: every 15 minutes for task times. The 7 AM Eastern morning summary goes out on the 7:00 tick.
+--    (rp-notify-daily is harmless: the function ignores it unless forced.)
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 select cron.unschedule(jobname) from cron.job where jobname in ('rp-notify-daily', 'rp-notify-tick');
