@@ -187,3 +187,7 @@ exception when duplicate_object then null; end $$;
 -- The Square webhook runs as service_role (no signed-in person). Let it read and record payments on invoices.
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.docs, public.members, public.invites to service_role;
+
+-- Signed-in team members need table access too (the rules above still limit what each person sees).
+grant select, insert, update, delete on public.docs to authenticated;
+grant select on public.members, public.invites to authenticated;
