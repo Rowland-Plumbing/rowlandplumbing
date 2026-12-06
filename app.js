@@ -1234,7 +1234,7 @@ function payWays(c, num, tiles) {
   const ct = (c.cashapp || '').trim().replace(/^\$/, ''); if (ct && !off.cashapp) out.push({ k: 'Cash App', v: `$${ct}.${memo}`, link: 'https://cash.app/$' + encodeURIComponent(ct) });
   const to = (c.checkTo || c.company || '').trim(); if (to && !off.check) out.push({ k: 'Check', v: `Payable to ${to}.${(c.checkMail || '').trim() ? ' Mail to ' + c.checkMail.trim() + '.' : ''}${num && !tiles ? ` Write invoice #${num} on the check.` : ''}` });
   if (c.cash !== false && !off.cash) out.push({ k: 'Cash', v: tiles ? 'In person, with a receipt' : 'In person. We give you a receipt.' });
-  const order = ['Card', 'Check', 'Cash', 'Cash App', 'Venmo', 'Zelle'];
+  const order = ['Zelle', 'Venmo', 'Cash App', 'Check', 'Card', 'Cash'];   // row 1: Zelle, Venmo, Cash App. Row 2: Check, Card, Cash.
   out.sort((x, y) => order.indexOf(x.k) - order.indexOf(y.k));
   return tiles ? out.map(w => ({ ...w, v: w.v.replace(/\.$/, '') })) : out;
 }
