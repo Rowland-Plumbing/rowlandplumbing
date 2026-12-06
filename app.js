@@ -3430,7 +3430,7 @@ function settings() {
     <div class="list">
       ${setRow('setacct', '👤', 'Account', esc(m.name || 'Your name') + ' · ' + esc(roleOf(m)))}
       ${setRow('setlook', '🎨', 'Appearance', (SIMPLE() ? 'Simple' : 'Detailed') + ' view · ' + (THEMES.find(t => t[0] === themePref()) || THEMES[0])[1] + ' theme')}
-      ${SB.client && !window.claude ? setRow('pushsheet', '🔔', 'Notifications', pushReady() && Notification.permission === 'granted' ? 'On for this phone' : 'Off for this phone') : ''}
+      ${SB.client && !window.claude ? setRow('pushsheet', '🔔', 'Notifications', pushOnNow() ? 'On for this phone' : 'Off for this phone') : ''}
     </div>
     ${owner ? `<h3 class="subh">Business</h3><div class="list">
       ${setRow('setbiz', '🏢', 'Business Info', 'Name, phone, email, website, license')}
@@ -4337,6 +4337,9 @@ function setTodoDone(t, done) {
    Supabase sends them: the notify function, run every morning and every 15 minutes. */
 const VAPID_PUB = 'BNfLtzjTA_RKDvGN2_1CsTdYzJ6VyWj53RuhiRi1P_EeN9DkEtKoDLwCTLqXlQ_skcwyIZGz3-0h_O1KFrxVwXw';
 const PUSH = { state: '' };
+/* The phone keeps its permission after Turn Off (a web app can't take it back), so remember Off here. */
+const pushIsOff = () => { try { return localStorage.getItem('rp-push-off') === '1'; } catch (e) { return false; } };
+const pushOnNow = () => pushReady() && Notification.permission === 'granted' && !pushIsOff();
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -4345,12 +4348,12 @@ const PUSH_PREFS_DEF = { jobs: true, tasks: true, invoices: true, estimates: tru
 const pushPrefs = () => { try { return { ...PUSH_PREFS_DEF, ...JSON.parse(localStorage.getItem('rp-push-prefs') || '{}') }; } catch (e) { return { ...PUSH_PREFS_DEF }; } };
 function pushPrompt() {
   if (!SB.client || !SB.session || window.claude || pushDismissed()) return '';
-  if (pushReady() && Notification.permission === 'granted') return `<p class="hint">Notifications are on for this phone. <button class="link" data-act="pushsheet">Notification settings</button></p>`;
+  if (pushOnNow()) return `<p class="hint">Notifications are on for this phone. <button class="link" data-act="pushsheet">Notification settings</button></p>`;
   return `<p class="hint">Get a pop-up alert for new tasks, today's jobs${isStaff() ? ' and invoices due' : ''}. <button class="link" data-act="pushsheet">Turn on notifications</button></p>`;
 }
 function pushSheet() {
   openSheet(() => {
-    const p = pushPrefs(), granted = pushReady() && Notification.permission === 'granted', denied = pushReady() && Notification.permission === 'denied';
+    const p = pushPrefs(), granted = pushOnNow(), denied = pushReady() && Notification.permission === 'denied';
     const step = isIOS() && !isStandalone() ? `<div class="box"><h3>First, add the app to your Home Screen</h3><ol class="steps"><li>In Safari, tap the Share button (the square with the arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Close Safari and open <b>RP Management</b> from the Home Screen icon.</li><li>Come back here and tap Turn On.</li></ol><p class="hint">iPhones only allow notifications from apps on the Home Screen, not from a Safari tab.</p></div>` : '';
     const box = (k, label, sub, show = true) => show ? `<label class="nprow"><input type="checkbox" data-change="pushpref" data-k="${k}"${p[k] ? ' checked' : ''}><span class="grow"><span class="t">${label}</span><span class="s">${sub}</span></span></label>` : '';
     return sheetHead('Notifications') + `<div class="sb">
@@ -4374,6 +4377,8 @@ async function pushSave(sub) {
   /* A phone can get a new address after an update. Drop its old one so alerts don't arrive twice. */
   const prev = localStorage.getItem('rp-push-ep');
   if (prev && prev !== sub.endpoint) await SB.client.from('push_subs').delete().eq('endpoint', prev);
+  /* Only one saved address per person per phone, so an alert can't arrive twice. */
+  await SB.client.from('push_subs').delete().eq('user_id', SB.session.user.id).eq('ua', navigator.userAgent.slice(0, 150)).neq('endpoint', sub.endpoint);
   localStorage.setItem('rp-push-ep', sub.endpoint);
   const { error } = await SB.client.from('push_subs').upsert({ endpoint: sub.endpoint, user_id: SB.session.user.id, member_id: meId(), sub: sub.toJSON(), prefs: pushPrefs(), ua: navigator.userAgent.slice(0, 150), updated_at: new Date().toISOString() });
   return error;
@@ -4381,6 +4386,7 @@ async function pushSave(sub) {
 async function pushOn() {
   if (!pushReady()) return toast(isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.');
   const perm = await Notification.requestPermission();
+  if (perm === 'granted') try { localStorage.removeItem('rp-push-off'); } catch (e) { /* ok */ }
   if (perm !== 'granted') { PUSH.state = 'Notifications were not allowed. You can turn them on in your phone’s Settings.'; refreshSheet(); return; }
   try {
     const reg = await navigator.serviceWorker.ready;
@@ -4392,11 +4398,19 @@ async function pushOn() {
   render(); refreshSheet();
 }
 async function pushOff() {
-  try { const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) { await SB.client.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); } } catch (e) { /* already off */ }
+  try { localStorage.setItem('rp-push-off', '1'); } catch (e) { /* ok */ }
+  try {
+    /* Remove every saved address for this person on this phone, then stop the phone's subscription. */
+    const prev = localStorage.getItem('rp-push-ep'); if (prev) await SB.client.from('push_subs').delete().eq('endpoint', prev);
+    await SB.client.from('push_subs').delete().eq('user_id', SB.session.user.id).eq('ua', navigator.userAgent.slice(0, 150));
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub) { await SB.client.from('push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+    localStorage.removeItem('rp-push-ep');
+  } catch (e) { /* already off */ }
   PUSH.state = 'Notifications are off for this phone.'; render(); refreshSheet();
 }
 async function pushPrefsSync() {
-  try { if (!pushReady() || Notification.permission !== 'granted') return; const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await pushSave(sub); } catch (e) { /* next time */ }
+  try { if (!pushOnNow()) return; const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await pushSave(sub); } catch (e) { /* next time */ }
 }
 function notifyPush(body) {
   if (!SB.client || !SB.session) return;
