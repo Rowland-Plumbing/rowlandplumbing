@@ -136,16 +136,16 @@ function pump() {
 async function send(path) {
   FLYING.add(path);
   const data = PEND.get(path);
-  let ok = false, fatal = '';
+  let ok = false, fatal = '', lastErr = '';
   for (let i = 0; i < 4 && !ok && !fatal && DB; i++) {
     try { const ref = DB.doc(path); if (data === null) await ref.delete(); else await ref.set(data); ok = true; }
-    catch (e) { const code = e && e.code; if (FATAL.includes(code)) fatal = code; else await sleep(500 * (i + 1) + Math.random() * 400); }
+    catch (e) { const code = e && e.code; lastErr = (e && (e.message || code)) || ''; if (FATAL.includes(code)) fatal = code; else await sleep(500 * (i + 1) + Math.random() * 400); }
   }
   FLYING.delete(path);
   if (PEND.get(path) === data) PEND.delete(path);
   if (fatal === 'quota_exceeded') toast('Storage is full. Delete old records to make room.');
   else if (fatal && canWrite !== true) { setReadOnly(); return; }
-  else if (fatal || !ok) toast('Couldn’t save that change. Check your connection and try again.');
+  else if (fatal || !ok) { SYNC_ERR = lastErr || SYNC_ERR; console.log('RP save failed:', path, lastErr); toast(/JWT|token|expired|auth/i.test(lastErr) ? 'You were signed out. Close and reopen the app, then sign in again.' : `Couldn’t save that change${lastErr ? ` (${lastErr.slice(0, 80)})` : ''}. Check your connection and try again.`); }
   syncLabel(); pump();
 }
 function setReadOnly() {
@@ -439,6 +439,7 @@ function payHandles() {
 const SIMPLE = () => S.cfg.simple !== false;
 const viewHint = () => (SIMPLE() ? 'Simple hides the extras most days don’t need: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.' : 'Detailed shows everything: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.') + ' Nothing is deleted when you switch.';
 function render() {
+  if (selBusy($('#view'))) return;
   document.body.classList.toggle('simple', SIMPLE());
   document.body.classList.toggle('crewview', !isOwner());
   document.body.classList.toggle('lockedout', removedMe());
@@ -717,9 +718,16 @@ function openSheet(renderFn, opts = {}) {
 }
 /* Repaint a live sheet after data changes, keeping what the person is typing. */
 function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); el.scrollTop = y; } }
+/* A <select> whose picker is open would be thrown away by a repaint, losing the choice. Hold repaints until it closes. */
+let SEL_OPEN = null, SEL_PEND = false;
+const selBusy = root => { if (!SEL_OPEN || !SEL_OPEN.isConnected || !root || !root.contains(SEL_OPEN)) return false; SEL_PEND = true; return true; };
+document.addEventListener('focusin', e => { if (e.target && e.target.tagName === 'SELECT') SEL_OPEN = e.target; }, true);
+const selDone = e => { if (!SEL_OPEN || e.target !== SEL_OPEN) return; SEL_OPEN = null; if (SEL_PEND) { SEL_PEND = false; setTimeout(() => { render(); refreshSheet(); }, 0); } };
+document.addEventListener('change', selDone, true); document.addEventListener('focusout', selDone, true);
 function refreshSheet() {
   const top = STACK[STACK.length - 1];
   if (!top || !top.live) return;
+  if (selBusy($('#sheet'))) return;
   const el = $('#sheet'), y = el.scrollTop, focus = keepFocus(el), kept = {};
   $$('[data-keep]', el).forEach(i => { kept[i.id] = i.value; });
   el.innerHTML = top.render();
@@ -2858,7 +2866,7 @@ function authHTML() {
   const up = AUTH.mode === 'up', inv = AUTH.invite, c = S.cfg;
   if (AUTH.mode === 'reset') return `<div class="auth-in"><div class="auth-logo"><img src="${LOGO}" alt="Rowland Plumbing"></div><h1>Set a new password</h1>
     ${AUTH.err ? `<p class="cerr" role="alert">${esc(AUTH.err)}</p>` : ''}
-    <form id="authform" class="auth-form" novalidate><div class="f"><label for="authpass">New password</label><span class="passbox"><input id="authpass" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="passeye" data-act="passshow" aria-pressed="false" aria-label="Show password">Show</button></span></div>
+    <form id="authform" class="auth-form" method="post" action="#" novalidate><input type="email" name="email" autocomplete="username" value="${esc(AUTH.email)}" readonly tabindex="-1" aria-hidden="true" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"><p>${AUTH.email ? `For ${esc(AUTH.email)}. ` : ''}Your phone can save the new password for next time.</p><div class="f"><label for="authpass">New password</label><span class="passbox"><input id="authpass" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="passeye" data-act="passshow" aria-pressed="false" aria-label="Show password">Show</button></span></div>
     <button type="submit" class="btn p big">Save Password</button></form></div>`;
   return `<div class="auth-in">
     <div class="auth-logo"><img src="${LOGO}" alt="Rowland Plumbing"></div>
@@ -2866,10 +2874,10 @@ function authHTML() {
     ${inv ? `<p class="cnote"><b>You’re invited to join ${esc(c.company)}${inv.role ? ' as ' + esc(inv.role) : ''}.</b> ${up ? 'Create your account to join the team.' : 'Sign in, or create an account, to join.'}</p>`
       : `<p>${up ? 'Everyone on the team uses their own email and password.' : 'Sign in to see your jobs, invoices and stock.'}</p>`}
     ${AUTH.msg ? `<p class="cnote">${esc(AUTH.msg)}</p>` : ''}${AUTH.err ? `<p class="cerr" role="alert">${esc(AUTH.err)}</p>` : ''}
-    <form id="authform" class="auth-form" novalidate>
+    <form id="authform" class="auth-form" method="post" action="#" novalidate>
       ${up ? `<div class="f"><label for="authname">Your name</label><input id="authname" autocomplete="name" value="${esc(inv ? inv.name : '')}" placeholder="First and last name"></div>` : ''}
-      <div class="f"><label for="authemail">Email</label><input id="authemail" type="email" inputmode="email" autocapitalize="off" autocomplete="username" value="${esc(AUTH.email)}" placeholder="name@example.com"></div>
-      <div class="f"><label for="authpass">Password</label><span class="passbox"><input id="authpass" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'At least 8 characters' : ''}"><button type="button" class="passeye" data-act="passshow" aria-pressed="false" aria-label="Show password">Show</button></span></div>
+      <div class="f"><label for="authemail">Email</label><input id="authemail" name="email" type="email" inputmode="email" autocapitalize="off" autocomplete="username" value="${esc(AUTH.email)}" placeholder="name@example.com"></div>
+      <div class="f"><label for="authpass">Password</label><span class="passbox"><input id="authpass" name="password" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'At least 8 characters' : ''}"><button type="button" class="passeye" data-act="passshow" aria-pressed="false" aria-label="Show password">Show</button></span></div>
       <div class="authseg" role="group" aria-label="What would you like to do?"><button type="button" data-act="authmode" data-m="up" aria-pressed="${up}">Create account</button><button type="button" data-act="authmode" data-m="in" aria-pressed="${!up}">Sign in</button></div>
       <button type="submit" class="btn p big">${up ? 'Create account' : 'Sign in'}</button>
     </form>
@@ -3068,14 +3076,42 @@ function clockCard() {
     <div class="list">${crewP().map(p => { const o = openPunch(p.id), b = openBreak(o); return `<div class="row"><button class="grow plain" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${b ? ' <span class="pill unpaid">Break</span>' : o ? ' <span class="pill paid">On</span>' : ''}</span><span class="s">${esc(clockState(p.id))} · ${fmtHM(cardHrs(p.id).day)} today</span></button>
       <span class="rowbtns">${clockBtns(p.id, false)}</span></div>`; }).join('')}</div></section>`;
 }
+const TC = { per: 'week' };
+const TC_PERIODS = { day: 'Today', week: 'This week', lastweek: 'Last week', month: 'This month', lastmonth: 'Last month', pay: 'This pay period', lastpay: 'Last pay period' };
+function tcRange(k) {
+  const st = periodStarts(), d = new Date(st.day), now = Date.now() + 1;
+  if (k === 'day') return [st.day, now];
+  if (k === 'week') return [st.week, now];
+  if (k === 'lastweek') return [st.week - 7 * DAY_MS, st.week];
+  if (k === 'month') return [st.month, now];
+  if (k === 'lastmonth') return [new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime(), st.month];
+  const per = payPeriod(k === 'pay' ? 0 : -1); return [per.from, per.to];
+}
+/* Today's shifts for one person, as "7:02 AM to 3:30 PM, 30 min break". */
+const todayShifts = who => punches().filter(x => x.who === who && msOf(x.in) >= periodStarts().day).sort((a, b) => msOf(a.in) - msOf(b.in))
+  .map(x => { const bm = breakMins(x), b = openBreak(x); return `${clockTime(x.in)} to ${x.out ? clockTime(x.out) : b ? 'now (on break)' : 'now'}${bm ? `, ${bm} min break` : ''}`; });
+const tcStatus = who => { const o = openPunch(who), b = openBreak(o); return b ? ['unpaid', 'On break'] : o ? ['paid', 'Working'] : doneToday(who) ? ['', 'Clocked out'] : ['void', 'Not in today']; };
+function timeEntryRows(k) {
+  const [a, b] = tcRange(k), ids = new Set(crewP().map(p => p.id).concat(team().map(m => m.id)));
+  return punches().filter(x => ids.has(x.who) && msOf(x.in) < b && (x.out ? msOf(x.out) : Date.now()) > a).sort((x, y) => msOf(x.in) - msOf(y.in))
+    .map(x => { const p = personById(x.who) || { name: 'Unknown' }, bm = breakMins(x), hrs = workedMs(x, 0, Infinity) / 36e5;
+      return [p.name, usDate(ymd(new Date(x.in))), clockTime(x.in), x.out ? clockTime(x.out) : '', bm, r2(hrs), x.out ? 'Done' : openBreak(x) ? 'On break' : 'Working', x.edited ? 'Yes' : '']; });
+}
 function timeCards() {
-  openSheet(() => sheetHead('Time Cards and Payroll') + `<div class="sb">
-    ${payrollBox(0)}
+  openSheet(() => {
+    const crew = crewP();
+    return sheetHead('Crew Time Cards') + `<div class="sb">
+    <div class="box"><h3>Right now</h3><div class="list">${crew.map(p => { const [cl, st] = tcStatus(p.id), sh = todayShifts(p.id); return `<button class="row" data-act="person" data-id="${esc(p.id)}"><span class="grow"><span class="t">${esc(p.name)} <span class="pill ${cl}">${st}</span></span>${sh.map(t => `<span class="s">${esc(t)}</span>`).join('') || '<span class="s">No time today</span>'}</span><span class="rt num"><b>${fmtHM(cardHrs(p.id).day)}</b><span class="s">today</span></span></button>`; }).join('') || '<p class="hint">No crew members yet.</p>'}</div></div>
     <div class="box"><h3>Hours</h3><p class="hint">Breaks are taken out. Weeks start Monday.</p>
     <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
-    ${crewP().map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
+    ${crew.map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(p.role)}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
+    <div class="box"><h3>Download time entries</h3><div class="f"><label for="tcper">Period</label><select id="tcper" data-change="tcper">${options(Object.entries(TC_PERIODS), TC.per)}</select></div>
+      <p class="hint">${plural(timeEntryRows(TC.per).length, 'shift')}: name, date, clock in, clock out, break minutes, hours worked and status, for every crew member.</p>
+      ${canDL() ? '<div class="acts"><button class="btn p" data-act="tccsv">Download (CSV)</button></div>' : `<p class="hint">${NO_PDF}</p>`}</div>
+    ${payrollBox(0)}
     ${payrollBox(-1)}
-    <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Add Crew Member</button></div></div>`, { live: true });
+    <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Add Crew Member</button></div></div>`;
+  }, { live: true });
 }
 function personSheet(id) {
   openSheet(() => {
@@ -3223,6 +3259,7 @@ const A = {
   punchedit: el => punchForm(el.dataset.who, el.dataset.id),
   person: el => { if (!isOwner() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
   timecards: () => { if (isOwner()) timeCards(); },
+  tccsv: el => { if (isOwner()) download(el, async () => csvBlob([['Name', 'Date', 'Clock in', 'Clock out', 'Break minutes', 'Hours worked', 'Status', 'Edited by owner'], ...timeEntryRows(TC.per)]), `Time-entries-${TC_PERIODS[TC.per].replace(/\s+/g, '-')}-${today()}.csv`); },
   delpunch: el => { if (!isOwner() || !sure(el, 'Tap again to delete')) return; drop('punches', el.dataset.id); back(); repaintTop(); render(); toast('Time entry deleted.'); },
   previewas: el => { if (!isOwner()) return; setMe(el.dataset.id); try { sessionStorage.setItem(PREV_KEY, '1'); } catch (e) { /* ok */ } closeSheet(); go('home'); render(); },
   previewend: () => { try { sessionStorage.removeItem(PREV_KEY); } catch (e) { /* ok */ } setMe('owner'); render(); toast('Back to the owner view.'); },
@@ -3738,16 +3775,19 @@ async function startSupabase() {
   const sb = SB.client = window.supabase.createClient(SUPA.url, SUPA.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   if (AUTH.invite) try { localStorage.setItem(INVITE_KEY, JSON.stringify(AUTH.invite)); } catch (e) { /* ok */ }
   sb.auth.onAuthStateChange((ev, session) => {
-    if (ev === 'PASSWORD_RECOVERY') { AUTH.mode = 'reset'; AUTH.err = ''; AUTH.msg = ''; showAuth(true); }
+    if (ev === 'PASSWORD_RECOVERY') { AUTH.mode = 'reset'; AUTH.recover = true; AUTH.err = ''; AUTH.msg = ''; SB.session = session; showAuth(true); }
     if (ev === 'SIGNED_OUT') { SB.session = null; SB.me = null; location.reload(); }
   });
   const { data } = await sb.auth.getSession();
   SB.session = data && data.session;
+  if (AUTH.recover) { AUTH.mode = 'reset'; AUTH.email = (SB.session && SB.session.user && SB.session.user.email) || AUTH.email; showAuth(true); try { history.replaceState(null, '', location.pathname); } catch (e) { /* ok */ } return; }
   if (!SB.session) { AUTH.mode = AUTH.invite ? 'up' : 'in'; showAuth(true); return; }
   enterSupabase();
 }
 /* Signed in: find (or create) this person's membership, then open the shared data. */
 async function enterSupabase() {
+  if (AUTH.recover) return;   // a reset link signs in only to set a new password
+  if (SB.entered) { showAuth(false); return; }
   const sb = SB.client, user = SB.session.user;
   let { data: row } = await sb.from('members').select('*').eq('user_id', user.id).maybeSingle();
   if (!row) {
@@ -3766,7 +3806,7 @@ async function enterSupabase() {
     const { data: ms } = await sb.from('members').select('member_id,status,email');
     (ms || []).forEach(m => { const t = TEAM_DOC.list.find(x => x.id === m.member_id); if (t) { t.status = m.status === 'removed' ? 'removed' : 'joined'; t.email = m.email; } });
   }
-  canWrite = true; readOnly = false; startCloud(db);
+  canWrite = true; readOnly = false; SB.entered = true; startCloud(db);
 }
 async function syncMember(m) {
   if (!SB.client || !isOwner()) return;
@@ -3781,7 +3821,7 @@ async function supaAuth(mode, email, pass, name) {
     if (!data.session) return { msg: `Almost done. We sent a link to ${email}. Open it to confirm your email, then sign in here.` };
     SB.session = data.session; enterSupabase(); return {};
   }
-  if (mode === 'reset') { const { error } = await sb.auth.updateUser({ password: pass }); if (error) return { err: error.message }; AUTH.mode = 'in'; const { data } = await sb.auth.getSession(); SB.session = data.session; enterSupabase(); return {}; }
+  if (mode === 'reset') { const { error } = await sb.auth.updateUser({ password: pass }); if (error) return { err: /same|different/i.test(error.message) ? 'Pick a password you haven’t used here before.' : error.message }; AUTH.mode = 'in'; AUTH.recover = false; toast('Password saved. You’re signed in.'); const { data } = await sb.auth.getSession(); SB.session = data.session; enterSupabase(); return {}; }
   const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
   if (error) return { err: /invalid/i.test(error.message) ? 'That email and password don’t match.' : /confirm/i.test(error.message) ? 'Confirm your email first. Check your inbox for the link.' : error.message };
   SB.session = data.session; enterSupabase(); return {};
@@ -3798,6 +3838,7 @@ Object.assign(A, {
 Object.assign(C, {
   bkyear: el => { BK.year = +el.value; refreshSheet(); },
   qbnew: el => { QB.onlyNew = el.checked; refreshSheet(); },
+  tcper: el => { TC.per = el.value; refreshSheet(); },
   excat: el => { const h = $('#excathint'); if (h) h.textContent = (EXP_CATS.find(c => c[0] === el.value) || [])[2] || ''; },
   paycalc: () => payCalc(),
   bankcat: el => { const x = BANK.rows && BANK.rows[+el.dataset.i]; if (x) { x.cat = el.value; bankTally(); } },
@@ -3866,7 +3907,9 @@ function startCloud(db) {
   if (!SB.client || isOwner()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }))); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
   if (SB.client && isOwner()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
 }
+window.addEventListener('hashchange', () => { if (/type=recovery/.test(location.hash)) location.reload(); });
 async function start() {
+  if (/type=recovery/.test(location.hash + location.search)) { AUTH.mode = 'reset'; AUTH.recover = true; }   // a password reset link
   $('#mark').src = window.RP_MARK;
   AUTH.invite = readInvite(); if (AUTH.invite) { AUTH.mode = 'up'; setTimeout(() => showAuth(true), 0); }
   const h = location.hash.slice(1); if (TABS.includes(h)) UI.tab = h;
