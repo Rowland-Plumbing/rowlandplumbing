@@ -1402,7 +1402,7 @@ function docModel(v) {
     meta: [v.num ? numTxt(v.num) : '', `Date: ${fmtLong(v.date)}`, q ? `Valid until: ${fmtLong(v.due)}` : isVoid ? 'VOID' : paidFull ? `Paid: ${fmtLong(v.paidOn || v.date)}` : `Due: ${fmtLong(v.due)}`].filter(Boolean),
     party: [j.customer || '', cust.address || j.address || '', cust.email || ''].filter(Boolean),
     balLabel: q ? 'Estimate total' : isVoid ? 'Voided' : paidFull ? 'Paid in full' : 'Balance due', balValue: q || paidFull ? usd(t.total) : isVoid ? usd(0) : usd(t.balance),
-    terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), sig: v.sig && safeImg(v.sig.data) ? v.sig : null, tiles: payWays(c, v.num, true),
+    terms: (c.quoteTerms || '').trim(), privacy: (c.privacy == null ? PRIVACY : c.privacy).trim(), payNote: (c.payNote || '').trim(), tiles: payWays(c, v.num, true),
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
     foot: [c.legal && c.legal !== c.company ? `${c.legal} dba ${c.company}` : c.company, c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
@@ -2480,27 +2480,6 @@ async function restockPDF() {
   return doc.output('blob');
 }
 
-/* ================= customer signature on a quote ================= */
-const SIG = { on: false, drawn: false };
-function sigCtx() { const cv = $('#sigpad'); if (!cv) return null; const cx = cv.getContext('2d'); cx.lineWidth = 4; cx.lineCap = 'round'; cx.lineJoin = 'round'; cx.strokeStyle = '#141a2b'; return cx; }
-function sigPoint(e) { const cv = $('#sigpad'), r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
-function signSheet(id) {
-  SIG.on = false; SIG.drawn = false;
-  openSheet(() => {
-    const v = invById(id); if (!v || !isQuote(v)) return gone('Quote');
-    const j = jobById(v.jobId) || {};
-    return sheetHead('Sign to accept') + `<div class="sb">
-      <div class="box"><div><b style="font-size:17px">${esc(j.title || 'Estimate')}</b><div class="hint">${esc(S.cfg.company)} estimate${v.num ? ' ' + esc(numTxt(v.num)) : ''} · good until ${esc(fmtLong(v.due))}</div></div>
-        <div class="tot"><div class="g"><span>Estimate total</span><span class="num">${usd(invTotals(v).total)}</span></div></div>
-        <p>I accept this estimate and authorize the work described.</p></div>
-      <div class="f"><label for="signame">Printed name</label><input id="signame" value="${esc((v.sig && v.sig.name) || j.customer || '')}" autocomplete="off"></div>
-      ${(v.options || []).length ? `<div class="f"><label for="sigopt">Option chosen</label><select id="sigopt">${options(v.options.map(o => [o.id, `${o.name} · ${usd(invTotals(v).total + num(o.amount))}`]), '')}</select></div>` : ''}
-      <div class="f"><span class="lab">Sign with a finger in the box</span><canvas id="sigpad" class="sigpad" width="680" height="300" aria-label="Signature box"></canvas></div>
-      <div class="acts"><button class="btn" data-act="sigclear">Clear</button><span class="grow"></span><button class="btn" data-act="sigsave" data-id="${esc(id)}">Save signature</button><button class="btn p" data-act="sigsave" data-id="${esc(id)}" data-approve="1">Sign and approve</button></div>
-      <p class="hint">The signature prints on the estimate PDF with the name and today’s date. Sign and approve also turns the estimate into the invoice.</p>
-    </div>`;
-  }, { form: true });
-}
 function approveQuote(v, optId) {
   const j = jobById(v.jobId), was = v.num, o = (v.options || []).find(x => x.id === optId);
   if (o) { v.fees = (v.fees || []).concat({ id: uid(), name: o.name, amount: num(o.amount) }); v.chosen = o.name; }
@@ -3832,7 +3811,7 @@ function setAbout() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'delstore', 'convertquote', 'archdel', 'impgo', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'delstore', 'convertquote', 'archdel', 'impgo', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
@@ -3866,20 +3845,10 @@ const A = {
     if ((v.options || []).length && !el.dataset.o) return;
     approveQuote(v, el.dataset.o); render(); refreshSheet(); toast(`Converted. It’s now invoice ${numTxt(v.num)}, ready to send.`);
   },
-  signquote: el => signSheet(el.dataset.id),
   qapprove: el => { const v = S.invoices.find(x => x.id === el.dataset.id); if (!v) return; const yes = el.dataset.v === 'yes';
     v.approved = v.approved === yes ? undefined : yes; if (v.approved === undefined) delete v.approved; else v.approvedOn = today();
     logInv(v, v.approved === true ? 'Marked approved' : v.approved === false ? 'Marked not approved' : 'Approval cleared'); put('invoices', v); refreshSheet(); render();
     toast(v.approved === true ? 'Estimate marked Approved.' : v.approved === false ? 'Estimate marked Not Approved.' : 'Approval cleared.'); },
-  sigclear: () => { const cv = $('#sigpad'); if (cv) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); SIG.drawn = false; },
-  sigsave: el => {
-    const v = invById(el.dataset.id), cv = $('#sigpad'); if (!v || !cv) return;
-    if (!SIG.drawn) { toast('Sign in the box first.'); return; }
-    v.sig = { data: cv.toDataURL('image/png'), name: $('#signame').value.trim(), date: today() };
-    logInv(v, `Signed by ${v.sig.name || 'the customer'}`);
-    if (el.dataset.approve) approveQuote(v, ($('#sigopt') || {}).value); else put('invoices', v);
-    back(); toast(el.dataset.approve ? `Signed and approved. It’s now invoice ${numTxt(v.num)}.` : 'Signature saved on the estimate.');
-  },
   addpay: el => {
     const v = invById(el.dataset.id), amt = r2($('#payamt').value); if (!v) return;
     if (amt <= 0) { toast('Enter the amount paid.'); $('#payamt').focus(); return; }
@@ -4434,9 +4403,6 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.pkq || e.target.dataset.pkv) && !PK[e.target.dataset.pkq || e.target.dataset.pkv].inline) e.preventDefault();
 });
 /* Drawing in the signature box. */
-document.addEventListener('pointerdown', e => { if (e.target.id !== 'sigpad') return; e.preventDefault(); const cx = sigCtx(), [x, y] = sigPoint(e); SIG.on = true; SIG.drawn = true; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(x + 0.1, y + 0.1); cx.stroke(); try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } });
-document.addEventListener('pointermove', e => { if (!SIG.on || e.target.id !== 'sigpad') return; e.preventDefault(); const cx = sigCtx(), [x, y] = sigPoint(e); cx.lineTo(x, y); cx.stroke(); cx.beginPath(); cx.moveTo(x, y); });
-['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { SIG.on = false; }));
 $('#scrim').addEventListener('click', e => { const top = STACK[STACK.length - 1]; if (e.target.id === 'scrim' && top && !top.form) closeSheet(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== UI.tab) { UI.tab = h; render(); } });
 
