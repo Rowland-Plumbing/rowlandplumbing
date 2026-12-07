@@ -2080,6 +2080,7 @@ function saveContact(c) {
 function custForm(id) {
   const ex = id && custById(id), c = ex || { id: '', name: '', phone: '', email: '', address: '', notes: '' }, saved = ex && !ex.virtual;
   openSheet(() => sheetHead(ex ? 'Edit customer' : 'New customer') + `<form class="sb" id="custform" data-id="${esc(c.id)}">
+    ${!ex && 'contacts' in navigator && navigator.contacts.select ? '<button type="button" class="btn wide" data-act="custpick">Fill from iPhone Contacts</button>' : ''}
     <div class="f"><label for="cname">Name <b>*</b></label><input id="cname" required maxlength="80" value="${esc(c.name)}" autocomplete="off"></div>
     <div class="two stack"><div class="f"><label for="cphone">Phone</label><input id="cphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}" autocomplete="off"></div><div class="f"><label for="cemail">Email</label><input id="cemail" type="email" value="${esc(c.email)}" autocomplete="off"></div></div>
     <div class="f"><label for="caddr">Main address</label><input id="caddr" value="${esc(c.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
@@ -3869,6 +3870,9 @@ const A = {
   savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
   importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
   impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
+  custpick: async () => { try { const g = (await navigator.contacts.select(['name', 'tel', 'email', 'address'], { multiple: false }))[0]; if (!g) return; const a = (g.address || [])[0] || {}, set = (id, v) => { if (v) $(id).value = v; };
+    set('#cname', (g.name || [])[0]); set('#cphone', fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0]); set('#cemail', (g.email || [])[0]);
+    set('#caddr', [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')); } catch (e) { /* closed */ } },
   imppicker: async () => { try { const got = await navigator.contacts.select(['name', 'tel', 'email', 'address'], { multiple: true }); impLoad(got.map(g => { const a = (g.address || [])[0] || {}; return { name: (g.name || [])[0] || '', phone: fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0] || '', email: (g.email || [])[0] || '', address: [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '), notes: '' }; }).filter(c => c.name)); } catch (e) { /* closed */ } },
   impgo: () => { if (!isStaff()) return; let n = 0; const had = IMP.list.map(c => !!custDupe(c)), names = new Set(S.customers.map(c => nameKey(c.name))); [...IMP.pick].sort((a, b) => a - b).forEach(i => { const c = IMP.list[i]; if (!c || had[i] || names.has(nameKey(c.name))) return; names.add(nameKey(c.name)); put('customers', { id: uid(), ts: Date.now(), ...c }); n++; }); IMP.list = []; IMP.pick = new Set(); back(); render(); toast(n ? `${plural(n, 'customer')} added.` : 'Those were already customers.'); },
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
