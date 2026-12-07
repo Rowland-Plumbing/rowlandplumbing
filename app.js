@@ -346,7 +346,7 @@ function addStock(locId, it, qty) {
 function buy(locId, it, qty) {
   if (!locId || !locById(locId)) { toast('Create an inventory first, then add purchases to it.'); return false; }
   addStock(locId, it, qty);
-  toast(`Added ${qty} ${it.unit || ''} to ${locName(locId)}.`);
+  toast(`Added ${qty}${it.unit && it.unit !== 'ea' ? ' ' + it.unit : ''} to ${locName(locId)}.`);
   return true;
 }
 /* Take a job's unused materials out of inventory, from the job's own location first. */
@@ -852,7 +852,7 @@ function serviceForm(id) {
 function svcTasksHTML() {
   if (!SVC.tasks.length) return '<p class="hint">No tasks yet.</p>';
   const hrs = SVC.tasks.reduce((a, t) => a + num(t.hrs), 0);
-  return SVC.tasks.map(t => `<div class="srow"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(unitVal(t))}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="${unitOf(t) === 'h' ? 'Hours' : 'Minutes'} for ${esc(t.name)}">${unitBtn('svctaskunit', unitOf(t), ` data-t="${esc(t.id)}"`)}<button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${durTxt(hrs)} in all. Type the time right in the list, and tap Min or Hr to switch.</p>`;
+  return SVC.tasks.map(t => `<div class="srow"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(unitVal(t))}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="${unitOf(t) === 'h' ? 'Hours' : 'Minutes'} for ${esc(t.name)}">${unitBtn('svctaskunit', unitOf(t), ` data-t="${esc(t.id)}"`)}<button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${durTxt(hrs)} in all.</p>`;
 }
 function svcMatsHTML() {
   if (!SVC.mats.length) return '<p class="hint">No materials yet.</p>';
@@ -1083,7 +1083,7 @@ function jobDoneBtn(j, invs, billed) {
   const id = esc(j.id), live = j.status !== 'done' && j.status !== 'cancelled', paid = invs.some(v => !isQuote(v) && v.status === 'paid');
   if (!isStaff()) return live ? `<button class="btn ok big wide" data-act="completeinv" data-id="${id}">Mark Job Complete</button>` : '';
   if (live && paid) return `<button class="btn ok big wide" data-act="completeclose" data-id="${id}">Complete and Close</button>`;
-  if (live) return `<button class="btn ok big wide" data-act="completeinv" data-id="${id}">${invs.some(v => isQuote(v) && v.status !== 'void') && !billed ? 'Complete and Convert Estimate' : 'Complete and Invoice'}</button>`;
+  if (live) return `<button class="btn ok big wide" data-act="completeinv" data-id="${id}">Complete and Invoice</button>`;
   if (invs.some(v => !isQuote(v) && v.status === 'unpaid')) return '';
   return j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${id}">Create and Send Invoice</button>` : '';
 }
@@ -1130,19 +1130,19 @@ function jobSheet(id) {
 function billBox(j, invs) {
   const id = esc(j.id), est = invs.find(v => isQuote(v) && v.status !== 'void'), inv = invs.find(v => !isQuote(v) && v.status !== 'void');
   const done = j.status === 'done', paid = inv && inv.status === 'paid';
-  const steps = [['Estimate', est || (inv && inv.quoteNum) ? 'ok' : inv ? 'skip' : 'now'], ['Job done', done ? 'ok' : est || inv ? 'now' : ''], ['Invoice', inv ? 'ok' : done || est ? 'now' : ''], ['Paid', paid ? 'ok' : inv ? 'now' : '']];
+  const steps = [['Estimate', est || (inv && inv.quoteNum) ? 'ok' : inv ? 'skip' : 'now'], ['Work', done ? 'ok' : est || inv ? 'now' : ''], ['Invoice', inv ? 'ok' : done || est ? 'now' : ''], ['Paid', paid ? 'ok' : inv ? 'now' : '']];
   let first = false; const bar = steps.map(([t, st]) => { const cls = st === 'now' && !first ? (first = true, 'now') : st === 'now' ? '' : st; return `<span class="bstep ${cls}">${st === 'skip' ? '<s>' + t + '</s>' : t}</span>`; }).join('');
   let next = '';
   if (inv) next = paid ? `<p class="hint">Paid in full${inv.paidOn ? ' ' + esc(fmtDay(inv.paidOn)) : ''}. ${done ? 'Nothing left to do.' : 'Tap Complete and Close at the bottom when the work is finished.'}</p>`
     : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(inv.id)}">${ICON.share}Send Invoice</button></div>
       <div class="acts jpay"><label class="hint" for="paymethod">Paid by</label><select id="paymethod" data-keep style="width:auto;flex:1 1 120px">${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select><button class="btn ok" data-act="payfull" data-id="${esc(inv.id)}">Mark Paid</button></div>`;
-  else if (est) next = est.qSent
-    ? `<p class="hint">Estimate sent ${esc(fmtDay(est.qSent))}. When the job is done, convert it to the invoice and send it for payment.</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button><button class="btn" data-act="shareinv" data-id="${esc(est.id)}">Send Estimate Again</button></div>`
+  else if (est) next = est.qSent || est.approved === true
+    ? `<p class="hint">${est.approved === true ? 'Estimate approved.' : `Estimate sent ${esc(fmtDay(est.qSent))}.`}</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button><button class="btn" data-act="shareinv" data-id="${esc(est.id)}">${est.qSent ? 'Send Estimate Again' : 'Send Estimate'}</button></div>`
     : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(est.id)}">${ICON.share}Send Estimate</button><button class="btn" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`;
   else next = `<div class="acts"><button class="btn p" data-act="newquote" data-job="${id}">${ICON.plus}Create Estimate</button><button class="btn" data-act="newinv" data-job="${id}">Invoice Without Estimate</button></div>`;
   return `<div class="box billbox"><h3>Estimate and invoice</h3><div class="bsteps">${bar}</div>
     ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : ''}${next}
-    ${invs.length ? `<p class="hint">Extra work? <button class="link" data-act="newquote" data-job="${id}">Add another estimate</button> or <button class="link" data-act="newinv" data-job="${id}">another invoice</button>.</p>` : ''}</div>`;
+    ${invs.length ? `<p class="hint">Extra work? <button class="link" data-act="newquote" data-job="${id}">New Estimate</button> · <button class="link" data-act="newinv" data-job="${id}">New Invoice</button></p>` : ''}</div>`;
 }
 /* Turn the job's estimate into its invoice, then open it ready to send. */
 function convertQuote(v) {
@@ -1244,15 +1244,15 @@ function invSheet(id) {
         || (v.status === 'paid' ? `<p class="hint">Marked paid ${esc(fmtDay(v.paidOn || v.date))}. <button class="link" data-act="invstatus" data-id="${e}" data-s="unpaid">Undo</button></p>` : '<p class="hint">No payments yet.</p>')}</div>
       ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
       <div class="f"><label for="paynote">Note</label><input id="paynote" data-keep placeholder="Check number, deposit, final payment" autocomplete="off"></div>
-      <div class="acts"><button class="btn p wide" data-act="sqtake" data-id="${e}">Take Card Payment in Square</button></div>
+      ${S.cfg.sqAppId ? `<div class="acts"><button class="btn p wide" data-act="sqtake" data-id="${e}">Take Card Payment in Square</button></div>` : ''}
       <div class="acts"><span class="grow"></span><button class="btn" data-act="addpay" data-id="${e}">Record part payment</button><button class="btn ok" data-act="payfull" data-id="${e}">Paid in full</button></div>
 ` : ''}
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
   return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">${sqStatus(v)}
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
-    ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`} Send a friendly reminder with the balance and ways to pay.</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
-    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
+    ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`}</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
+    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">Did the customer approve it?</span><span class="qapp" role="group" aria-label="Customer decision"><button class="btn sm${v.approved === true ? ' ok on' : ''}" data-act="qapprove" data-id="${e}" data-v="yes" aria-pressed="${v.approved === true}">Approved</button><button class="btn sm${v.approved === false ? ' d on' : ''}" data-act="qapprove" data-id="${e}" data-v="no" aria-pressed="${v.approved === false}">Not Approved</button></span>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
@@ -4180,7 +4180,7 @@ const C = {
     if (t.done && progress(j).pct === 100 && j.status !== 'done') toastUndo('All tasks done. Set the job to Completed to wrap it up.', undo);
     else if (undo) toastUndo('Task checked off.', undo);
   },
-  jobtemplate: el => { const j = jobById(el.dataset.id); if (!j || !el.value) return; const f = applyTemplate(j, el.value); put('jobs', j); toast(`Added ${f ? f.name : 'the service'}. Change anything you need for this job.`); refreshSheet(); },
+  jobtemplate: el => { const j = jobById(el.dataset.id); if (!j || !el.value) return; const f = applyTemplate(j, el.value); put('jobs', j); toast(`Added ${f ? f.name : 'the service'}.`); refreshSheet(); },
   jobcust: el => { const c = custById(el.value); if (!c) return; $('#jcust').value = c.name; $('#jphone').value = c.phone || ''; if (c.address && !$('#jaddr').value.trim()) $('#jaddr').value = c.address; },
   restockloc: el => { UI.restockLoc = el.value; refreshSheet(); },
   repperiod: el => { repRange(); REP.period = el.value; refreshSheet(); },
@@ -4206,7 +4206,7 @@ const C = {
       logBuy({ name: n.name, size: n.size, unit: n.unit, qty: q, loc }, 'job', n.jobs);
     } else {
       const i = itemById(k.slice(4)); if (!i) return;
-      i.qty = round(num(i.qty) + q); if (trackOf(i) === 'level') i.level = 'full'; extra(i); put('items', i); toast(trackOf(i) === 'level' ? `${i.name} marked Full.` : `Added ${q} ${i.unit || ''} to ${locName(i.loc)}.`);
+      i.qty = round(num(i.qty) + q); if (trackOf(i) === 'level') i.level = 'full'; extra(i); put('items', i); toast(trackOf(i) === 'level' ? `${i.name} marked Full.` : `Added ${q}${i.unit && i.unit !== 'ea' ? ' ' + i.unit : ''} to ${locName(i.loc)}.`);
       logBuy({ name: i.name, size: i.size, unit: i.unit, qty: q, loc: i.loc }, 'restock');
     }
     setTimeout(() => { refreshSheet(); render(); }, TICK_MS);
@@ -4337,7 +4337,7 @@ const F = {
     if (jc && em && !jc.email) { jc.email = em; put('customers', jc); }
     jobAuto(j);
     if (j.status === 'done') { j.doneOn = j.doneOn || today(); useMaterials(j); } else delete j.doneOn;
-    put('jobs', j); closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast(ex ? 'Job saved.' : isStaff() ? 'Job created. Next: create the estimate, or invoice without one.' : 'Job created.');
+    put('jobs', j); closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast('Job saved.');
   },
   invform: () => {
     readDraft();
@@ -4355,7 +4355,7 @@ const F = {
     if (!q && !DRAFT.sentOn) DRAFT.sentOn = today();
     logInv(DRAFT, !old ? (q ? 'Estimate created' : 'Invoice created') : !q ? `Edited after sending, total ${usd(invTotals(old).total)} to ${usd(invTotals(DRAFT).total)}` : 'Edited');
     const v = clone(DRAFT); put('invoices', v);
-    if (q) { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Estimate saved. Send it, then approve it when the customer says yes.'); return; }
+    if (q) { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Estimate saved.'); return; }
     syncJobMats(j, v);
     put('jobs', j); closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast(`Invoice${v.num ? ' ' + numTxt(v.num) : ''} saved. Its materials are on the job too.`);
   },
