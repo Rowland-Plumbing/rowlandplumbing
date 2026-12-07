@@ -133,6 +133,16 @@ async function morningDue(db: any) {
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: { ...CORS, 'Access-Control-Allow-Headers': req.headers.get('Access-Control-Request-Headers') || CORS['Access-Control-Allow-Headers'] } });
   if (req.method === 'GET') {
+    // Save to iPhone Contacts: the app sends a contact card here and gets it back as a real .vcf file,
+    // which an iPhone opens with Create New Contact. Only a contact card is ever returned.
+    const vc = new URL(req.url).searchParams.get('vc');
+    if (vc) {
+      let text = '';
+      try { text = new TextDecoder().decode(Uint8Array.from(atob(vc.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))); } catch (_) { /* bad input */ }
+      if (!/^BEGIN:VCARD\r?\n[\s\S]*END:VCARD\s*$/.test(text) || text.length > 4000 || /<|>/.test(text)) return new Response('Not a contact card', { status: 400, headers: CORS });
+      const fn = ((text.match(/^FN:(.*)$/m) || [])[1] || 'contact').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-') || 'contact';
+      return new Response(text, { headers: { ...CORS, 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `inline; filename="${fn}.vcf"`, 'Cache-Control': 'no-store' } });
+    }
     const miss = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'CRON_SECRET'].filter(k => !env(k));
     return new Response(`RP Management notify is running.\n${miss.length ? 'MISSING secrets: ' + miss.join(', ') : 'Secrets: all set.'}\nTime here: ${localNow()} (${TZ})`, { headers: CORS });
   }

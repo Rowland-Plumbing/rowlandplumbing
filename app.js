@@ -2067,9 +2067,10 @@ document.addEventListener('change', async e => {
 });
 function saveContact(c) {
   const name = (c.name || 'Contact').replace(/[^\w]+/g, '-') + '.vcf', blob = new Blob([custVcf(c)], { type: 'text/vcard' });
-  if (isIOS()) {
-    /* iPhone opens a contact card file with Create New Contact. */
-    const r = new FileReader(); r.onload = () => { const a = document.createElement('a'); a.href = r.result; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); }; r.readAsDataURL(blob); return;
+  if (isIOS() && SB.client) {
+    /* iPhone only offers Create New Contact for a .vcf that comes from a web address, so the notify function hands the card back as a file. */
+    const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(custVcf(c)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const a = document.createElement('a'); a.href = `${SUPA.url}/functions/v1/notify?vc=${b64}`; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); return;
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   toast('Contact file saved. Open it to add the contact.');
