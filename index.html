@@ -484,7 +484,7 @@ details.more>div{margin-top:8px}
 
 /* ---------- toast ---------- */
 #toast{position:fixed;left:50%;bottom:calc(72px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:500;z-index:80;opacity:0;pointer-events:none;transition:opacity .2s;width:max-content;max-width:min(92vw,460px);text-align:center}
-#toast.on{opacity:1}
+#toast.on{opacity:1}#toast.act{pointer-events:auto;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px}#toast .tundo{background:transparent;border:1.5px solid currentColor;color:inherit;font:inherit;font-weight:700;border-radius:9px;padding:6px 14px;min-height:36px;cursor:pointer;flex:none}.row.todo.ticking .t,.crow.ticking .t{text-decoration:line-through;opacity:.55;transition:opacity .3s}.row.todo.ticking,.crow.ticking{background:color-mix(in srgb,var(--ok,#1a7f37) 10%,transparent);transition:background .3s}
 
 @media(max-width:480px){
  .two.stack{grid-template-columns:minmax(0,1fr)}
@@ -516,9 +516,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612070255"></script>
-<script src="catalog.js?v=202612070255"></script>
-<script src="content.js?v=202612070255"></script>
-<script src="app.js?v=202612070255"></script>
+<script src="assets.js?v=202612070320"></script>
+<script src="catalog.js?v=202612070320"></script>
+<script src="content.js?v=202612070320"></script>
+<script src="app.js?v=202612070320"></script>
 </body>
 </html>

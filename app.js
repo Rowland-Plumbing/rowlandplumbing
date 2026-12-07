@@ -401,10 +401,29 @@ const isOpen = (key, fallback) => key in OPEN ? OPEN[key] : fallback;
 const TABS = ['home', 'calendar', 'jobs', 'invoices', 'inventory'];
 
 let toastTimer;
+let LAST_TOAST = '';
 function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  LAST_TOAST = msg; const t = $('#toast'); t.textContent = msg; t.classList.remove('act'); t.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200);
 }
+/* Check-offs: a toast with an Undo button for a few seconds. snap() copies the collections first, so Undo puts every row back. */
+function toastUndo(msg, undo) {
+  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="tundo">Undo</button>`; t.classList.add('on', 'act');
+  t.querySelector('.tundo').onclick = () => { clearTimeout(toastTimer); t.classList.remove('on', 'act'); undo(); toast('Undone.'); };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on', 'act'), 6000);
+}
+function snap(cols) {
+  const before = {}; cols.forEach(c => { before[c] = new Map((S[c] || []).map(x => [x.id, JSON.stringify(x)])); });
+  return () => {
+    cols.forEach(c => {
+      const was = before[c];
+      (S[c] || []).slice().forEach(x => { if (!was.has(x.id)) drop(c, x.id); });
+      was.forEach((js, id) => { const cur = (S[c] || []).find(x => x.id === id); if (!cur || JSON.stringify(cur) !== js) put(c, JSON.parse(js)); });
+    });
+    render(); refreshSheet();
+  };
+}
+const TICK_MS = 650;
 function syncLabel() {
   let text = '', cls = '';
   if (mode === 'cloud') {
@@ -4046,9 +4065,10 @@ const C = {
   svcmatqty: el => { const m = SVC && SVC.mats.find(x => x.id === el.dataset.m); if (m) { m.qty = num(el.value) || 1; $('#svmats').innerHTML = svcMatsHTML(); } },
   tasktoggle: el => {
     const j = jobById(el.dataset.id), t = j && j.tasks.find(x => x.id === el.dataset.t); if (!t) return;
-    t.done = el.checked;
+    const undo = el.checked ? snap(['jobs']) : null; t.done = el.checked;
     put('jobs', j); refreshSheet();
-    if (t.done && progress(j).pct === 100 && j.status !== 'done') toast('All tasks done. Set the job to Completed to wrap it up.');
+    if (t.done && progress(j).pct === 100 && j.status !== 'done') toastUndo('All tasks done. Set the job to Completed to wrap it up.', undo);
+    else if (undo) toastUndo('Task checked off.', undo);
   },
   jobtemplate: el => { const j = jobById(el.dataset.id); if (!j || !el.value) return; const f = applyTemplate(j, el.value); put('jobs', j); toast(`Added ${f ? f.name : 'the service'}. Change anything you need for this job.`); refreshSheet(); },
   jobcust: el => { const c = custById(el.value); if (!c) return; $('#jcust').value = c.name; $('#jphone').value = c.phone || ''; if (c.address && !$('#jaddr').value.trim()) $('#jaddr').value = c.address; },
@@ -4059,6 +4079,12 @@ const C = {
   itemkind: el => { const p = PK.item; if (!p) return; Object.assign(p, { kind: el.value, c: '', s: '', i: '', z: '', query: '', custom: '' }); pkPaint('item'); const f = $('#iserialf'); if (f) f.hidden = el.value === 'material'; const l = $('#ilenf'); if (l) l.hidden = el.value !== 'material'; },
   cartcheck: el => {
     if (!el.checked) return;
+    const undo = snap(['items', 'buys']), nb = (S.buys || []).length; LAST_TOAST = '';
+    const row = el.closest('.crow'); if (row) row.classList.add('ticking');
+    C.cartbuy(el);
+    if ((S.buys || []).length > nb) { el.disabled = true; toastUndo(LAST_TOAST || 'Checked off.', undo); } else if (row) row.classList.remove('ticking');
+  },
+  cartbuy: el => {
     const k = el.dataset.k, q = num(($('#' + cartId(k)) || {}).value), val = sfx => (($('#' + cartId(k) + sfx) || {}).value || '').trim();
     const extra = row => { if (!row) return; if (num(val('-c'))) row.cost = r2(val('-c')); if (num(val('-l'))) row.len = num(val('-l')); if (val('-b')) row.bin = val('-b'); put('items', row); };
     if (q <= 0) { el.checked = false; toast('Enter how many you picked up.'); return; }
@@ -4073,7 +4099,7 @@ const C = {
       i.qty = round(num(i.qty) + q); if (trackOf(i) === 'level') i.level = 'full'; extra(i); put('items', i); toast(trackOf(i) === 'level' ? `${i.name} marked Full.` : `Added ${q} ${i.unit || ''} to ${locName(i.loc)}.`);
       logBuy({ name: i.name, size: i.size, unit: i.unit, qty: q, loc: i.loc }, 'restock');
     }
-    setTimeout(() => { refreshSheet(); render(); }, 250);
+    setTimeout(() => { refreshSheet(); render(); }, TICK_MS);
   },
   jcpick: el => { const c = custById(el.value); $('#jcid').value = c ? c.id : ''; $('#jcust').value = c ? c.name : ''; $('#jphone').value = c ? fmtPhone(c.phone) || c.phone || '' : ''; $('#jemail').value = c ? c.email || '' : ''; $('#jaddr').value = c ? c.address || '' : ''; $('#jccard').innerHTML = c ? jcCard(c) : ''; },
   tmrole: el => { const f = $('#tmrolehint'); if (f) f.textContent = ROLE_HINT[el.value] || ''; },
@@ -4554,11 +4580,12 @@ function todoForm(id, day) {
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${ex ? 'Save' : 'Add Task'}</button></div>
   </form>`, { form: true });
 }
-function setTodoDone(t, done) {
+function setTodoDone(t, done, withUndo) {
+  const undo = done && withUndo ? snap(['todos']) : null;
   t.done = done; if (done) { t.doneOn = today(); t.doneBy = meId(); t.doneByName = me().name; } else { delete t.doneOn; delete t.doneBy; delete t.doneByName; }
   put('todos', t); render(); refreshSheet();
   if (done && t.by && t.by !== meId()) notifyPush({ kind: 'done', id: t.id });
-  toast(done ? 'Task done.' : 'Task reopened.');
+  if (undo) toastUndo('Task done.', undo); else toast(done ? 'Task done.' : 'Task reopened.');
 }
 
 /* ================= iPhone and Android notifications =================
@@ -4652,13 +4679,19 @@ function notifyPush(body) {
 
 Object.assign(A, {
   newtodo: el => todoForm('', el && el.dataset.day), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
-  ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t) && !isRem(t)) setTodoDone(t, !t.done); },
+  ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t) && !isRem(t)) setTodoDone(t, !t.done, true); },
   deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast(isRem(t) ? 'Reminder deleted.' : 'Task deleted.'); },
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
 });
 Object.assign(C, {
   imppick: el => { const i = +el.dataset.i; if (el.checked) IMP.pick.add(i); else IMP.pick.delete(i); refreshSheet(); },
-  tododone: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, el.checked); else el.checked = !el.checked; },
+  tododone: el => {
+    const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanTick(t)) { el.checked = !el.checked; return; }
+    if (!el.checked) { setTodoDone(t, false); return; }
+    /* Let the check show for a moment before the task moves to Done. */
+    const row = el.closest('.row'); if (row) row.classList.add('ticking'); el.disabled = true;
+    setTimeout(() => { if (!t.done) setTodoDone(t, true, true); }, TICK_MS);
+  },
   scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
