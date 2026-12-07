@@ -2075,7 +2075,7 @@ function saveContact(c) {
     CONTACT_FILE = file;
     openSheet(() => sheetHead('Save to iPhone Contacts') + `<div class="sb">
       <p class="hint">${esc(c.name)}${c.phone ? ', ' + esc(fmtPhone(c.phone) || c.phone) : ''}</p>
-      ${SB.client ? `<a class="btn p big wide" href="${esc(SUPA.url)}/functions/v1/notify?vc=${b64}" target="_blank" rel="noopener">Open Contact Card</a><p class="hint">Opens the card. Tap Create New Contact, then Done.</p>` : ''}
+      ${SB.client ? `<a class="btn p big wide" href="${esc(SUPA.url)}/functions/v1/notify?vc=${b64}" target="_blank" rel="noopener">Open Contact Card</a><p class="hint"><b>On the card, tap Create New Contact at the bottom.</b> The checkmark at the top only closes the card without saving.</p>` : ''}
       ${canShare ? `<button class="btn big wide" data-act="sharecontact">Share Contact File</button><p class="hint">Opens the share menu. Pick Save to Files, then open the file from Files and tap Create New Contact. Or send it to yourself in Messages and tap it there.</p>` : ''}
     </div>`);
     return;
