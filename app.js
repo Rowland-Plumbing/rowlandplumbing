@@ -378,7 +378,8 @@ function verifyMatsSheet(id) {
     <div class="clist">${list.map(m => { const h = onHand(m.name, m.size), sh = round(num(m.qty) - h.qty);
       return `<div class="crow"><label><input type="checkbox" class="vmat" value="${esc(m.id)}" checked><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${m.size ? esc(szTxt(m.size)) + ' · ' : ''}${esc(m.qty)} ${esc(m.unit || '')}${sh > 0 ? (h.qty ? ` · only ${h.qty} in inventory, takes those` : ' · not in inventory, nothing to take out') : ''}</span></span></label></div>`; }).join('')}</div>
     <div class="acts"><button class="btn link" type="button" data-act="vmatall">Select All</button><button class="btn link" type="button" data-act="vmatnone">Select None</button></div>
-    <div class="acts"><button class="btn p big" data-act="vmatuse" data-id="${esc(id)}">${AFTER_VERIFY === id ? 'Use Selected and Invoice' : 'Use Selected'}</button><button class="btn" data-act="vmatskip" data-id="${esc(id)}">Skip For Now</button></div>
+    <div class="acts end"><button class="btn" data-act="vmatskip" data-id="${esc(id)}">Skip For Now</button></div>
+    <div class="recbar"><button class="btn p big wide" data-act="vmatuse" data-id="${esc(id)}">${AFTER_VERIFY === id ? 'Use Selected and Invoice' : 'Use Selected'}</button></div>
   </div>`;
 }
 function undoUse(job, matId) {
@@ -834,7 +835,9 @@ function tidySheet(el) {
   if (!sub || sub.classList.contains('d')) return;
   const del = bar.querySelector('.btn.d'); if (del) { const row = document.createElement('div'); row.className = 'acts end'; del.style.marginRight = ''; row.appendChild(del); bar.before(row); }
   bar.querySelectorAll('[data-act=back]').forEach(x => x.remove()); bar.querySelectorAll('.grow').forEach(x => x.remove());
-  if (/^save\b/i.test(sub.textContent.trim())) sub.textContent = 'Save and Close';
+  /* Save and Close always closes. A new customer, job, estimate or invoice opens right after it's made, so its button just says Save. */
+  const opens = ['custform', 'jobform', 'invform'].includes(sb.id) && (sb.dataset.new === '1' || sb.dataset.id === '');
+  if (/^save\b/i.test(sub.textContent.trim())) sub.textContent = opens ? 'Save' : 'Save and Close';
   sub.classList.add('big', 'wide'); bar.className = 'recbar'; sb.appendChild(bar);
 }
 ['touchstart', 'wheel', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.target && e.target.closest && e.target.closest('#sheet')) SHEET_TOUCHED = true; }, { passive: true, capture: true }));
@@ -909,6 +912,7 @@ function addCopy(root) {
   if (!root || root.nodeType !== 1) return;
   (root.matches(COPY_SEL) ? [root] : [...root.querySelectorAll(COPY_SEL)]).forEach(inp => {
     if (inp.parentElement.classList.contains('cpw')) return;
+    if (!inp.placeholder) inp.placeholder = ' ';   // lets the copy button hide while the field is empty
     const w = document.createElement('span'); w.className = 'cpw'; inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
     w.insertAdjacentHTML('beforeend', `<button type="button" class="cpb" data-act="copyfield" aria-label="Copy ${esc((document.querySelector('label[for="' + inp.id + '"]') || {}).textContent || 'this')}">${ICON.copy}</button>`);
   });
@@ -1036,7 +1040,7 @@ function jobSheet(id) {
   const ready = mats.filter(m => !m.used && onHand(m.name, m.size).qty >= num(m.qty)).length;
   const shortCount = mats.filter(m => !m.used).length - ready;
   return sheetHead('<span data-no-tc>' + esc(j.title) + '</span>') + `<div class="sb">
-    <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
+    <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit</button></div>
     <div class="box">
       <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
       ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
@@ -1193,9 +1197,6 @@ function invSheet(id) {
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
   return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">${sqStatus(v)}
     <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
-    ${v.status === 'paid' || isVoid ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
-      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
-      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`} Send a friendly reminder with the balance and ways to pay.</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}. Send the customer a copy stamped PAID as their receipt.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">Estimate for the customer’s information. Mark whether they approved it. When the job is done, convert it to the invoice.</span><span class="qapp" role="group" aria-label="Customer decision"><button class="btn sm${v.approved === true ? ' ok on' : ''}" data-act="qapprove" data-id="${e}" data-v="yes" aria-pressed="${v.approved === true}">Approved</button><button class="btn sm${v.approved === false ? ' d on' : ''}" data-act="qapprove" data-id="${e}" data-v="no" aria-pressed="${v.approved === false}">Not Approved</button></span>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
@@ -1207,6 +1208,9 @@ function invSheet(id) {
       ${!q && !isVoid && t.balance > 0 ? `<p class="hint">${(ws => ws.length > 1 ? `Ways to pay on this invoice: ${esc(ws.map(w => w.k).join(', '))}.` : 'Add Zelle, Venmo or Cash App in Settings and they print on every invoice.')(payWays({ ...S.cfg, payLink: sqLinkFor(v) || (SB.client ? 'https://square.link' : '') }))}</p>` : ''}
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
+    ${v.status === 'paid' || isVoid ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
+      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
+      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Need a different materials amount? Change it here before sending. Tax and the total update with it.`}</p></div>`)(invTotals(v))}
     ${payBox}
     <div class="box">
       <h3>${q ? 'Materials quoted' : 'Materials and shopping'}</h3>
@@ -2061,8 +2065,8 @@ function custSheet(id) {
       ${v ? `<span class="rt num"><b>${usd0(invTotals(v).total)}</b><span class="s">${INV_STATUS[invState(v)]}</span></span>` : ''}</button>`;
   };
   return sheetHead('<span data-no-tc>' + esc(c.name) + '</span>') + `<div class="sb">
+    <div class="acts"><span class="pill big ${s.unpaid ? 'unpaid' : 'paid'}">${s.unpaid ? 'Owes ' + usd0(s.unpaid) : s.jobs.length ? 'All Paid' : 'New Customer'}</span><span class="grow"></span><button class="btn" data-act="editcust" data-id="${esc(c.id)}">Edit</button></div>
     <div class="box ctile">
-      <button class="btn sm cedit" data-act="editcust" data-id="${esc(c.id)}">Edit</button>
       <div><b style="font-size:17px">${esc(c.name)}</b>${c.phone ? `<div class="hint">${esc(fmtPhone(c.phone) || c.phone)}</div>` : ''}${c.email ? `<div class="hint">${esc(c.email)}</div>` : ''}${!c.phone && !c.email ? '<div class="hint">No phone or email yet</div>' : ''}${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
       <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="${esc(dirHref(c.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
