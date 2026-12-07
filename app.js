@@ -1560,7 +1560,13 @@ function shareInvoice(id, btn) {
   const v = invById(id); if (!v) return;
   if (canDL()) loadJsPDF().catch(() => {});
   const waitSq = sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id);
-  if (btn && canSend() && window.jspdf && !waitSq && v.status !== 'void') return A.sendinv(btn);
+  if (btn && canSend() && v.status !== 'void') {
+    /* Straight to the phone's share menu. If the PDF tools or a card link aren't ready yet, wait a moment for them first. */
+    if (window.jspdf && !waitSq) return A.sendinv(btn);
+    toast('Getting the PDF ready…');
+    const sq = waitSq ? Promise.race([makeSqLink(id), new Promise(r => setTimeout(r, 8000))]) : null;
+    return Promise.all([loadJsPDF(), sq]).then(() => A.sendinv(btn)).catch(() => toast('Couldn’t make the PDF. Check your connection and try again.'));
+  }
   openSheet(() => {
     const v = invById(id); if (!v) return gone('Invoice');
     const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), body = encodeURIComponent(invMessage(v));
@@ -2044,9 +2050,19 @@ async function sendFile(btn, build, filename, text, title) {
   btn.disabled = true;
   try {
     const blob = await build(), file = new File([blob], name, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: title || name, text }); say('Handed to your share menu.'); }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      /* iPhone Mail takes its subject from the page title, so the page title is the subject while the share menu is open. */
+      const was = document.title; if (title) document.title = title;
+      try { await navigator.share({ files: [file], title: title || name, text }); } finally { document.title = was; }
+      say('Handed to your share menu.');
+    }
     else { btn.disabled = false; return download(btn, async () => blob, name); }
-  } catch (e) { say(e && e.name === 'AbortError' ? 'Cancelled.' : 'Couldn’t open the share menu here. Use Download PDF instead.'); }
+  } catch (e) {
+    if (e && e.name === 'AbortError') say('Cancelled.');
+    else if (e && e.name === 'NotAllowedError') toast('The PDF is ready. Tap Send again.');
+    else if (msg && msg.isConnected) say('Couldn’t open the share menu here. Use Download PDF instead.');
+    else toast('Couldn’t open the share menu. Try again.');
+  }
   if (btn.isConnected) btn.disabled = false;
 }
 async function copyText(text, done) {
@@ -4896,4 +4912,5 @@ async function start() {
   startCloud(db);
 }
 start();
+setTimeout(() => { if (canDL()) loadJsPDF().catch(() => {}); }, 2500);   // ready before the first Send tap
 }
