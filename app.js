@@ -1203,7 +1203,7 @@ function invSheet(id) {
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
       <div><div class="lab">Job</div>${j ? `<button class="link" style="padding:0" data-act="job" data-id="${esc(j.id)}">${esc(j.title)}</button>` : '<span class="hint">Removed</span>'}<div class="hint">Dated ${esc(fmtDay(v.date))}, ${q ? 'valid until' : 'due'} ${esc(fmtDay(v.due))}</div></div></div>
       <div class="tot">${totRows(v, t)}</div>
-      ${q && (v.options || []).length ? `<div class="box"><h3>Your options, choose one</h3>${v.options.map(o => `<div class="mline"><div class="tx"><div class="t">${esc(o.name)}</div></div><b class="num">${usd(t.total + num(o.amount))}</b></div>`).join('')}</div>` : ''}
+      ${q && (v.options || []).length ? `<div class="box"><h3>Options</h3>${v.options.map(o => `<div class="mline"><div class="tx"><div class="t">${esc(o.name)}</div></div><b class="num">${usd(t.total + num(o.amount))}</b></div>`).join('')}</div>` : ''}
       ${!q && !isVoid && t.balance > 0 ? `<p class="hint">${(ws => ws.length > 1 ? `Ways to pay on this invoice: ${esc(ws.map(w => w.k).join(', '))}.` : 'Add Zelle, Venmo or Cash App in Settings and they print on every invoice.')(payWays({ ...S.cfg, payLink: sqLinkFor(v) || (SB.client ? 'https://square.link' : '') }))}</p>` : ''}
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
@@ -1463,7 +1463,7 @@ function invoicePaper(v) {
       ${m.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="r">${esc(r[1])}</td><td class="r">${esc(r[2])}</td><td class="r">${esc(r[3])}</td></tr>`).join('') || '<tr><td colspan="4">Nothing listed yet</td></tr>'}</table>
     <table>${m.sums.map(s => tr(s, s[0] === 'Total' ? 'b' : '')).join('')}${m.pays.map(s => tr(s)).join('')}</table>
     ${m.stamp ? `<div class="stampw"><div class="stamp" aria-label="Paid"><b>PAID</b><span>${esc(m.stamp.date)}</span>${m.stamp.how ? `<span>${esc(m.stamp.how)}</span>` : ''}</div></div>` : ''}
-    ${m.opts.length ? `<div><div class="k">Your options, choose one</div><table>${m.opts.map(o => `<tr><td>☐ ${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
+    ${m.opts.length ? `<div><div class="k">Options</div><table>${m.opts.map(o => `<tr><td>${esc(o[0])}</td><td class="r"><b>${esc(o[1])}</b></td></tr>`).join('')}</table></div>` : `<div class="bal${m.paidFull ? ' ok' : ''}"><span>${m.balLabel}</span><b>${m.balValue}</b></div>`}
     ${m.ways.length ? `<div class="paycard"><div class="pch"><b>Ways to Pay</b><span>Pay whichever way is easiest for you.${v.num ? ` Please include invoice ${esc(numTxt(v.num))} in the memo or description of your payment.` : ''}</span></div><div class="ptiles">${m.tiles.map(w => w.link ? `<a class="ptile tap" href="${esc(w.link)}" target="_blank" rel="noopener"><b>${esc(w.k)}</b><span>${esc(w.v)}</span><span class="${w.label ? 'paybtn' : 'plink'}">${esc(w.label || w.link.replace(/^https:\/\//, ''))}</span></a>` : `<div class="ptile"><b>${esc(w.k)}</b><span>${esc(w.v)}</span></div>`).join('')}</div></div>` : ''}
     ${(() => { const pt = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : ''; const rows = [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', pt], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]].filter(r => r[1]);
       return rows.length ? `<div class="defs">${rows.map(([l, t]) => `<div class="def"><b>${l}</b><span>${esc(t)}</span></div>`).join('')}</div>` : ''; })()}
@@ -1908,8 +1908,8 @@ async function invoicePDF(v) {
   if (side) { let y = sumTop; side.forEach(([a, ls]) => { k.font('bold', 8.5, GREY); k.text(a, M, y); y += 11; k.font('normal', 8.5, INK); ls.forEach(ln => { k.doc.text(ln, M, y); y += 10.5; }); y += 6; }); k.font('bold', 9.5, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, M, y + 4); }
   sums.forEach(([a, b]) => { k.font(a === 'Total' ? 'bold' : 'normal', 10); k.text(a, tx, k.y); k.text(b, R, k.y, { align: 'right' }); k.y += 15; });
   if (m.opts.length) {
-    k.y += 8; k.room(40 + m.opts.length * 22); k.label('Your options, choose one', M, k.y); k.y += 8;
-    m.opts.forEach(([name, price]) => { doc.setDrawColor(...INK); doc.setLineWidth(0.9); doc.rect(M + 2, k.y + 3, 11, 11); k.font('normal', 10.5); k.text(k.wrap(name, R - M - 130)[0], M + 22, k.y + 12.5); k.font('bold', 11, NAVY); k.text(price, R, k.y + 12.5, { align: 'right' }); k.y += 22; k.rule(k.y - 2, 0.5, [222, 227, 235]); });
+    k.y += 8; k.room(40 + m.opts.length * 22); k.label('Options', M, k.y); k.y += 8;
+    m.opts.forEach(([name, price]) => { k.font('normal', 10.5); k.text(k.wrap(name, R - M - 130)[0], M, k.y + 12.5); k.font('bold', 11, NAVY); k.text(price, R, k.y + 12.5, { align: 'right' }); k.y += 22; k.rule(k.y - 2, 0.5, [222, 227, 235]); });
     k.y += 16;
   } else {
     k.y += 2; doc.setFillColor(...(m.paidFull ? [27, 122, 74] : m.isVoid ? GREY : NAVY)); doc.roundedRect(tx - 10, k.y - 4, R - tx + 10, 30, 5, 5, 'F');
