@@ -110,6 +110,7 @@ const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip',
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], cfg: { ...DEF_CFG } };
 
+let UPD_T = 0;
 let mode = 'loading';            // loading | cloud | local
 let DB = null, DL = null;        // shared database and downloads, when this view has them
 let SYNC_ERR = '', canWrite = null, readOnly = false, cloudFresh = false, cloudEmpty = false, loadSlow = false;
@@ -716,7 +717,7 @@ const dirList = () => isStaff() ? DIRS_ALL : DIRS_ALL.filter(x => x[0] !== 'cust
 function vInventory() {
   const DIRS = dirList(), d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : DIRS[0][0];
   const main = {
-    customers: `<button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
+    customers: `<button class="btn" data-act="importcust">Import</button><button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
     services: isStaff() ? `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>` : '',
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
@@ -1933,7 +1934,7 @@ function custList() {
 function customersSheet() {
   custQuery = '';
   openSheet(() => sheetHead('Customers') + `<div class="sb">
-    <div class="acts"><span class="hint grow">${plural(allCustomers().length, 'customer')}. Everyone you’ve done a job for is here.</span><button class="btn p" data-act="newcust">${ICON.plus}New customer</button></div>
+    <div class="acts"><span class="hint grow">${plural(allCustomers().length, 'customer')}. Everyone you’ve done a job for is here.</span><button class="btn" data-act="importcust">Import</button><button class="btn p" data-act="newcust">${ICON.plus}New customer</button></div>
     <div class="search" style="margin:0">${ICON.search}<input id="custq" data-keep type="search" placeholder="Search names, phones, addresses" autocomplete="off" aria-label="Search customers"></div>
     <div class="list" id="custlist">${custList()}</div></div>`, { live: true });
 }
@@ -1956,11 +1957,100 @@ function custSheet(id) {
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
-    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button></div>
+    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button><button class="btn" data-act="savecontact" data-id="${esc(c.id)}">Save to iPhone Contacts</button></div>
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
   </div>`;
 }
 const openCust = id => openSheet(() => custSheet(id), { live: true, tag: 'cust' });
+
+/* ================= iPhone Contacts: vCard files both ways =================
+   Customer to iPhone: a .vcf card the phone opens with Create New Contact.
+   iPhone to customers: share or export contacts as a .vcf, then Import Contacts picks it up (one or many). */
+const vEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+const vUn = s => String(s || '').replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+function custVcf(c) {
+  const words = String(c.name || '').trim().split(/\s+/), last = words.length > 1 ? words.pop() : '', first = words.join(' '), [street, city, state, zip] = splitAddr(c.address), d = phoneDigits(c.phone);
+  return ['BEGIN:VCARD', 'VERSION:3.0', `N:${vEsc(last)};${vEsc(first)};;;`, `FN:${vEsc(c.name)}`,
+    d ? `TEL;TYPE=CELL:${d.length === 10 ? '+1' + d : c.phone}` : '', c.email ? `EMAIL;TYPE=INTERNET:${vEsc(c.email)}` : '',
+    c.address ? `ADR;TYPE=HOME:;;${vEsc(street)};${vEsc(city)};${vEsc(state)};${vEsc(zip)};USA` : '',
+    `NOTE:${vEsc('Rowland Plumbing customer' + (c.notes ? '. ' + c.notes : ''))}`, 'END:VCARD'].filter(Boolean).join('\r\n') + '\r\n';
+}
+function parseVcf(text) {
+  const lines = String(text || '').replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/), out = []; let c = null;
+  for (const ln of lines) {
+    const i = ln.indexOf(':'); if (i < 0) continue;
+    const key = ln.slice(0, i).toUpperCase(), val = ln.slice(i + 1), base = key.split(';')[0].replace(/^ITEM\d+\./, '');
+    if (base === 'BEGIN') c = { name: '', first: '', last: '', org: '', phones: [], emails: [], addr: '', note: '' };
+    else if (base === 'END' && c) { out.push(c); c = null; }
+    else if (!c) continue;
+    else if (base === 'FN') c.name = vUn(val);
+    else if (base === 'N') { const [l, f] = val.split(';'); c.last = vUn(l); c.first = vUn(f); }
+    else if (base === 'ORG') c.org = vUn(val.split(';')[0]);
+    else if (base === 'TEL') c.phones.push({ v: val.replace(/^tel:/i, '').trim(), cell: /CELL|IPHONE|MOBILE/.test(key), pref: /PREF/.test(key) });
+    else if (base === 'EMAIL') c.emails.push(vUn(val));
+    else if (base === 'ADR' && !c.addr) { const [, , st, city, reg, zip] = val.split(';').map(vUn); c.addr = [st, city, [reg, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ').replace(/\n/g, ', '); }
+    else if (base === 'NOTE') c.note = vUn(val);
+  }
+  return out.map(c => {
+    const name = c.name || [c.first, c.last].filter(Boolean).join(' ') || c.org, ph = c.phones.find(p => p.pref) || c.phones.find(p => p.cell) || c.phones[0];
+    return { name: name.trim(), phone: ph ? fmtPhone(ph.v) || ph.v : '', email: c.emails[0] || '', address: c.addr, notes: [c.org && c.org !== name ? c.org : '', c.note].filter(Boolean).join('\n') };
+  }).filter(c => c.name);
+}
+/* A spreadsheet of customers: columns named like Name, Phone, Email, Address, Notes (any order).
+   A raw QuickBooks Desktop customer list works too: jobs under a customer (Name:Job) are skipped. */
+function csvContacts(text) {
+  const rows = csvParse(String(text || '').replace(/^﻿/, '')); if (rows.length < 2) return [];
+  const H = rows[0].map(h => h.toLowerCase().replace(/[^a-z0-9]/g, '')), col = (...names) => names.map(n => H.indexOf(n)).find(i => i >= 0) ?? -1;
+  const qb = H.includes('customer') && H.includes('billto1');
+  const iN = col('name', 'fullname', 'customer', 'displayname', 'customername'), iF = col('firstname'), iL = col('lastname'), iC = col('company', 'companyname');
+  const iP = col('phone', 'mainphone', 'mobile', 'mobilephone', 'cell', 'phonenumber'), iE = col('email', 'mainemail', 'emailaddress'), iA = col('address', 'homeaddress', 'billingaddress'), iO = col('notes', 'note');
+  const bill = qb ? [1, 2, 3, 4, 5].map(n => H.indexOf('billto' + n)) : [];
+  return rows.slice(1).map(r => {
+    const g = i => (i >= 0 ? r[i] || '' : '').trim();
+    let name = g(iN);
+    if (qb) { if (name.includes(':') || name === '.') return null; const m = name.match(/^([^,]+),\s*([^,(]+)(\(.*\))?$/); if (m && !/\b(inc|llc|co|corp|company)\b/i.test(name)) name = `${m[2].trim()} ${m[1].trim()}${m[3] ? ' ' + m[3] : ''}`; }
+    if (!name) name = [g(iF), g(iL)].filter(Boolean).join(' ') || g(iC);
+    let address = g(iA);
+    if (qb && !address) { const lines = bill.map(g).filter(x => x && nameKey(x) !== nameKey(name) && nameKey(x) !== nameKey(g(iN)) && nameKey(x) !== nameKey(g(iC))); address = lines.filter(x => /^\d|^p\.?o\.?\s*box/i.test(x) || /\b[A-Z]{2}\.?\s+\d{5}/.test(x)).join(', '); }
+    const phone = g(iP), email = (g(iE).split(/[;,\s]+/).find(x => x.includes('@')) || '').toLowerCase();
+    return name ? { name, phone: fmtPhone(phone) || phone, email, address, notes: g(iO) } : null;
+  }).filter(c => c && (c.phone || c.email || c.address));
+}
+const IMP = { list: [], pick: new Set() };
+const custDupe = c => S.customers.find(x => nameKey(x.name) === nameKey(c.name) || (c.phone && phoneDigits(x.phone) && phoneDigits(x.phone) === phoneDigits(c.phone)) || (c.email && x.email && x.email.toLowerCase() === c.email.toLowerCase()));
+function importSheet() {
+  openSheet(() => {
+    const L = IMP.list;
+    return sheetHead('Import Contacts') + `<div class="sb">
+      ${L.length ? `<p class="hint">${plural(L.length, 'contact')} in the file, ${IMP.pick.size} checked. Check the ones that are customers. Ones already in the app are unchecked.</p>
+        <div class="acts"><button class="btn sm" data-act="impall">Check All</button><button class="btn sm" data-act="impnone">Uncheck All</button></div>
+        <div class="nplist">${L.map((c, i) => { const d = custDupe(c); return `<label class="nprow"><input type="checkbox" data-change="imppick" data-i="${i}"${IMP.pick.has(i) ? ' checked' : ''}><span class="grow"><span class="t">${esc(c.name)}${d ? ' <span class="pill">Already a customer</span>' : ''}</span><span class="s">${esc([c.phone, c.email, c.address].filter(Boolean).join(' · ') || 'No phone, email or address')}</span></span></label>`; }).join('')}</div>
+        <div class="acts end"><button class="btn p" data-act="impgo"${IMP.pick.size ? '' : ' disabled'}>Add ${plural(IMP.pick.size, 'Customer')}</button></div>`
+      : `<div class="box"><h3>One contact</h3><ol class="steps"><li>In Contacts, open the person.</li><li>Tap <b>Share Contact</b>, then <b>Save to Files</b>.</li><li>Come back here and tap <b>Choose Contact File</b>.</li></ol></div>
+        <div class="box"><h3>A spreadsheet</h3><p class="hint">A .csv file with columns like Name, Phone, Email, Address and Notes, or a QuickBooks customer list.</p></div>
+        <div class="box"><h3>Many contacts</h3><ol class="steps"><li>In Contacts, tap <b>Lists</b>.</li><li>Press and hold <b>All Contacts</b>, tap <b>Export</b>, then <b>Save to Files</b>.</li><li>Choose that file here. You pick which ones become customers.</li></ol></div>`}
+      <div class="acts">${'contacts' in navigator && navigator.contacts.select ? '<button class="btn p" data-act="imppicker">Pick from Contacts</button>' : ''}<label class="btn${L.length ? '' : ' p'}">Choose Contact File<input type="file" accept=".vcf,.csv,text/vcard,text/x-vcard,text/directory,text/csv" multiple hidden data-vcffile="1"></label></div>
+    </div>`;
+  }, { live: true, tag: 'import' });
+}
+function impLoad(list) {
+  IMP.list = list; IMP.pick = new Set(list.map((c, i) => custDupe(c) ? -1 : i).filter(i => i >= 0));
+  if (!list.length) toast('No contacts found in that file.'); refreshSheet();
+}
+document.addEventListener('change', async e => {
+  const inp = e.target; if (!inp.matches || !inp.matches('input[data-vcffile]') || !inp.files.length) return;
+  let all = []; for (const f of inp.files) { const t = await f.text(); all = all.concat(/BEGIN:VCARD/i.test(t) ? parseVcf(t) : csvContacts(t)); } inp.value = ''; impLoad(all);
+});
+function saveContact(c) {
+  const name = (c.name || 'Contact').replace(/[^\w]+/g, '-') + '.vcf', blob = new Blob([custVcf(c)], { type: 'text/vcard' });
+  if (isIOS()) {
+    /* iPhone opens a contact card file with Create New Contact. */
+    const r = new FileReader(); r.onload = () => { const a = document.createElement('a'); a.href = r.result; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); }; r.readAsDataURL(blob); return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast('Contact file saved. Open it to add the contact.');
+}
+
 function custForm(id) {
   const ex = id && custById(id), c = ex || { id: '', name: '', phone: '', email: '', address: '', notes: '' }, saved = ex && !ex.virtual;
   openSheet(() => sheetHead(ex ? 'Edit customer' : 'New customer') + `<form class="sb" id="custform" data-id="${esc(c.id)}">
@@ -3614,7 +3704,7 @@ function setAbout() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'convertquote', 'archdel', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'convertquote', 'archdel', 'impgo', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
@@ -3750,6 +3840,11 @@ const A = {
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
+  savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
+  importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
+  impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
+  imppicker: async () => { try { const got = await navigator.contacts.select(['name', 'tel', 'email', 'address'], { multiple: true }); impLoad(got.map(g => { const a = (g.address || [])[0] || {}; return { name: (g.name || [])[0] || '', phone: fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0] || '', email: (g.email || [])[0] || '', address: [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '), notes: '' }; }).filter(c => c.name)); } catch (e) { /* closed */ } },
+  impgo: () => { if (!isStaff()) return; let n = 0; const had = IMP.list.map(c => !!custDupe(c)), names = new Set(S.customers.map(c => nameKey(c.name))); [...IMP.pick].sort((a, b) => a - b).forEach(i => { const c = IMP.list[i]; if (!c || had[i] || names.has(nameKey(c.name))) return; names.add(nameKey(c.name)); put('customers', { id: uid(), ts: Date.now(), ...c }); n++; }); IMP.list = []; IMP.pick = new Set(); back(); render(); toast(n ? `${plural(n, 'customer')} added.` : 'Those were already customers.'); },
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
   archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `RP-Management-archive-before-${archCutoff()}.zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
   archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
@@ -4504,6 +4599,7 @@ Object.assign(A, {
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
 });
 Object.assign(C, {
+  imppick: el => { const i = +el.dataset.i; if (el.checked) IMP.pick.add(i); else IMP.pick.delete(i); refreshSheet(); },
   tododone: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, el.checked); else el.checked = !el.checked; },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
@@ -4557,7 +4653,7 @@ function startCloud(db) {
     cloudFresh = all.every(k => fresh[k]);
     cloudEmpty = cloudFresh && !got.meta && COLS.every(c => !S[c].length);
     if (cloudEmpty && !window.RP_TEST_SAMPLE && !readOnly && canWrite !== false && (!SB.client || isOwner())) { cloudEmpty = false; replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); }
-    render(); refreshSheet();
+    if (UPD_T) return; UPD_T = setTimeout(() => { UPD_T = 0; render(); refreshSheet(); }, 40);
   };
   const failed = e => { SYNC_ERR = (e && (e.message || e.code)) || 'unknown error'; console.log('RP sync failed:', e); if (!entered) { clearTimeout(slow); startLocal(); } else { readOnly = true; cloudFresh = false; syncLabel(); toast('Lost the connection to your saved data. Reload to try again.'); } };
   COLS.forEach(c => UNSUB.push(db.collection(c).onSnapshot(snap => {
