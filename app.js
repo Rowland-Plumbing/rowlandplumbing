@@ -123,17 +123,18 @@ function tplServices() {
     const mats = t.mats.map(([n, size, qty], k) => { const it = catalogItem(n); return { id: 'sm' + i + '-' + k, name: n, size: size || '', qty, unit: it ? it.u : 'ea' }; });
     const hrs = round(tasks.reduce((a, x) => a + num(x.hrs), 0));
     const matCost = mats.reduce((a, m) => a + num(m.qty) * priceOf(m.name, m.size), 0);
-    return { id: 'svc-tpl-' + i, ts: 100 + i, name, price: Math.round((hrs * num(S.cfg.rate || DEF_CFG.rate) + matCost) / 5) * 5, hrs, note: '', tasks, mats };
+    return { id: 'svc-std-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), ts: 100 + i, name, price: Math.round((hrs * num(S.cfg.rate || DEF_CFG.rate) + matCost) / 5) * 5, hrs, note: '', tasks, mats };
   });
 }
-const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true } }; d.flat = d.flat.concat(tplServices()); return d; };
+const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true, tplVer: 2 } }; d.flat = d.flat.concat(tplServices()); return d; };
 if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT, archTask: () => archTask(), archJobs: () => archJobs(), render: () => render() };
 /* Existing data gets the templates once, as services. */
 let TPL_BUSY = false;
+const TPL_VER = 2;   /* bump to add new standard services to existing data (never duplicates a name) */
 function seedServices() {
-  if (TPL_BUSY || S.cfg.tplSeeded || mode === 'loading' || readOnly || cloudEmpty) return;
+  if (TPL_BUSY || num(S.cfg.tplVer) >= TPL_VER || mode === 'loading' || readOnly || cloudEmpty || !isOwner()) return;
   TPL_BUSY = true;
-  setTimeout(() => { const have = new Set(S.flat.map(f => String(f.name).toLowerCase())); tplServices().forEach(f => { if (!have.has(f.name.toLowerCase())) put('flat', f); }); S.cfg.tplSeeded = true; putCfg(); TPL_BUSY = false; render(); }, 0);
+  setTimeout(() => { const have = new Set(S.flat.map(f => String(f.name).toLowerCase())); tplServices().forEach(f => { if (!have.has(f.name.toLowerCase())) put('flat', f); }); S.cfg.tplSeeded = true; S.cfg.tplVer = TPL_VER; putCfg(); TPL_BUSY = false; render(); }, 0);
 }
 
 function loadLocal() {
