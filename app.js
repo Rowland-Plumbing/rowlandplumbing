@@ -1981,7 +1981,7 @@ function custSheet(id) {
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
-    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button><button class="btn" data-act="savecontact" data-id="${esc(c.id)}">Save to iPhone Contacts</button></div>
+    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button>${isIOS() && SB.client ? `<a class="btn" href="${esc(vcUrl(c))}" target="_blank" rel="noopener">Save to iPhone Contacts</a>` : `<button class="btn" data-act="savecontact" data-id="${esc(c.id)}">Save to iPhone Contacts</button>`}</div>
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
   </div>`;
 }
@@ -2041,7 +2041,6 @@ function csvContacts(text) {
   }).filter(c => c && (c.phone || c.email || c.address));
 }
 const IMP = { list: [], pick: new Set() };
-let CONTACT_FILE = null;
 const custDupe = c => S.customers.find(x => nameKey(x.name) === nameKey(c.name) || (c.phone && phoneDigits(x.phone) && phoneDigits(x.phone) === phoneDigits(c.phone)) || (c.email && x.email && x.email.toLowerCase() === c.email.toLowerCase()));
 function importSheet() {
   openSheet(() => {
@@ -2066,20 +2065,14 @@ document.addEventListener('change', async e => {
   const inp = e.target; if (!inp.matches || !inp.matches('input[data-vcffile]') || !inp.files.length) return;
   let all = []; for (const f of inp.files) { const t = await f.text(); all = all.concat(/BEGIN:VCARD/i.test(t) ? parseVcf(t) : csvContacts(t)); } inp.value = ''; impLoad(all);
 });
+/* iPhone: link straight to the card in Safari (scroll down, Create New Contact). */
+function vcUrl(c) {
+  const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(custVcf(c)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return (navigator.standalone ? 'x-safari-' : '') + SUPA.url + '/functions/v1/notify?vc=' + b64;
+}
 function saveContact(c) {
   const name = (c.name || 'Contact').replace(/[^\w]+/g, '-') + '.vcf', blob = new Blob([custVcf(c)], { type: 'text/vcard' });
-  if (isIOS()) {
-    /* iPhone: open the card from a web address (shows Create New Contact), or hand the file to the share menu. */
-    const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(custVcf(c)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const file = new File([blob], name, { type: 'text/vcard' }), canShare = navigator.canShare && navigator.canShare({ files: [file] });
-    CONTACT_FILE = file;
-    openSheet(() => sheetHead('Save to iPhone Contacts') + `<div class="sb">
-      <p class="hint">${esc(c.name)}${c.phone ? ', ' + esc(fmtPhone(c.phone) || c.phone) : ''}</p>
-      ${SB.client ? `<a class="btn p big wide" href="${navigator.standalone ? 'x-safari-' : ''}${esc(SUPA.url)}/functions/v1/notify?vc=${b64}" target="_blank" rel="noopener">Open Contact Card</a><p class="hint">Opens the card in Safari. <b>Scroll down on the card and tap Create New Contact.</b> The checkmark at the top only closes it without saving.</p>` : ''}
-      ${canShare ? `<button class="btn big wide" data-act="sharecontact">Share Contact File</button><p class="hint">Opens the share menu. Pick Save to Files, then open the file from Files and tap Create New Contact. Or send it to yourself in Messages and tap it there.</p>` : ''}
-    </div>`);
-    return;
-  }
+  if (isIOS() && navigator.canShare) { const f = new File([blob], name, { type: 'text/vcard' }); if (navigator.canShare({ files: [f] })) { navigator.share({ files: [f] }).catch(() => {}); return; } }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   toast('Contact file saved. Open it to add the contact.');
 }
@@ -3873,7 +3866,6 @@ const A = {
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
-  sharecontact: async () => { if (!CONTACT_FILE) return; try { await navigator.share({ files: [CONTACT_FILE] }); } catch (e) { /* closed */ } },
   savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
   importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
   impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
