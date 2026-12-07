@@ -592,7 +592,7 @@ function nextCard(j) {
   const id = esc(j.id), tel = telHref(j.phone), isToday = dayOf(j.start) === today();
   return `<section class="next card"><div class="nh"><span class="pill ${isToday ? 'scheduled' : 'open'}">${isToday ? 'Next up today' : 'Next job'}</span><span class="hint">${esc(fmtTime(j.start) || 'Any time')} · ${esc(shortDay(j.start))}</span></div>
     <button class="nt" data-act="job" data-id="${id}"><b>${esc(j.title)}</b><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span>${esc(j.address)}</span>` : ''}</button>
-    <div class="nbtns">${j.address ? `<a class="btn big" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
+    <div class="nbtns">${j.address ? `<a class="btn big" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
 }
 
 function bizCard() {
@@ -997,7 +997,7 @@ function jobSheet(id) {
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit job</button></div>
     <div class="box">
       <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
-      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(j.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
+      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
       <div><b>${esc(jobSpan(j))}</b>${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc ? `<p>${esc(j.desc)}</p>` : ''}
@@ -1694,7 +1694,8 @@ function cartSheet() {
       <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span>
       <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="0.01" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
     const got = buysRecent(), nNeed = need.length + low.length;
-    const seg = `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view !== 'got'}">To Buy <span class="c">${nNeed}</span></button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought <span class="c">${got.length}</span></button></div>`;
+    const seg = `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view === 'need'}">To Buy <span class="c">${nNeed}</span></button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought <span class="c">${got.length}</span></button><button type="button" data-act="cartview" data-v="stores" aria-pressed="${CART.view === 'stores'}">Stores <span class="c">${stores().length}</span></button></div>`;
+    if (CART.view === 'stores') return sheetHead('Shopping cart') + `<div class="sb">${seg}${storesHTML()}</div>`;
     if (CART.view === 'got') {
       const days = new Map(); got.forEach(g => { if (!days.has(g.on)) days.set(g.on, []); days.get(g.on).push(g); });
       return sheetHead('Shopping cart') + `<div class="sb">${seg}
@@ -1713,6 +1714,29 @@ function cartSheet() {
     ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
   </div>`;
   }, { live: true });
+}
+/* Supply houses and stores the crew shops at: name, address, phone, website. Kept in the shared settings so every phone sees them. */
+const stores = () => (Array.isArray(S.cfg.stores) ? S.cfg.stores : []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+/* Directions open the phone's own maps app with the address filled in: Apple Maps on iPhone, Google Maps elsewhere. */
+const dirHref = a => isIOS() ? 'https://maps.apple.com/?daddr=' + encodeURIComponent(a || '') + '&dirflg=d' : 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(a || '');
+const webHref = w => { w = String(w || '').trim(); return !w ? '' : /^https?:\/\//i.test(w) ? w : 'https://' + w; };
+function storesHTML() {
+  const L = stores();
+  return `<p class="hint">Supply houses and stores you buy from. Tap to call, get directions or open their website.</p>
+    ${isOwner() ? `<div class="acts"><button class="btn p" data-act="newstore">${ICON.plus}Add Store</button></div>` : ''}
+    <div class="list">${L.map(x => { const tel = telHref(x.phone); return `<div class="box store"><div class="tx"><b>${esc(x.name)}</b>${x.address ? `<div class="hint">${esc(x.address)}</div>` : ''}${x.phone ? `<div class="hint">${esc(fmtPhone(x.phone) || x.phone)}</div>` : ''}${x.web ? `<div class="hint">${esc(webShort(webHref(x.web)))}</div>` : ''}${x.notes ? `<div class="hint">${esc(x.notes)}</div>` : ''}</div>
+      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a>` : ''}${x.address ? `<a class="btn sm" href="${esc(dirHref(x.address))}" target="_blank" rel="noopener">Directions</a>` : ''}${x.web ? `<a class="btn sm" href="${esc(webHref(x.web))}" target="_blank" rel="noopener">Website</a>` : ''}${isOwner() ? `<button class="btn sm" data-act="editstore" data-id="${esc(x.id)}">Edit</button>` : ''}</div></div>`; }).join('') || `<div class="empty">No stores yet.${isOwner() ? ' Add Ferguson, Home Depot and the other places you shop.' : ''}</div>`}</div>`;
+}
+function storeForm(id) {
+  if (!isOwner()) return;
+  const x = stores().find(s => s.id === id) || { id: '', name: '', address: '', phone: '', web: '', notes: '' };
+  openSheet(() => sheetHead(id ? 'Edit Store' : 'Add Store') + `<form class="sb" id="storeform" data-id="${esc(x.id)}">
+    <div class="f"><label for="stname">Name <b>*</b></label><input id="stname" data-keep required value="${esc(x.name)}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
+    <div class="f"><label for="staddr">Address</label><input id="staddr" data-keep value="${esc(x.address)}" placeholder="Street, city, state ZIP" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="stphone">Phone</label><input id="stphone" data-keep type="tel" inputmode="tel" value="${esc(x.phone)}" autocomplete="off"></div><div class="f"><label for="stweb">Website</label><input id="stweb" data-keep inputmode="url" autocapitalize="none" value="${esc(x.web)}" placeholder="ferguson.com" autocomplete="off"></div></div>
+    <div class="f"><label for="stnotes">Notes</label><textarea id="stnotes" data-keep rows="2" placeholder="Like: account number, counter hours">${esc(x.notes || '')}</textarea></div>
+    <div class="acts end">${id ? `<button type="button" class="btn d" data-act="delstore" data-id="${esc(x.id)}">Delete</button><span class="grow"></span>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${id ? 'Save' : 'Add Store'}</button></div>
+  </form>`, { form: true });
 }
 function paintCartBadge() {
   const b = $('#cartn'); if (!b) return;
@@ -1953,7 +1977,7 @@ function custSheet(id) {
     <div class="box ctile">
       <button class="btn sm cedit" data-act="editcust" data-id="${esc(c.id)}">Edit</button>
       <div><b style="font-size:17px">${esc(c.name)}</b>${c.phone ? `<div class="hint">${esc(fmtPhone(c.phone) || c.phone)}</div>` : ''}${c.email ? `<div class="hint">${esc(c.email)}</div>` : ''}${!c.phone && !c.email ? '<div class="hint">No phone or email yet</div>' : ''}${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
-      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(c.address)}" target="_blank" rel="noopener">Directions</a>` : ''}</div>
+      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="${esc(dirHref(c.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
@@ -3704,7 +3728,7 @@ function setAbout() {
 
 /* ================= events ================= */
 /* A: taps. Anything in CHANGES_DATA is blocked for view-only visitors. */
-const CHANGES_DATA = new Set(['startfresh', 'convertquote', 'archdel', 'impgo', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
+const CHANGES_DATA = new Set(['startfresh', 'delstore', 'convertquote', 'archdel', 'impgo', 'sqretry', 'wipeask', 'punchedit', 'punch', 'delpunch', 'restoreuser', 'matsave', 'matreset', 'completeinv', 'level', 'matqty', 'pbreset', 'pbdel', 'vmatuse', 'cartundo', 'qty', 'deltask', 'addtask', 'delmat', 'buymat', 'usemats', 'undouse', 'deljob', 'delinv', 'delitem', 'delloc', 'buyline', 'buyall', 'buyneed', 'move', 'invstatus', 'loadsample', 'wipe', 'approvequote', 'addpay', 'delpay', 'voidinv', 'sigsave', 'restore', 'payfull', 'delsvc', 'delteam', 'invite', 'teammate', 'shiftjob', 'clock', 'deltime', 'addflat', 'delflat', 'delequip', 'addreceipt', 'delreceipt', 'delphoto', 'restock', 'delcust']);
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
@@ -3956,7 +3980,9 @@ const A = {
   remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('[data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x === el)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') $('#jcust').focus(); },
-  cartview: el => { CART.view = el.dataset.v === 'got' ? 'got' : 'need'; refreshSheet(); },
+  cartview: el => { CART.view = ['got', 'stores'].includes(el.dataset.v) ? el.dataset.v : 'need'; refreshSheet(); },
+  newstore: () => isStaff() && storeForm(''), editstore: el => isStaff() && storeForm(el.dataset.id),
+  delstore: el => { if (!isOwner() || !sure(el, 'Tap again to delete this store')) return; S.cfg.stores = stores().filter(x => x.id !== el.dataset.id); putCfg(); back(); refreshSheet(); toast('Store deleted.'); },
   cartundo: el => {
     const g = buysRecent().find(x => x.id === el.dataset.id); if (!g) return;
     const row = S.items.find(x => x.loc === g.loc && keyOf(x.name, x.size) === keyOf(g.name, g.size));
@@ -4118,6 +4144,11 @@ const F = {
     else AUTH.msg = 'Accounts switch on once RP Management is connected to its shared database. Tap Continue to use the app on this phone for now.';
     paintAuth();
     if (AUTH.msg) { const f = $('#authform'); if (f && !$('[data-act=authskip]')) f.insertAdjacentHTML('afterend', '<button class="btn" data-act="authskip">Continue</button>'); }
+  },
+  storeform: f => {
+    if (!isOwner()) return; const name = $('#stname').value.trim(); if (!name) { $('#stname').focus(); return; }
+    const id = f.dataset.id || uid(), x = { id, name, address: $('#staddr').value.trim(), phone: $('#stphone').value.trim(), web: $('#stweb').value.trim(), notes: $('#stnotes').value.trim() };
+    S.cfg.stores = stores().filter(s => s.id !== id).concat(x); putCfg(); back(); refreshSheet(); toast(f.dataset.id ? 'Store saved.' : 'Store added.');
   },
   custform: f => {
     const name = $('#cname').value.trim(); if (!name) { $('#cname').focus(); return; }
