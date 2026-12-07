@@ -841,7 +841,7 @@ function titleCase(str) {
     if (!/\S/.test(w)) return w;
     i++;
     const m = /^([^A-Za-z]*)([a-z])([a-z’'-]*)(.*)$/.exec(w);
-    if (!m || /\d/.test(m[3])) return w;
+    if (!m || /\d/.test(m[3]) || /^[A-Z]/.test(m[4])) return w; /* keep iPhone, eBay */
     const bare = (m[2] + m[3]).toLowerCase(), prev = i ? words[i - 1] : '';
     if (i && i < words.length - 1 && SMALL_WORDS.has(bare) && !/[:.!?]$/.test(prev) && !m[1]) return w;
     if (/[$@#]/.test(m[1])) return w;
@@ -2080,7 +2080,8 @@ function saveContact(c) {
 function custForm(id) {
   const ex = id && custById(id), c = ex || { id: '', name: '', phone: '', email: '', address: '', notes: '' }, saved = ex && !ex.virtual;
   openSheet(() => sheetHead(ex ? 'Edit customer' : 'New customer') + `<form class="sb" id="custform" data-id="${esc(c.id)}">
-    ${!ex && 'contacts' in navigator && navigator.contacts.select ? '<button type="button" class="btn wide" data-act="custpick">Fill from iPhone Contacts</button>' : ''}
+    ${!ex ? `<div class="pickrow"><button type="button" class="btn grow" data-act="custpick">Use iPhone Contact</button><button type="button" class="btn ibtn" data-no-tc data-act="pickhelp" aria-label="How this works">i</button></div>
+    <div class="pickhelp hint" id="pickhelp" hidden><b>Pull a contact straight from your iPhone.</b> Tap Use iPhone Contact, pick the person, and their name, phone, email and address fill in. Then tap Save customer.<br><b>One-time setup:</b> open iPhone <b>Settings &gt; Apps &gt; Safari &gt; Advanced &gt; Feature Flags</b> and turn on <b>Contact Picker API</b>. Then close RP Management fully (swipe it away) and open it again.<br>If a customer texts you their contact card, tap it in Messages and tap Create New Contact first, then pick them here.</div>` : ''}
     <div class="f"><label for="cname">Name <b>*</b></label><input id="cname" required maxlength="80" value="${esc(c.name)}" autocomplete="off"></div>
     <div class="two stack"><div class="f"><label for="cphone">Phone</label><input id="cphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}" autocomplete="off"></div><div class="f"><label for="cemail">Email</label><input id="cemail" type="email" value="${esc(c.email)}" autocomplete="off"></div></div>
     <div class="f"><label for="caddr">Main address</label><input id="caddr" value="${esc(c.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
@@ -3870,10 +3871,15 @@ const A = {
   savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
   importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
   impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
-  custpick: async () => { try { const g = (await navigator.contacts.select(['name', 'tel', 'email', 'address'], { multiple: false }))[0]; if (!g) return; const a = (g.address || [])[0] || {}, set = (id, v) => { if (v) $(id).value = v; };
+  pickhelp: () => { const h = $('#pickhelp'); if (h) h.hidden = !h.hidden; },
+  custpick: async () => {
+    if (!PICKER()) { const h = $('#pickhelp'); if (h) h.hidden = false; toast('Contact picker is off on this phone. See the setup steps.'); return; }
+    let g; try { g = (await navigator.contacts.select(PICK_PROPS, { multiple: false }))[0]; } catch (e) { toast('Could not open Contacts: ' + (e && e.message || e)); return; }
+    if (!g) return; const a = (g.address || [])[0] || {}, set = (id, v) => { if (v) $(id).value = v; };
     set('#cname', (g.name || [])[0]); set('#cphone', fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0]); set('#cemail', (g.email || [])[0]);
-    set('#caddr', [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')); } catch (e) { /* closed */ } },
-  imppicker: async () => { try { const got = await navigator.contacts.select(['name', 'tel', 'email', 'address'], { multiple: true }); impLoad(got.map(g => { const a = (g.address || [])[0] || {}; return { name: (g.name || [])[0] || '', phone: fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0] || '', email: (g.email || [])[0] || '', address: [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '), notes: '' }; }).filter(c => c.name)); } catch (e) { /* closed */ } },
+    set('#caddr', [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '));
+  },
+  imppicker: async () => { try { const got = await navigator.contacts.select(PICK_PROPS, { multiple: true }); impLoad(got.map(g => { const a = (g.address || [])[0] || {}; return { name: (g.name || [])[0] || '', phone: fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0] || '', email: (g.email || [])[0] || '', address: [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '), notes: '' }; }).filter(c => c.name)); } catch (e) { /* closed */ } },
   impgo: () => { if (!isStaff()) return; let n = 0; const had = IMP.list.map(c => !!custDupe(c)), names = new Set(S.customers.map(c => nameKey(c.name))); [...IMP.pick].sort((a, b) => a - b).forEach(i => { const c = IMP.list[i]; if (!c || had[i] || names.has(nameKey(c.name))) return; names.add(nameKey(c.name)); put('customers', { id: uid(), ts: Date.now(), ...c }); n++; }); IMP.list = []; IMP.pick = new Set(); back(); render(); toast(n ? `${plural(n, 'customer')} added.` : 'Those were already customers.'); },
   backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
   archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `RP-Management-archive-before-${archCutoff()}.zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
@@ -4553,6 +4559,10 @@ const PUSH = { state: '' };
 const pushIsOff = () => { try { return localStorage.getItem('rp-push-off') === '1'; } catch (e) { return false; } };
 const pushOnNow = () => pushReady() && Notification.permission === 'granted' && !pushIsOff();
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+/* Contact Picker: ask only for fields this phone supports, or select() refuses the whole request. */
+const PICKER = () => 'contacts' in navigator && !!navigator.contacts.select;
+let PICK_PROPS = ['name', 'tel', 'email'];
+if (PICKER() && navigator.contacts.getProperties) navigator.contacts.getProperties().then(p => { PICK_PROPS = ['name', 'tel', 'email', 'address'].filter(x => p.includes(x)); if (!PICK_PROPS.length) PICK_PROPS = ['name', 'tel', 'email']; }).catch(() => {});
 const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const pushDismissed = () => { try { return localStorage.getItem('rp-push-later') === today(); } catch (e) { return false; } };
