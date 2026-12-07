@@ -2041,6 +2041,7 @@ function csvContacts(text) {
   }).filter(c => c && (c.phone || c.email || c.address));
 }
 const IMP = { list: [], pick: new Set() };
+let CONTACT_FILE = null;
 const custDupe = c => S.customers.find(x => nameKey(x.name) === nameKey(c.name) || (c.phone && phoneDigits(x.phone) && phoneDigits(x.phone) === phoneDigits(c.phone)) || (c.email && x.email && x.email.toLowerCase() === c.email.toLowerCase()));
 function importSheet() {
   openSheet(() => {
@@ -2067,10 +2068,17 @@ document.addEventListener('change', async e => {
 });
 function saveContact(c) {
   const name = (c.name || 'Contact').replace(/[^\w]+/g, '-') + '.vcf', blob = new Blob([custVcf(c)], { type: 'text/vcard' });
-  if (isIOS() && SB.client) {
-    /* iPhone only offers Create New Contact for a .vcf that comes from a web address, so the notify function hands the card back as a file. */
+  if (isIOS()) {
+    /* iPhone: open the card from a web address (shows Create New Contact), or hand the file to the share menu. */
     const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(custVcf(c)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const a = document.createElement('a'); a.href = `${SUPA.url}/functions/v1/notify?vc=${b64}`; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); return;
+    const file = new File([blob], name, { type: 'text/vcard' }), canShare = navigator.canShare && navigator.canShare({ files: [file] });
+    CONTACT_FILE = file;
+    openSheet(() => sheetHead('Save to iPhone Contacts') + `<div class="sb">
+      <p class="hint">${esc(c.name)}${c.phone ? ', ' + esc(fmtPhone(c.phone) || c.phone) : ''}</p>
+      ${SB.client ? `<a class="btn p big wide" href="${esc(SUPA.url)}/functions/v1/notify?vc=${b64}" target="_blank" rel="noopener">Open Contact Card</a><p class="hint">Opens the card. Tap Create New Contact, then Done.</p>` : ''}
+      ${canShare ? `<button class="btn big wide" data-act="sharecontact">Share Contact File</button><p class="hint">Opens the share menu. Pick Save to Files, then open the file from Files and tap Create New Contact. Or send it to yourself in Messages and tap it there.</p>` : ''}
+    </div>`);
+    return;
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   toast('Contact file saved. Open it to add the contact.');
@@ -3865,6 +3873,7 @@ const A = {
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
   pdftax: el => download(el, taxPDF, `Rowland-Plumbing-report-${repLabel()}.pdf`),
+  sharecontact: async () => { if (!CONTACT_FILE) return; try { await navigator.share({ files: [CONTACT_FILE] }); } catch (e) { /* closed */ } },
   savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
   importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
   impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
