@@ -748,7 +748,7 @@ function invList() {
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="taxreport">Reports</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="income">Income</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).filter(([k]) => k !== 'quote' || UI.invFilter === 'quote').map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="invq" type="search" placeholder="Search invoice #, customer, job" value="${esc(invQuery)}" autocomplete="off" aria-label="Search invoices"></div>
@@ -1199,13 +1199,22 @@ function jobCustHTML(j, ex, pre) {
   const mode = cid || (!ex && list.length) ? 'old' : 'new', c = cid && custById(cid);
   return `<div class="box custpick" id="jcbox" data-mode="${mode}"><h3>Customer</h3>
     <div class="authseg viewseg" role="group" aria-label="Customer"><button type="button" data-act="jcmode" data-v="old" aria-pressed="${mode === 'old'}">Existing</button><button type="button" data-act="jcmode" data-v="new" aria-pressed="${mode === 'new'}">New Customer</button></div>
-    <div class="f cp-old"><label for="jcsel">Choose a customer</label><select id="jcsel" data-change="jcpick"><option value="">Choose…</option>${options(list.map(x => [x.id, x.name + (x.address ? ', ' + x.address.split(',')[0] : '')]), cid)}</select>
-      <div class="cpcard" id="jccard">${c ? jcCard(c) : ''}</div></div>
+    <div class="f cp-old${c ? ' picked' : ''}" id="jcold"><label for="jcq">Find a customer</label><input id="jcq" type="search" enterkeyhint="search" placeholder="Search name, phone or address" autocomplete="off"><input type="hidden" id="jcsel" value="${esc(cid)}">
+      <div class="jcres" id="jcres"></div>
+      <div class="cpcard" id="jccard">${c ? jcCard(c) : ''}</div><button type="button" class="link jcchg" data-act="jcchange">Change Customer</button></div>
     <div class="cp-new">
       <div class="f"><label for="jcust">Name</label><input id="jcust" value="${esc(j.customer)}" placeholder="First and last name, or company" autocomplete="off"></div>
       <div class="two stack"><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(j.phone) || j.phone || '')}" autocomplete="off"></div><div class="f"><label for="jemail">Email</label><input id="jemail" type="email" inputmode="email" value="${esc(c ? c.email || '' : '')}" placeholder="name@example.com" autocomplete="off"></div></div>
     </div>
     <input type="hidden" id="jcid" value="${esc(cid)}"></div>`;
+}
+/* Customer search on a job: matches name, phone, email or address, best name matches first. */
+function jcResults(q) {
+  const t = q.trim().toLowerCase(), d = t.replace(/\D/g, ''); if (!t) return '';
+  const hits = allCustomers().filter(c => (c.name || '').toLowerCase().includes(t) || (c.address || '').toLowerCase().includes(t) || (c.email || '').toLowerCase().includes(t) || (d.length >= 3 && String(c.phone || '').replace(/\D/g, '').includes(d)))
+    .sort((a, b) => ((a.name || '').toLowerCase().startsWith(t) ? 0 : 1) - ((b.name || '').toLowerCase().startsWith(t) ? 0 : 1) || (a.name || '').localeCompare(b.name || '')).slice(0, 8);
+  return hits.length ? hits.map(c => `<button type="button" data-act="jcres" data-id="${esc(c.id)}"><b>${esc(c.name)}</b><small>${esc([fmtPhone(c.phone) || c.phone, (c.address || '').split(',')[0]].filter(Boolean).join(' · '))}</small></button>`).join('')
+    : `<p class="hint">No customer found. <button type="button" class="link" data-act="jcmode" data-v="new">Add a New Customer</button></p>`;
 }
 const jcCard = c => `<b>${esc(c.name)}</b>${c.phone ? `<span>${esc(fmtPhone(c.phone) || c.phone)}</span>` : ''}${c.email ? `<span>${esc(c.email)}</span>` : ''}${c.address ? `<span>${esc(c.address)}</span>` : '<span>No address on file yet.</span>'}`;
 /* Typing a past customer's name fills in their phone and address. */
@@ -2618,7 +2627,7 @@ function bookRows(d) {
 function taxSheet() {
   openSheet(() => {
     const d = taxData(), t = d.tot;
-    return sheetHead('Income and tax report') + `<div class="sb">
+    return sheetHead('Reports and Exports') + `<div class="sb">
     <div class="f"><label for="repperiod">Period</label><select id="repperiod" data-change="repperiod">${options(Object.entries(PERIODS), REP.period)}</select></div>
     ${REP.period === 'custom' ? `<div class="two"><div class="f"><label for="repfrom">From</label><input id="repfrom" type="date" data-change="repdates" value="${esc(REP.from)}"></div><div class="f"><label for="repto">To</label><input id="repto" type="date" data-change="repdates" value="${esc(REP.to)}"></div></div>` : `<p class="hint">${esc(repLabel())}</p>`}
     <div class="sum" style="margin:0"><div><b>${usd0(t.invoiced)}</b><span>Invoiced</span></div><div><b>${usd0(t.collected)}</b><span>Collected</span></div><div><b${t.outstanding > 0 ? ' class="lowdot"' : ''}>${usd0(t.outstanding)}</b><span>Still owed</span></div></div>
@@ -2636,6 +2645,37 @@ function taxSheet() {
     ${qbBox()}
     <div class="acts">${canDL() ? '<button class="btn p" data-act="xlsxtax">Download Excel</button><button class="btn" data-act="pdftax">Download PDF</button>' : ''}</div>
     <p class="hint" id="dlmsg">${canDL() ? 'The Excel file has a tab each for the summary, invoices, payments, receipts and months, ready for your accountant. The PDF is the same report to print or file.' : NO_PDF}</p>
+    </div>`;
+  }, { live: true });
+}
+/* Income: money that came in, week by week or month by month. */
+const INC = { by: 'week' };
+function incomeRows(by) {
+  const pays = [];
+  S.invoices.filter(v => !isQuote(v) && v.status !== 'void').forEach(v => {
+    (v.payments || []).forEach(p => p.date && pays.push({ date: dayOf(p.date), amount: num(p.amount) }));
+    if (v.status === 'paid' && !(v.payments || []).length && (v.paidOn || v.date)) pays.push({ date: dayOf(v.paidOn || v.date), amount: invTotals(v).total });
+  });
+  const now = new Date(); now.setHours(0, 0, 0, 0); const rows = [];
+  for (let i = 0; i < 12; i++) {
+    let a, b, label;
+    if (by === 'week') { a = new Date(now); a.setDate(a.getDate() - ((a.getDay() + 6) % 7) - 7 * i); b = new Date(a); b.setDate(b.getDate() + 6);
+      label = i === 0 ? 'This Week' : i === 1 ? 'Last Week' : `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to ${b.toLocaleDateString('en-US', a.getMonth() === b.getMonth() ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`; }
+    else { a = new Date(now.getFullYear(), now.getMonth() - i, 1); b = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
+      label = i === 0 ? 'This Month' : a.toLocaleDateString('en-US', { month: 'long', year: a.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); }
+    const A0 = ymd(a), B0 = ymd(b), hit = pays.filter(p => p.date >= A0 && p.date <= B0);
+    rows.push({ label, range: by === 'week' && i < 2 ? `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to ${b.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '', amt: hit.reduce((s, p) => s + p.amount, 0), n: hit.length });
+  }
+  return rows;
+}
+function incomeSheet() {
+  openSheet(() => {
+    const by = INC.by, rows = incomeRows(by), [cur, prev] = rows, tot = rows.reduce((s, r) => s + r.amt, 0), unit = by === 'week' ? 'week' : 'month';
+    return sheetHead('Income') + `<div class="sb">
+    <div class="authseg viewseg" role="group" aria-label="Show income by"><button type="button" data-act="incby" data-v="week" aria-pressed="${by === 'week'}">Weekly</button><button type="button" data-act="incby" data-v="month" aria-pressed="${by === 'month'}">Monthly</button></div>
+    <div class="sum" style="margin:0"><div><b>${usd0(cur.amt)}</b><span>${cur.label}</span></div><div><b>${usd0(prev.amt)}</b><span>${prev.label}</span></div><div><b>${usd0(tot / 12)}</b><span>${by === "week" ? "Weekly" : "Monthly"} average</span></div></div>
+    <div class="list">${rows.map(r => `<div class="row"><span class="grow"><span class="t">${esc(r.label)}</span><span class="s">${r.range ? esc(r.range) + ' · ' : ''}${plural(r.n, 'payment')}</span></span><span class="rt num"><b>${usd(r.amt)}</b></span></div>`).join('')}</div>
+    <p class="hint">Money received, by the date it came in. Last 12 ${unit}s: ${usd(tot)}.</p>
     </div>`;
   }, { live: true });
 }
@@ -3954,7 +3994,7 @@ const A = {
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
-  taxreport: () => isStaff() && taxSheet(), flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
+  taxreport: () => isStaff() && taxSheet(), income: () => isStaff() && incomeSheet(), incby: el => { INC.by = el.dataset.v; refreshSheet(); }, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
   invite: () => isOwner() && inviteForm(), teammate: el => isOwner() && inviteForm(el.dataset.id),
   copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
   delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); setTeam(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
@@ -4147,7 +4187,9 @@ const A = {
     if (STACK.length > 1) back(); else closeSheet(); toast('Saved.'); },
   remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
-  jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('[data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x === el)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') $('#jcust').focus(); },
+  jcres: el => { const h = $('#jcsel'); if (!h) return; h.value = el.dataset.id; C.jcpick(h); $('#jcq').value = ''; $('#jcres').innerHTML = ''; $('#jcold').classList.add('picked'); },
+  jcchange: () => { const h = $('#jcsel'); if (!h) return; h.value = ''; C.jcpick(h); $('#jcold').classList.remove('picked'); $('#jcq').focus(); },
+  jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('.viewseg [data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === el.dataset.v)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') { $('#jcold') && $('#jcold').classList.remove('picked'); const q = $('#jcq'); if (q && q.value.trim() && !$('#jcust').value.trim()) $('#jcust').value = q.value.trim(); if (q) q.value = ''; $('#jcres') && ($('#jcres').innerHTML = ''); $('#jcust').focus(); } },
   cartview: el => { CART.view = ['got', 'stores'].includes(el.dataset.v) ? el.dataset.v : 'need'; refreshSheet(); },
   newstore: () => isStaff() && storeForm(''), editstore: el => isStaff() && storeForm(el.dataset.id),
   delstore: el => { if (!isOwner() || !sure(el, 'Tap again to delete this store')) return; S.cfg.stores = stores().filter(x => x.id !== el.dataset.id); putCfg(); back(); refreshSheet(); toast('Store deleted.'); },
@@ -4347,7 +4389,7 @@ const F = {
     Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
     if (!ex && $('#jt') && $('#jt').value) applyTemplate(j, $('#jt').value);
     if (!ex && !$('#jstat').dataset.touched) j.status = start ? 'scheduled' : 'open';
-    if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcsel').focus(); return; }
+    if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
     linkCustomer(j, $('#jcid').value);
     const em = ($('#jemail') || {}).value ? $('#jemail').value.trim() : '', jc = j.customerId && S.customers.find(x => x.id === j.customerId);
     if (jc && em && !jc.email) { jc.email = em; put('customers', jc); }
@@ -4444,6 +4486,7 @@ document.addEventListener('input', e => {
   if (el.id === 'jobq') { UI.jobQuery = el.value; $('#joblist').innerHTML = jobList(); }
   else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups();  }
   else if (el.id === 'jcust') jobCustTyped(el);
+  else if (el.id === 'jcq') { const r = $('#jcres'); if (r) r.innerHTML = jcResults(el.value); }
   else if (el.id === 'jstat') el.dataset.touched = '1';
   else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
   else if (el.id === 'invq') { invQuery = el.value; $('#invlist').innerHTML = invList(); }
