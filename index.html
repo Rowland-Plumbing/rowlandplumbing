@@ -491,6 +491,17 @@ details.more>div{margin-top:8px}
  .paper{padding:14px}
  .paper .cols{grid-template-columns:minmax(0,1fr)}
 }
+/* Laptop and desktop: the tab bar becomes a left sidebar and pages sit in a centered column. Phones keep the bottom tabs. */
+@media (min-width:1024px){
+ .tabs{top:var(--toph,61px);bottom:0;right:auto;width:208px;grid-auto-flow:row;grid-auto-rows:min-content;grid-auto-columns:auto;align-content:start;gap:4px;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
+ .tabs button{display:flex;align-items:center;justify-content:flex-start;gap:12px;min-height:46px;padding:10px 14px;font-size:15px;border-radius:10px}
+ .tabs button:hover{background:var(--card,rgba(127,127,127,.08))}
+ .tabs button[aria-current=page]{background:color-mix(in srgb,var(--brand) 12%,transparent)}
+ main#view{max-width:1180px;margin:0 0 0 max(208px,calc(208px + (100vw - 208px - 1180px)/2));padding:20px 24px 40px}
+ #toast{bottom:28px;left:calc(50% + 104px)}
+ #sheet{max-width:760px}
+ .hero{margin:0 0 20px;border-radius:18px}
+}
 </style>
 </head>
 <body>
@@ -516,9 +527,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612071350"></script>
-<script src="catalog.js?v=202612071350"></script>
-<script src="content.js?v=202612071350"></script>
-<script src="app.js?v=202612071350"></script>
+<script src="assets.js?v=202612071720"></script>
+<script src="catalog.js?v=202612071720"></script>
+<script src="content.js?v=202612071720"></script>
+<script src="app.js?v=202612071720"></script>
 </body>
 </html>
