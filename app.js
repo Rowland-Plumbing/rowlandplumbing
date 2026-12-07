@@ -5,7 +5,7 @@
    customers · photos · receipts · completion report · restock · settings · events · start-up */
 {
 const { business: BIZ, services: SERVICES, templates: TEMPLATES } = window.RP_CONTENT;
-const LOGO = window.RP_LOGO;
+const LOGO = window.RP_LOGO, LOCKUP = window.RP_LOCKUP || window.RP_LOGO;
 
 /* ================= helpers ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -127,7 +127,7 @@ function tplServices() {
   });
 }
 const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true, tplVer: 2 } }; d.flat = d.flat.concat(tplServices()); return d; };
-if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT, archTask: () => archTask(), archJobs: () => archJobs(), render: () => render() };
+if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT, archTask: () => archTask(), archJobs: () => archJobs(), render: () => render(), invoicePDF: v => invoicePDF(v) };
 /* Existing data gets the templates once, as services. */
 let TPL_BUSY = false;
 const TPL_VER = 2;   /* bump to add new standard services to existing data (never duplicates a name) */
@@ -813,7 +813,7 @@ function openSheet(renderFn, opts = {}) {
   const el = $('#sheet');
   if (STACK.length) STACK[STACK.length - 1].y = el.scrollTop;
   STACK.push({ render: renderFn, live: !!opts.live, form: !!opts.form, tag: opts.tag || '' });
-  el.innerHTML = renderFn(); el.scrollTop = 0;
+  el.innerHTML = renderFn(); tidySheet(el); el.scrollTop = 0;
   $('#scrim').classList.add('open'); document.body.classList.add('locked');
   el.focus({ preventScroll: true });
   // iPhone Safari can land a newly opened sheet partway down. Always start at the top unless the person has already scrolled.
@@ -822,9 +822,24 @@ function openSheet(renderFn, opts = {}) {
   requestAnimationFrame(top); setTimeout(top, 120); setTimeout(top, 400);
 }
 let SHEET_TOUCHED = false;
+/* Every record and form ends the same way: content, then Delete (red, on its own row), then one Save and Close bar
+   that stays pinned to the bottom of the screen. The X at the top right always closes. */
+function tidySheet(el) {
+  const sb = el && el.querySelector(':scope > .sb'); if (!sb) return;
+  const sc = sb.querySelector(':scope > [data-act=saveclose]');
+  if (sc) { const bar = document.createElement('div'); bar.className = 'recbar'; sb.appendChild(bar); bar.appendChild(sc); return; }
+  if (sb.tagName !== 'FORM') return;
+  const bar = [...sb.children].reverse().find(c => c.matches('.acts') && c.querySelector('button[type=submit], button:not([type])'));
+  if (!bar) return; const sub = bar.querySelector('button[type=submit], button:not([type])');
+  if (!sub || sub.classList.contains('d')) return;
+  const del = bar.querySelector('.btn.d'); if (del) { const row = document.createElement('div'); row.className = 'acts end'; del.style.marginRight = ''; row.appendChild(del); bar.before(row); }
+  bar.querySelectorAll('[data-act=back]').forEach(x => x.remove()); bar.querySelectorAll('.grow').forEach(x => x.remove());
+  if (/^save\b/i.test(sub.textContent.trim())) sub.textContent = 'Save and Close';
+  sub.classList.add('big', 'wide'); bar.className = 'recbar'; sb.appendChild(bar);
+}
 ['touchstart', 'wheel', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.target && e.target.closest && e.target.closest('#sheet')) SHEET_TOUCHED = true; }, { passive: true, capture: true }));
 /* Repaint a live sheet after data changes, keeping what the person is typing. */
-function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); el.scrollTop = y; } }
+function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); tidySheet(el); el.scrollTop = y; } }
 /* A <select> whose picker is open would be thrown away by a repaint, losing the choice. Hold repaints until it closes. */
 let SEL_OPEN = null, SEL_PEND = false;
 const selBusy = root => { if (!SEL_OPEN || !SEL_OPEN.isConnected || !root || !root.contains(SEL_OPEN)) return false; SEL_PEND = true; return true; };
@@ -837,7 +852,7 @@ function refreshSheet() {
   if (selBusy($('#sheet'))) return;
   const el = $('#sheet'), y = el.scrollTop, focus = keepFocus(el), kept = {};
   $$('[data-keep]', el).forEach(i => { kept[i.id] = i.value; });
-  el.innerHTML = top.render();
+  el.innerHTML = top.render(); tidySheet(el);
   Object.entries(kept).forEach(([id, v]) => { const i = document.getElementById(id); if (i) i.value = v; });
   el.scrollTop = y; restoreFocus(focus);
 }
@@ -845,7 +860,7 @@ function back() {
   STACK.pop();
   const top = STACK[STACK.length - 1];
   if (!top) return closeSheet();
-  const el = $('#sheet'); el.innerHTML = top.render(); el.scrollTop = top.y || 0;
+  const el = $('#sheet'); el.innerHTML = top.render(); tidySheet(el); el.scrollTop = top.y || 0;
 }
 function closeSheet() {
   STACK.length = 0;
@@ -1050,8 +1065,8 @@ function jobSheet(id) {
     <div data-adv>${costsBox(j)}
     ${equipBox(j)}</div>
     ${jobDoneBtn(j, invs, billed)}
-    <button class="btn p big wide saveclose" data-act="saveclose">Save and Close</button>
-    <div class="acts end" style="margin-top:22px"><button class="btn d" data-act="deljob" data-id="${esc(id)}">Delete job</button></div>
+    <div class="acts end"><button class="btn d" data-act="deljob" data-id="${esc(id)}">Delete Job</button></div>
+    <button class="btn p big wide" data-act="saveclose">Save and Close</button>
   </div>`;
 }
 /* Estimate, then job, then invoice, then paid. Shows where the job is and the one next step. Estimate is optional. */
@@ -1109,6 +1124,7 @@ function jobForm(id, custId, day) {
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     ${ex ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select><span class="hint">Fills in the title, tasks, materials and price.</span></div>`}
     ${jobCustHTML(j, ex, pre)}
+    <div class="f"><label for="jaddr">Job Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"><span class="hint">Filled in from the customer’s address. Change it if the job is somewhere else.</span></div>
     <div class="f"><label for="jstart">Job Date</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave it blank and the job stays Open. Add a date and it becomes Scheduled on its own.</span></div>
     <details class="more" data-k="jobmore"${ex ? ' open' : ''}><summary>More details</summary><div>
       <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"></div>
@@ -1131,7 +1147,6 @@ function jobCustHTML(j, ex, pre) {
     <div class="cp-new">
       <div class="f"><label for="jcust">Name</label><input id="jcust" value="${esc(j.customer)}" placeholder="First and last name, or company" autocomplete="off"></div>
       <div class="two stack"><div class="f"><label for="jphone">Phone</label><input id="jphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(j.phone) || j.phone || '')}" autocomplete="off"></div><div class="f"><label for="jemail">Email</label><input id="jemail" type="email" inputmode="email" value="${esc(c ? c.email || '' : '')}" placeholder="name@example.com" autocomplete="off"></div></div>
-      <div class="f"><label for="jaddr">Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
     </div>
     <input type="hidden" id="jcid" value="${esc(cid)}"></div>`;
 }
@@ -1201,9 +1216,9 @@ function invSheet(id) {
     </div>
     ${isVoid ? '' : `<details class="more" data-k="prev:${e}"${isOpen('prev:' + id, false) ? ' open' : ''}><summary>Preview what the customer sees</summary>${invoicePaper(v)}</details>`}
     ${(v.log || []).length ? `<details class="more" data-k="log:${e}"${isOpen('log:' + id, false) ? ' open' : ''}><summary>History</summary><div>${[...v.log].reverse().map(l => `<div class="hint">${esc(fmtLong(ymd(new Date(l.at))))} · ${esc(l.what)}</div>`).join('')}</div></details>` : ''}
-    <div class="acts end">${q ? `<button class="btn d" data-act="delinv" data-id="${e}">Delete estimate</button>` : isVoid ? '<span class="hint">Voided. The number stays in your records and can’t be used again.</span>' : `<button class="btn d" data-act="voidinv" data-id="${e}">Void invoice</button>`}</div>
+    <div class="acts end">${q ? `<button class="btn d" data-act="delinv" data-id="${e}">Delete Estimate</button>` : isVoid ? '<span class="hint">Voided. The number stays in your records and can’t be used again.</span>' : `<button class="btn d" data-act="voidinv" data-id="${e}">Void Invoice</button>`}</div>
     ${!q && !isVoid ? '<p class="hint" style="text-align:right">Invoices are voided, not deleted, so your numbering has no gaps.</p>' : ''}
-    <button class="btn p big wide saveclose" data-act="saveclose" data-inv="${e}">Save and Close</button>
+    <button class="btn p big wide" data-act="saveclose" data-inv="${e}">Save and Close</button>
   </div>`;
 }
 const openInv = id => openSheet(() => invSheet(id), { live: true });
@@ -1391,13 +1406,57 @@ function docModel(v) {
     opts: q ? (v.options || []).map(o => [o.name, usd(t.total + num(o.amount))]) : [], payLink: !q && !isVoid && !paidFull && /^https:\/\//.test(c.payLink || '') ? c.payLink : '', ways: !q && !isVoid && !paidFull ? payWays(c, v.num) : [],
     foot: [c.legal && c.legal !== c.company ? `${c.legal} dba ${c.company}` : c.company, c.phone, c.license ? 'License ' + c.license : 'Fully licensed and insured'].filter(Boolean) };
 }
+/* Invoice and estimate header. Three layouts the owner picks in Settings > Invoices:
+   letter (logo with business info beside it), split (business info left, logo right, title band) and classic (wide logo, one info line). */
+const INV_HEADS = { letter: 'Letterhead', split: 'Split with title band', classic: 'Classic' };
+const invHeadStyle = () => INV_HEADS[S.cfg.invHead] ? S.cfg.invHead : 'letter';
+function headModel(m, v) {
+  const { j, c, q } = m, cust = (j.customerId && realCust(j.customerId)) || {};
+  const name = (c.legal || c.company || '').trim(), dba = c.legal && c.company && c.legal !== c.company ? 'dba ' + c.company : '';
+  const custAddr = cust.address || j.address || '', jobAddr = j.address || '';
+  return {
+    biz: [name, dba, fmtPhone(c.phone) || c.phone, (c.email || '').trim(), ...checkAddr(c.bizAddress || c.checkMail)].filter(Boolean),
+    cust: [j.customer || cust.name || '', fmtPhone(cust.phone || j.phone) || cust.phone || j.phone || '', cust.email || j.email || '', ...checkAddr(custAddr)].filter(Boolean),
+    job: [j.title || '', ...(jobAddr && nameKey(jobAddr) !== nameKey(custAddr) ? checkAddr(jobAddr) : jobAddr ? ['Same as customer address'] : [])].filter(Boolean),
+    custLabel: q ? 'Prepared for' : 'Bill to', meta: m.meta, title: m.title };
+}
+function pdfInvHead(k, m, v) {
+  const { doc, M, R, W } = k, h = headModel(m, v), st = invHeadStyle(), mid = W / 2 + 6;
+  const block = (lines, x, y, size = 10, align) => lines.forEach((s, i) => { k.font(i ? 'normal' : 'bold', i ? size - 0.5 : size + 1.5, i ? INK : NAVY); k.text(s, x, y + i * 12, align ? { align } : undefined); });
+  const metaRight = (y) => { k.font('bold', 20, NAVY); k.text(h.title.toUpperCase(), R, y + 16, { align: 'right' }); k.font('normal', 10); h.meta.forEach((s, i) => k.text(s, R, y + 32 + i * 13, { align: 'right' })); return 32 + h.meta.length * 13; };
+  k.y = 36; const top = k.y;
+  if (st === 'classic') {
+    doc.addImage(LOGO, 'PNG', M, top, 190, 48.7); const mh = metaRight(top);
+    k.y = top + Math.max(66, mh + 6); const dba = h.biz[1] && h.biz[1].startsWith('dba ') ? 2 : 1;
+    k.font('bold', 10, NAVY); k.text(h.biz.slice(0, dba).join(' '), M, k.y); k.font('normal', 9, GREY); k.text(h.biz.slice(dba).join('  |  '), M, k.y + 12);
+    k.y += 22; k.rule(k.y); k.y += 20;
+  } else if (st === 'split') {
+    block(h.biz, M, top + 10); const lh = 66, lw = lh * 420 / 277; doc.addImage(LOCKUP, 'PNG', R - lw, top, lw, lh);
+    k.y = top + Math.max(lh, 10 + h.biz.length * 12) + 6;
+    doc.setFillColor(238, 242, 248); doc.rect(M, k.y, R - M, 26, 'F'); doc.setFillColor(...NAVY); doc.rect(M, k.y, 4, 26, 'F');
+    k.font('bold', 15, NAVY); k.text(h.title.toUpperCase() + (h.meta[0] ? '  ' + h.meta[0] : ''), M + 14, k.y + 18);
+    k.font('normal', 9.5); k.text(h.meta.slice(1).join('     '), R - 10, k.y + 17, { align: 'right' }); k.y += 26 + 18;
+  } else {
+    const lh = 74, lw = lh * 420 / 277; doc.addImage(LOCKUP, 'PNG', M, top, lw, lh); block(h.biz, M + lw + 16, top + 10);
+    const mh = metaRight(top); k.y = top + Math.max(lh, 10 + h.biz.length * 12, mh) + 10; k.rule(k.y); k.y += 20;
+  }
+  k.label(h.custLabel, M, k.y); k.label('Job', mid, k.y); k.y += 14;
+  h.cust.forEach((s, i) => { k.font(i ? 'normal' : 'bold', 10); k.wrap(s, mid - M - 16).slice(0, 1).forEach(t => k.text(t, M, k.y + i * 12)); });
+  h.job.forEach((s, i) => { k.font(i ? 'normal' : 'bold', 10, s === 'Same as customer address' ? GREY : INK); k.wrap(s, R - mid).slice(0, 1).forEach(t => k.text(t, mid, k.y + i * 12)); });
+  k.y += Math.max(h.cust.length, h.job.length, 1) * 12 + 8;
+}
+function paperInvHead(m, v) {
+  const h = headModel(m, v), st = invHeadStyle(), L = (a, cls) => a.map((s, i) => i ? `<div${s === 'Same as customer address' ? ' class="mut"' : ''}>${esc(s)}</div>` : `<b${cls ? ` class="${cls}"` : ''}>${esc(s)}</b>`).join('');
+  const meta = `<div class="r"><div class="big">${h.title}</div>${h.meta.map(s => `<div>${esc(s)}</div>`).join('')}</div>`;
+  const head = st === 'classic' ? `<div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div><b>${esc(h.biz.filter((x, i) => !i || x.startsWith('dba ')).join(' '))}</b></div><div>${esc(h.biz.filter((x, i) => i && !x.startsWith('dba ')).join(' · '))}</div></div>${meta}</div>`
+    : st === 'split' ? `<div class="ph split"><div class="bizb">${L(h.biz, 'bn')}</div><img class="lock" src="${LOCKUP}" alt="Rowland Plumbing"></div><div class="tband"><b>${h.title.toUpperCase()}${h.meta[0] ? ' ' + esc(h.meta[0]) : ''}</b><span>${esc(h.meta.slice(1).join(' · '))}</span></div>`
+    : `<div class="ph letter"><img class="lock" src="${LOCKUP}" alt="Rowland Plumbing"><div class="bizb">${L(h.biz, 'bn')}</div>${meta}</div>`;
+  return head + `<div class="cols"><div><div class="k">${h.custLabel}</div>${L(h.cust)}</div><div><div class="k">Job</div>${L(h.job)}</div></div>`;
+}
 function invoicePaper(v) {
   const m = docModel(v), { j, q, c } = m, tr = ([a, b], cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(a)}</td><td class="r">${esc(b)}</td></tr>`;
   return `<div class="paper">
-    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc([c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join(' · '))}</div>${c.license ? `<div>License ${esc(c.license)}</div>` : ''}</div>
-      <div class="r"><div class="big">${m.title}</div>${m.meta.map(s => `<div>${esc(s)}</div>`).join('')}</div></div>
-    <div class="cols"><div><div class="k">${q ? 'Prepared for' : 'Bill to'}</div>${m.party.map((s, i) => i ? `<div>${esc(s)}</div>` : `<b>${esc(s)}</b>`).join('')}</div>
-      <div><div class="k">Job</div><b>${esc(j.title || '')}</b><div>${esc(j.address || '')}</div></div></div>
+    ${paperInvHead(m, v)}
     ${j.desc ? `<div><div class="k">${q ? 'Scope of work' : 'Work performed'}</div>${esc(j.desc)}</div>` : ''}
     ${q && (j.tasks || []).length ? `<div><div class="k">What’s included</div>${j.tasks.map(x => `<div>• ${esc(x.name)}</div>`).join('')}</div>` : ''}
     <table><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
@@ -1815,7 +1874,7 @@ async function newPdf() {
     text(s, x, y, opts) { doc.text(pdfSafe(s), x, y, opts); },
     wrap(s, width) { return doc.splitTextToSize(pdfSafe(s), width); },
     label(s, x, y) { k.font('bold', 9, GREY); k.text(titleCase(s), x, y); k.font('normal', 10); },
-    room(h) { if (k.y + h > 740) { doc.addPage(); k.y = M; } },
+    room(h) { if (k.y + h > (k.lim || 740)) { doc.addPage(); k.y = M; } },
     rule(y, weight = 2, color = NAVY) { doc.setDrawColor(...color); doc.setLineWidth(weight); doc.line(M, y, R, y); } };
   return k;
 }
@@ -1832,15 +1891,21 @@ function pdfStamp(doc, cx, cy, st) {
 }
 async function invoicePDF(v) {
   const k = await newPdf(), { doc, M, R, W } = k, m = docModel(v), { j, q, c } = m, mid = W / 2 + 6;
-  pdfHeader(k, m.title, m.meta);
+  k.lim = 752; k.pad = 4;   // keep a normal invoice on one page
+  pdfInvHead(k, m, v);
   k.font('normal', 10);
-  pdfParties(k, q ? 'Prepared for' : 'Bill to', m.party, 'Job', [...k.wrap(j.title || '', R - mid), ...k.wrap(j.address || '', R - mid)]);
   if (j.desc) pdfPara(k, q ? 'Scope of work' : 'Work performed', j.desc);
   if (q && (j.tasks || []).length) pdfList(k, 'What’s included', j.tasks.map(x => x.name));
   pdfTable(k, [{ t: 'Description' }, { t: 'Qty', w: 70, r: true }, { t: 'Rate', w: 76, r: true }, { t: 'Amount', w: 86, r: true }], m.rows.length ? m.rows : [['Nothing listed yet', '', '', '']]);
 
   const sums = [...m.sums, ...m.pays], tx = R - 280;
-  k.room(Math.max(sums.length * 15 + 50, m.stamp ? 110 : 0)); const sumTop = k.y, sumPage = doc.getNumberOfPages();
+  const payTerms = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : '';
+  const defs = [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', payTerms], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]].filter(r => r[1]);
+  /* On an invoice the notes sit in the empty space left of the totals, so the page stays short. A paid stamp needs that space, so it keeps them below. */
+  const sideW = tx - M - 24, side = !q && !m.opts.length && !m.stamp ? defs.map(([a, b]) => { k.font('normal', 8.5); return [a, k.wrap(b, sideW)]; }) : null;
+  const sideH = side ? side.reduce((h, [, ls]) => h + 11 + ls.length * 10.5 + 6, 0) + 16 : 0;
+  k.room(Math.max(sums.length * 15 + 50, m.stamp ? 110 : 0, sideH)); const sumTop = k.y, sumPage = doc.getNumberOfPages();
+  if (side) { let y = sumTop; side.forEach(([a, ls]) => { k.font('bold', 8.5, GREY); k.text(a, M, y); y += 11; k.font('normal', 8.5, INK); ls.forEach(ln => { k.doc.text(ln, M, y); y += 10.5; }); y += 6; }); k.font('bold', 9.5, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, M, y + 4); }
   sums.forEach(([a, b]) => { k.font(a === 'Total' ? 'bold' : 'normal', 10); k.text(a, tx, k.y); k.text(b, R, k.y, { align: 'right' }); k.y += 15; });
   if (m.opts.length) {
     k.y += 8; k.room(40 + m.opts.length * 22); k.label('Your options, choose one', M, k.y); k.y += 8;
@@ -1848,15 +1913,16 @@ async function invoicePDF(v) {
     k.y += 16;
   } else {
     k.y += 2; doc.setFillColor(...(m.paidFull ? [27, 122, 74] : m.isVoid ? GREY : NAVY)); doc.roundedRect(tx - 10, k.y - 4, R - tx + 10, 30, 5, 5, 'F');
-    k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 50;
+    k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 42;
   }
+  if (side) k.y = Math.max(k.y, sumTop + sideH + 4);
   if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 112);
   if (m.ways.length) {
     const pad = 12, gap = 8, cols = 3, tw = (R - M - pad * 2 - gap * (cols - 1)) / cols;
     const tiles = m.tiles.map(w => { k.font('normal', 8.5); const lines = k.wrap(w.v, tw - 16); const link = w.link ? k.wrap(pdfSafe(w.label || w.link.replace(/^https:\/\//, '')), tw - 16) : []; return { w, lines, link, h: 26 + lines.length * 11 + link.length * 11 }; });
     const rowsH = []; for (let i = 0; i < tiles.length; i += cols) rowsH.push(Math.max(...tiles.slice(i, i + cols).map(t => t.h)));
     const cardH = pad + 34 + rowsH.reduce((a, h) => a + h + gap, 0) - gap + pad;
-    k.room(cardH + 12); const top = k.y;
+    k.room(cardH); const top = k.y;
     doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, top, R - M, cardH, 8, 8, 'FD');
     k.font('bold', 12, NAVY); k.text('Ways to Pay', M + pad, top + pad + 12);
     k.font('normal', 9, GREY); k.text(`Pay whichever way is easiest for you.${v.num ? ` Please include invoice ${numTxt(v.num)} in the memo or description of your payment.` : ''}`, M + pad, top + pad + 26);
@@ -1871,10 +1937,9 @@ async function invoicePDF(v) {
     });
     k.y = top + cardH + 16;
   }
-  const payTerms = !q && !m.paidFull && m.payNote && m.payNote !== 'Thank you for your business.' ? m.payNote : '';
-  pdfDefs(k, [['Notes', v.notes], ['Terms', q ? m.terms : ''], ['Payment Terms', payTerms], ['Receipt', m.paidFull ? `Paid in full on ${m.stamp.date}. Please keep this receipt for your records.` : ''], ['Privacy', m.privacy]]);
+  if (!side) pdfDefs(k, defs);
   if (q) { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for considering ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' });
-  } else { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' }); }
+  } else if (!side) { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' }); }
   pdfFooter(k, m.foot.join('  |  '));
   if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
   return doc.output('blob');
@@ -2008,6 +2073,8 @@ function custSheet(id) {
       <ol class="scsteps"><li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name it <b>${SC_NAME}</b>.</li><li>Add the action <b>Get Dictionary from Input</b>.</li><li>Add the action <b>Add New Contact</b> and turn off <b>Show Compose Sheet</b>.</li><li>Fill First Name, Last Name, Phone Number and Email from <b>Dictionary</b> with the keys <b>first</b>, <b>last</b>, <b>phone</b> and <b>email</b>.</li><li>Tap Done.</li></ol>
       <label class="pon scok"><input type="checkbox" data-change="scuse"${useShortcut() ? ' checked' : ''}> <span>I added the ${SC_NAME} shortcut on this phone</span></label></div>` : ''}
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
+    ${!c.virtual && isStaff() ? `<div class="acts end"><button class="btn d" data-act="delcust" data-id="${esc(c.id)}">Delete Customer</button></div>` : ''}
+    <button class="btn p big wide" data-act="saveclose">Save and Close</button>
   </div>`;
 }
 const openCust = id => openSheet(() => custSheet(id), { live: true, tag: 'cust' });
@@ -2716,13 +2783,13 @@ function pdfTable(k, cols, rows, lastBold) {
   k.room(40); head();
   rows.forEach((row, n) => {
     const bold = lastBold && n === rows.length - 1; k.font(bold ? 'bold' : 'normal', 9);
-    const first = k.wrap(row[0], w0 - 10), h = first.length * 11 + 6;
-    if (k.y + h > 740) { doc.addPage(); k.y = M; head(); k.font(bold ? 'bold' : 'normal', 9); }
-    doc.text(first, xs[0], k.y + 11);
-    row.slice(1).forEach((cell, i) => { const c = cols[i + 1]; k.text(c.r ? cell : k.wrap(cell, c.w - 8)[0] || '', xs[i + 1], k.y + 11, c.r ? { align: 'right' } : undefined); });
+    const pad = k.pad ?? 6, first = k.wrap(row[0], w0 - 10), h = first.length * 11 + pad;
+    if (k.y + h > (k.lim || 740)) { doc.addPage(); k.y = M; head(); k.font(bold ? 'bold' : 'normal', 9); }
+    const base = k.y + 11 - (6 - pad) / 2; doc.text(first, xs[0], base);
+    row.slice(1).forEach((cell, i) => { const c = cols[i + 1]; k.text(c.r ? cell : k.wrap(cell, c.w - 8)[0] || '', xs[i + 1], base, c.r ? { align: 'right' } : undefined); });
     k.y += h; k.rule(k.y, 0.5, [222, 227, 235]);
   });
-  k.y += 16;
+  k.y += k.pad != null ? 10 : 16;
 }
 async function taxPDF() {
   const k = await newPdf(), { M, R } = k, d = taxData(), t = d.tot, c = S.cfg, sec = s => { k.room(60); k.font('bold', 12, NAVY); k.text(s, M, k.y); k.y += 8; };
@@ -3677,6 +3744,7 @@ function setInv() {
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
     <div class="box"><h3>Printed on invoices</h3>
+      <div class="f"><label for="cih">Header layout</label><select id="cih">${options(Object.entries(INV_HEADS), invHeadStyle())}</select><span class="hint">How your logo, business info, customer and job sit at the top of invoices and estimates. Business info comes from Settings, Business.</span></div>
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
@@ -4030,7 +4098,7 @@ const A = {
     if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } closeSheet(); toast('Job complete and closed.'); },
   saveclose: el => { const m = el.dataset.inv && $('#mattot'), v = m && invById(el.dataset.inv);
     if (v && Math.abs(r2(num(m.value)) - r2(invTotals(v).mats)) > 0.004) { const b = document.querySelector('[data-act=matsave]'); if (b) A.matsave(b); }
-    closeSheet(); toast('Saved.'); },
+    if (STACK.length > 1) back(); else closeSheet(); toast('Saved.'); },
   remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('[data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x === el)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') $('#jcust').focus(); },
@@ -4289,7 +4357,7 @@ const F = {
   },
   invcfgform: () => {
     if (!isOwner()) return;
-    Object.assign(S.cfg, { rate: num($('#cra').value), tax: num($('#ctx').value), quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
+    Object.assign(S.cfg, { invHead: ($('#cih') || {}).value || invHeadStyle(), rate: num($('#cra').value), tax: num($('#ctx').value), quoteDays: Math.max(1, Math.round(num($('#cqd').value)) || 30), quoteTerms: $('#cqt').value.trim(), warranty: $('#cwa').value.trim(),
       invStart: Math.max(NUM_MIN, Math.round(num($('#cis').value)) || NUM_MIN), estStart: Math.max(NUM_MIN, Math.round(num($('#ces').value)) || NUM_MIN), payNote: $('#cpn').value.trim(), privacy: $('#cpv').value.trim(), wage: num($('#cwg').value) || '' });
     putCfg(); back(); refreshSheet(); render(); toast('Invoice settings saved.');
   },
@@ -4570,8 +4638,10 @@ function todoSheet(id) {
       <h2 class="tdh">${esc(t.title)}</h2>
       <dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
       ${t.cart ? '<div class="acts"><button class="btn" data-act="shopping">Open the Shopping Cart</button></div>' : ''}
-      <div class="acts end">${todoCanEdit(t) ? `<button class="btn d" data-act="deltodo" data-id="${esc(id)}" style="margin-right:auto">Delete</button><button class="btn" data-act="edittodo" data-id="${esc(id)}">Edit</button>` : ''}
+      <div class="acts">${todoCanEdit(t) ? `<button class="btn" data-act="edittodo" data-id="${esc(id)}">Edit</button>` : ''}
       ${todoCanTick(t) && !isRem(t) ? `<button class="btn ${t.done ? '' : 'ok'}" data-act="ticktodo" data-id="${esc(id)}">${t.done ? 'Not Done Yet' : 'Mark Done'}</button>` : ''}</div>
+      ${todoCanEdit(t) ? `<div class="acts end"><button class="btn d" data-act="deltodo" data-id="${esc(id)}">Delete ${isRem(t) ? 'Reminder' : 'Task'}</button></div>` : ''}
+      <button class="btn p big wide" data-act="saveclose">Save and Close</button>
     </div>`;
   }, { live: true, tag: 'todo' });
 }

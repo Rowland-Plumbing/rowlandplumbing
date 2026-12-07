@@ -41,7 +41,7 @@ html,body{height:100%}
 html,body{overflow-x:hidden;overscroll-behavior-x:none;max-width:100%}
 body{touch-action:pan-y}
 .seg,.thumbs{touch-action:pan-x pan-y}
-#view,#sheet,.sb,.paper{max-width:100%;overflow-x:hidden;overflow-wrap:anywhere}
+#view,#sheet,.sb,.paper{max-width:100%;overflow-x:hidden;overflow-wrap:anywhere}#sheet>.sb{overflow-x:clip}
 input,select,textarea{font-size:16px!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 body.locked{overflow:hidden}
@@ -201,7 +201,7 @@ body.authing{overflow:hidden}
 .btn.ok{background:var(--fill);border-color:var(--fill);color:#fff}
 .paper .sig img{display:block;height:54px;width:auto;margin-top:8px}
 .paper .sig+.sign{margin-top:2px}
-.banner.q{background:var(--cubg);color:var(--ink)}.banner>.grow{flex:1 1 240px;min-width:min(240px,100%)}.qapp{display:flex;gap:6px}.btn.saveclose{margin-top:14px}.jpay{align-items:center;margin-top:8px}.qapp .btn.on{font-weight:700}.qapp .btn.ok.on{background:var(--ok);color:#fff;border-color:var(--ok)}.qapp .btn.d.on{background:var(--warn,#b42318);color:#fff;border-color:transparent}
+.banner.q{background:var(--cubg);color:var(--ink)}.banner>.grow{flex:1 1 240px;min-width:min(240px,100%)}.qapp{display:flex;gap:6px}#sheet:has(.recbar){padding-bottom:0}#sheet:has(.recbar)>.sb{padding-bottom:0}.recbar{position:sticky;bottom:0;z-index:2;margin:0 -16px;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;gap:10px;box-shadow:0 -6px 14px -10px rgba(0,0,0,.25)}.recbar .btn{flex:1}.jpay{align-items:center;margin-top:8px}.qapp .btn.on{font-weight:700}.qapp .btn.ok.on{background:var(--ok);color:#fff;border-color:var(--ok)}.qapp .btn.d.on{background:var(--warn,#b42318);color:#fff;border-color:transparent}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-top:4px}
 .thumbs button{padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;aspect-ratio:1;background:var(--panel2)}
 .thumbs img,.thumb1 img{width:100%;height:100%;object-fit:cover;display:block}
@@ -414,7 +414,7 @@ details.more>div{margin-top:8px}
 .paper{background:#fff;color:#141a2b;border:1px solid #d6dbe3;border-radius:6px;padding:20px;font-size:13px;line-height:1.45;display:grid;gap:12px}
 .paper .ph{display:flex;justify-content:space-between;gap:14px;border-bottom:3px solid #1d417d;padding-bottom:16px;margin-bottom:8px;flex-wrap:wrap}
 .paper .ph img{height:42px;width:auto;display:block;margin-bottom:12px}
-.paper .ph .r{text-align:right;margin-left:auto}
+.paper .ph .r{text-align:right;margin-left:auto}.paper .ph .lock{height:64px;width:auto;margin:0;flex:none}.paper .ph.letter{align-items:flex-start}.paper .bizb{line-height:1.4}.paper .bizb .bn{color:#1d417d;font-size:14px}.paper .ph.split{align-items:flex-start;border-bottom:0;padding-bottom:0;margin-bottom:0}.paper .tband{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#eef2f8;border-left:4px solid #1d417d;padding:8px 12px;color:#1d417d}.paper .tband span{color:#141a2b}.paper .mut{color:#6b7280}
 .paper .big{font-family:var(--disp);font-size:22px;font-weight:700;color:#1d417d;line-height:1.1}
 .paper .k{font-weight:700;color:#566275;margin-bottom:2px}
 .paper .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
@@ -516,9 +516,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612071310"></script>
-<script src="catalog.js?v=202612071310"></script>
-<script src="content.js?v=202612071310"></script>
-<script src="app.js?v=202612071310"></script>
+<script src="assets.js?v=202612071325"></script>
+<script src="catalog.js?v=202612071325"></script>
+<script src="content.js?v=202612071325"></script>
+<script src="app.js?v=202612071325"></script>
 </body>
 </html>
