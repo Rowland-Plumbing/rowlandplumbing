@@ -220,13 +220,13 @@ function replaceAll(next) {
 }
 
 /* ================= derived data ================= */
-const JOB_STATUS = { open: 'Open', scheduled: 'Scheduled', cancelled: 'Cancelled', done: 'Completed' };
+const JOB_STATUS = { request: 'New Request', open: 'Open', scheduled: 'Scheduled', cancelled: 'Cancelled', done: 'Completed' };
 const isLive = j => j.status !== 'done' && j.status !== 'cancelled';
 /* Open until a date is set, then Scheduled. Older statuses (In progress, On hold) fold into these. */
 function jobAuto(j) {
   if (j.status === 'active' || j.status === 'hold') j.status = 'scheduled';
   if (!JOB_STATUS[j.status]) j.status = 'open';
-  if (j.status === 'open' && j.start) j.status = 'scheduled';
+  if ((j.status === 'open' || j.status === 'request') && j.start) j.status = 'scheduled';
   if (j.status === 'scheduled' && !j.start) j.status = 'open';
   return j;
 }
@@ -596,7 +596,7 @@ function vHome() {
   const openInv = S.invoices.filter(v => v.status !== 'paid' && v.status !== 'void' && !isQuote(v)).sort((a, b) => (a.due || '').localeCompare(b.due || '')).slice(0, 4);
   const need = toBuy(), low = lowStock();
 
-  const jobRow = j => { const p = progress(j); return `<button class="row jrow" data-act="job" data-id="${esc(j.id)}">${jobSum(j)}
+  const jobRow = j => { const p = progress(j); return `<button class="row jrow${j.unread ? ' unread' : ''}" data-act="job" data-id="${esc(j.id)}">${jobSum(j)}
     ${(j.crew || []).length ? `<span class="s" data-adv>Crew: ${esc(j.crew.join(', '))}</span>` : ''}<span data-adv>${pipe(p.pct)}</span></button>`; };
   const needRow = n => `<button class="row" data-act="shopping"><span class="grow"><span class="t">${esc(n.name)}${n.size ? `, ${esc(szTxt(n.size))}` : ''}</span><span class="s">For ${esc(n.jobs.join(', '))}</span></span>
     <span class="rt num"><b class="lowdot">Buy ${n.short}</b><span class="s">have ${n.have} of ${n.qty}</span></span></button>`;
@@ -621,6 +621,7 @@ function vHome() {
     </div>
   </div></section>
   ${clockCard()}
+  ${reqSec(jobRow)}
   <section class="sec"><div class="sh"><h2>${todayList.length ? 'Today’s Jobs' : 'Coming Up'}</h2><button class="link" data-tab="jobs">All Jobs</button></div>
     <div class="list">${(todayList.length ? todayList : soon).map(jobRow).join('') || '<div class="empty">No jobs scheduled.</div>'}</div></section>
   ${myTasks.length ? `<section class="sec"><div class="sh"><h2>Tasks Due</h2><button class="link" data-act="newtodo">+ New Task</button></div><div class="list">${myTasks.map(todoRow).join('')}</div></section>` : ''}
@@ -644,6 +645,7 @@ function vHome() {
   </div></section>
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
+  ${reqSec(jobRow)}
   ${todoCard()}
   ${taxDatesCard()}
   <div class="grid2"><div>
@@ -680,7 +682,7 @@ function bizCard() {
   </div>`;
 }
 
-const JOB_FILTERS = { all: ['All', () => true], unsched: ['Open', j => j.status === 'open'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'] };
+const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.status === 'request'], unsched: ['Open', j => j.status === 'open'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'] };
 /* Job summary used on Home and Jobs. Left: status, service, customer, address. Right: date and time, invoice number and status. */
 function invTag(j) {
   const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
@@ -690,12 +692,12 @@ function invTag(j) {
 }
 function jobSum(j) {
   const when = j.start ? `<b>${esc(shortDay(j.start))}</b>${fmtTime(j.start) ? `<span>${esc(fmtTime(j.start))}</span>` : ''}` : '<b class="mute">Not scheduled</b>';
-  return `<span class="jsum"><span class="jl"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span><span class="tt">${esc(j.title)}</span><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span class="m">${esc(j.address)}</span>` : ''}</span>
+  return `<span class="jsum"><span class="jl"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span>${j.urgent && isLive(j) ? '<span class="pill urgent">Urgent</span>' : ''}<span class="tt">${esc(j.title)}</span><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address || j.zip ? `<span class="m">${esc(j.address || 'ZIP ' + j.zip)}${milesTag(j)}</span>` : ''}</span>
     <span class="jr"><span class="jw">${when}</span>${invTag(j)}</span></span>`;
 }
 function jobCard(j) {
   const p = progress(j), invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs[0], crew = j.crew || [];
-  return `<button class="card job" data-act="job" data-id="${esc(j.id)}">
+  return `<button class="card job${j.unread ? ' unread' : ''}" data-act="job" data-id="${esc(j.id)}">
     ${jobSum(j)}
     <span data-adv>${pipe(p.pct)}</span>
     <span class="pmeta" data-adv><span><b>${p.pct}%</b> done</span><span>${p.doneCount} of ${plural(p.count, 'task')}</span></span>
@@ -705,13 +707,13 @@ function jobCard(j) {
 function jobList() {
   const q = UI.jobQuery.trim().toLowerCase(), f = (JOB_FILTERS[UI.jobFilter] || JOB_FILTERS.all)[1];
   const list = S.jobs.filter(f).filter(j => !q || [j.title, j.customer, j.address, j.desc, (j.crew || []).join(' ')].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => num(b.ts) - num(a.ts));   // newest created first
+    .sort((a, b) => (b.status === 'request') - (a.status === 'request') || num(b.ts) - num(a.ts));   // new requests on top, then newest created first
   return list.map(jobCard).join('') || `<div class="card empty">${q ? 'No jobs match that search.' : 'No jobs here yet. Tap + New Job to add one.'}</div>`;
 }
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'all';
   return `${pageHead('Jobs', `<button class="btn p" data-act="newjob">${ICON.plus}New Job</button>`)}
-  <div class="seg">${Object.entries(JOB_FILTERS).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
+  <div class="seg">${Object.entries(JOB_FILTERS).filter(([k, [, f]]) => k !== 'request' || S.jobs.some(f) || UI.jobFilter === k).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
   <div class="jobs" id="joblist">${jobList()}</div>`;
 }
@@ -1087,6 +1089,59 @@ function jobDoneBtn(j, invs, billed) {
   if (invs.some(v => !isQuote(v) && v.status === 'unpaid')) return '';
   return j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${id}">Create and Send Invoice</button>` : '';
 }
+/* ----- service requests from the website form ----- */
+const reqWhen = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+function reqBox(j, cid) {
+  const first = (j.customer || '').trim().split(/\s+/)[0] || 'there', subj = encodeURIComponent(`Your service request with ${S.cfg.company || 'Rowland Plumbing'}`);
+  const body = encodeURIComponent(`Hi ${first},\n\nThanks for reaching out to ${S.cfg.company || 'Rowland Plumbing'}. `);
+  return `<div class="box reqbox"><h3>Service Request ${j.urgent ? '<span class="pill urgent">Urgent</span>' : '<span class="pill">Standard</span>'}</h3>
+    ${j.desc ? `<p class="reqmsg">${esc(j.desc)}</p>` : ''}
+    <div class="tot">${j.want ? `<div><span>Would like it</span><span>${esc(fmtDay(j.want))}</span></div>` : ''}${j.zip ? `<div><span>ZIP code</span><span>${esc(j.zip)}</span></div>` : ''}${j.email ? `<div><span>Email</span><span>${esc(j.email)}</span></div>` : ''}${j.reqAt ? `<div><span>Sent</span><span>${esc(reqWhen(j.reqAt))}</span></div>` : ''}</div>
+    <div class="acts">${j.email ? `<a class="btn sm" href="mailto:${esc(j.email)}?subject=${subj}&body=${body}">Email</a>` : ''}${!cid || String(cid).startsWith('v:') ? `<button class="btn sm" data-act="reqcust" data-id="${esc(j.id)}">Save to Customers</button>` : ''}</div>
+    ${j.status === 'request' ? '<p class="hint">Add a date with Edit to schedule it.</p>' : ''}</div>`;
+}
+function reqSec(row) {
+  const reqs = S.jobs.filter(j => j.status === 'request').sort((a, b) => num(b.ts) - num(a.ts));
+  if (!reqs.length) return '';
+  return `<section class="sec"><div class="sh"><h2>New Requests</h2><button class="link" data-act="jobfilter" data-k="request">All Requests</button></div><div class="list">${reqs.slice(0, 5).map(row).join('')}</div></section>`;
+}
+/* ----- miles from home: each address is looked up once (OpenStreetMap) and remembered on this phone ----- */
+const HOME_DEF = '234 Cambridge Dr, Longwood, FL';
+const homeAddr = () => (S.cfg.homeAddr || HOME_DEF).trim();
+let GEO = (() => { try { return JSON.parse(localStorage.getItem('rp-geo') || '{}'); } catch (e) { return {}; } })();
+const geoQ = []; let geoBusy = false;
+const jobPlace = j => (j.address || '').trim() || (j.zip ? String(j.zip).trim() : '');
+function geoLook(q) {
+  const k = String(q || '').trim().toLowerCase(); if (!k) return null;
+  if (k in GEO) { const v = GEO[k]; return typeof v === 'string' ? geoLook(v) : v; }
+  if (!geoQ.includes(k)) { geoQ.push(k); setTimeout(geoRun, 0); }
+  return undefined;
+}
+async function geoRun() {
+  if (geoBusy || !geoQ.length || window.RP_NO_GEO || !navigator.onLine) return; geoBusy = true;
+  const k = geoQ.shift(), zip = /^\d{5}$/.test(k) ? k : '';
+  try {
+    const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&' + (zip ? 'postalcode=' + zip : 'q=' + encodeURIComponent(k)), { headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const d = await res.json(), z = /\b(\d{5})(?:-\d{4})?\s*$/.exec(k);
+      GEO[k] = d && d[0] ? [+d[0].lat, +d[0].lon] : (!zip && z ? z[1] : 0);
+      try { localStorage.setItem('rp-geo', JSON.stringify(GEO)); } catch (e) { /* full */ }
+      $$('.mi[data-place]').forEach(el => { el.outerHTML = milesTag({ address: el.dataset.place }); });
+    } else geoQ.push(k);
+  } catch (e) { /* offline: try again later */ }
+  setTimeout(() => { geoBusy = false; geoRun(); }, 1100);   // OpenStreetMap asks for one lookup a second
+}
+function milesTo(place) {
+  const h = geoLook(homeAddr()), p = geoLook(place); if (!Array.isArray(h) || !Array.isArray(p)) return null;
+  const R = 3958.8, r = x => x * Math.PI / 180, dLa = r(p[0] - h[0]), dLo = r(p[1] - h[1]);
+  const a = Math.sin(dLa / 2) ** 2 + Math.cos(r(h[0])) * Math.cos(r(p[0])) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function milesTag(j) {
+  const place = jobPlace(j); if (!place) return '';
+  const m = milesTo(place);
+  return m == null ? `<span class="mi" data-place="${esc(place)}"></span>` : `<span class="mi" title="Miles from home, in a straight line">${m < 10 ? m.toFixed(1) : Math.round(m)} mi</span>`;
+}
 function jobSheet(id) {
   const j = jobById(id); if (!j) return gone('Job');
   const p = progress(j), invs = invoicesOf(id), tel = telHref(j.phone), pid = 'jm_' + id, mats = j.mats || [], cid = custIdOf(j), billed = invs.some(v => !isQuote(v) && v.status !== 'void');
@@ -1095,12 +1150,13 @@ function jobSheet(id) {
   return sheetHead('<span data-no-tc>' + esc(j.title) + '</span>') + `<div class="sb">
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit</button></div>
     <div class="box">
-      <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([j.phone, j.address].filter(Boolean).join(' · '))}</div></div>
+      <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([fmtPhone(j.phone) || j.phone, j.address || (j.zip ? 'ZIP ' + j.zip : '')].filter(Boolean).join(' · '))}${milesTag(j)}</div></div>
       ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
       <div><b>${esc(jobSpan(j))}</b>${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
-      ${j.desc ? `<p>${esc(j.desc)}</p>` : ''}
+      ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
     </div>
+    ${j.source === 'web' ? reqBox(j, cid) : ''}
     ${isStaff() ? billBox(j, invs) : ''}
     <div class="box">
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
@@ -1150,7 +1206,8 @@ function convertQuote(v) {
   approveQuote(v); render(); refreshSheet(); openInv(v.id); toast(`Converted. Invoice ${numTxt(v.num)} is ready to send.`);
 }
 function openJob(id) {
-  const pid = 'jm_' + id;
+  const pid = 'jm_' + id, j0 = jobById(id);
+  if (j0 && j0.unread) { delete j0.unread; j0.seenOn = new Date().toISOString(); put('jobs', j0); }
   pkInit(pid);
   PKCB[pid] = val => { const j = jobById(id); if (!j) return; addJobMat(j, val); put('jobs', j); toast(`Added ${val.name}.`); refreshSheet(); };
   openSheet(() => jobSheet(id), { live: true });
@@ -2113,7 +2170,7 @@ function linkCustomer(j, picked) {
   const k = nameKey(j.customer);
   if (!k) { delete j.customerId; return; }
   let c = S.customers.find(x => x.id === picked && nameKey(x.name) === k) || S.customers.find(x => nameKey(x.name) === k);
-  if (!c) { c = { id: uid(), ts: Date.now(), name: j.customer, phone: j.phone || '', email: '', address: j.address || '', notes: '' }; put('customers', c); }
+  if (!c) { c = { id: uid(), ts: Date.now(), name: j.customer, phone: j.phone || '', email: j.email || '', address: j.address || '', notes: '' }; put('customers', c); }
   else if ((!c.phone && j.phone) || (!c.address && j.address)) { c.phone = c.phone || j.phone; c.address = c.address || j.address; put('customers', c); }
   j.customerId = c.id;
 }
@@ -3819,7 +3876,8 @@ function setBiz() {
       <div class="two stack"><div class="f"><label for="cco">Trade name (DBA)</label><input id="cco" value="${esc(c.company)}" autocomplete="off"><span class="hint">The name customers see.</span></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
-      <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div></div>
+      <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div>
+      <div class="f"><label for="chome">Home base, for miles to each job</label><input id="chome" value="${esc(c.homeAddr || HOME_DEF)}" autocomplete="off"></div></div>
     <div class="box"><h3>State and federal registration</h3><p class="hint">For your records and paperwork. Only the FL License Number prints on estimates and invoices.</p>
       <div class="f"><label for="cli">FL License Number</label><input id="cli" value="${esc(c.license)}" placeholder="CFC0000000" autocomplete="off"></div>
       <div class="two stack"><div class="f"><label for="cfein">FEIN</label><input id="cfein" value="${esc(c.fein || '')}" placeholder="00-0000000" inputmode="numeric" autocomplete="off"></div><div class="f"><label for="cfldoc">FL Document Number</label><input id="cfldoc" value="${esc(c.flDoc || '')}" placeholder="L00000000000" autocomplete="off"></div></div>
@@ -4101,7 +4159,7 @@ const A = {
   newjob: el => jobForm(null, el.dataset.cust, el.dataset.day), editjob: el => jobForm(el.dataset.id), job: el => openJob(el.dataset.id),
   newinv: el => isStaff() && invForm(null, el.dataset.job), editinv: el => isStaff() && invForm(el.dataset.id), inv: el => isStaff() && openInv(el.dataset.id), shareinv: el => shareInvoice(el.dataset.id, el),
   newloc: () => locForm(), editloc: el => locForm(el.dataset.id), newitem: () => itemForm(), item: el => itemForm(el.dataset.id),
-  jobfilter: el => { UI.jobFilter = el.dataset.k; saveUI(); render(); },
+  jobfilter: el => { UI.jobFilter = el.dataset.k; saveUI(); if (UI.tab !== 'jobs') go('jobs'); else render(); },
   invfilter: el => { UI.invFilter = el.dataset.k; saveUI(); render(); },
   locfilter: el => { UI.loc = el.dataset.k; saveUI(); render(); },
   toggle: el => el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true'),
@@ -4188,6 +4246,7 @@ const A = {
   remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   jcres: el => { const h = $('#jcsel'); if (!h) return; h.value = el.dataset.id; C.jcpick(h); $('#jcq').value = ''; $('#jcres').innerHTML = ''; $('#jcold').classList.add('picked'); },
+  reqcust: el => { const j = jobById(el.dataset.id); if (!j || !j.customer) return; linkCustomer(j, ''); const c = S.customers.find(x => x.id === j.customerId); if (c && !c.email && j.email) { c.email = j.email; put('customers', c); } put('jobs', j); refreshSheet(); toast(`${j.customer} saved to Customers.`); },
   jcchange: () => { const h = $('#jcsel'); if (!h) return; h.value = ''; C.jcpick(h); $('#jcold').classList.remove('picked'); $('#jcq').focus(); },
   jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('.viewseg [data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === el.dataset.v)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') { $('#jcold') && $('#jcold').classList.remove('picked'); const q = $('#jcq'); if (q && q.value.trim() && !$('#jcust').value.trim()) $('#jcust').value = q.value.trim(); if (q) q.value = ''; $('#jcres') && ($('#jcres').innerHTML = ''); $('#jcust').focus(); } },
   cartview: el => { CART.view = ['got', 'stores'].includes(el.dataset.v) ? el.dataset.v : 'need'; refreshSheet(); },
@@ -4442,7 +4501,7 @@ const F = {
   bizform: () => {
     if (!isOwner()) return;
     const web = $('#cwe').value.trim();
-    Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), license: $('#cli').value.trim(), fein: $('#cfein').value.trim(), flDoc: $('#cfldoc').value.trim(), ficName: $('#cficname').value.trim(), ficReg: $('#cficreg').value.trim(), rtId: $('#crtid').value.trim() });
+    Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), homeAddr: ($('#chome') || {}).value ? $('#chome').value.trim() : (S.cfg.homeAddr || ''), license: $('#cli').value.trim(), fein: $('#cfein').value.trim(), flDoc: $('#cfldoc').value.trim(), ficName: $('#cficname').value.trim(), ficReg: $('#cficreg').value.trim(), rtId: $('#crtid').value.trim() });
     putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
   },
   invcfgform: () => {
@@ -4776,7 +4835,7 @@ if (PICKER() && navigator.contacts.getProperties) navigator.contacts.getProperti
 const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const pushDismissed = () => { try { return localStorage.getItem('rp-push-later') === today(); } catch (e) { return false; } };
-const PUSH_PREFS_DEF = { jobs: true, tasks: true, invoices: true, estimates: true };
+const PUSH_PREFS_DEF = { jobs: true, tasks: true, invoices: true, estimates: true, requests: true };
 const pushPrefs = () => { try { return { ...PUSH_PREFS_DEF, ...JSON.parse(localStorage.getItem('rp-push-prefs') || '{}') }; } catch (e) { return { ...PUSH_PREFS_DEF }; } };
 function pushPrompt() {
   if (!SB.client || !SB.session || window.claude || pushDismissed()) return '';
@@ -4794,6 +4853,7 @@ function pushSheet() {
         <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
       <div class="box"><h3>What to send</h3><p class="hint">Check what you want alerts for on this phone.</p>
         <div class="nplist">
+        ${box('requests', 'New service requests', 'Right away, when someone fills out the website form', isStaff())}
         ${box('tasks', 'Tasks and reminders', 'When made for you, and at its reminder time')}
         ${box('jobs', 'Today’s jobs', 'Each morning at 7 AM')}
         ${box('invoices', 'Invoices due', 'Due or overdue, each morning at 7 AM', isStaff())}
@@ -4879,7 +4939,7 @@ Object.assign(F, {
     if (!d) { $('#tddate').focus(); toast('Pick a deadline for the task.'); return; }
     const remind = $('#tdron').checked ? (rd || d) + 'T' + (rt || tm || '08:00') : '';
     const due = d ? (tm ? d + 'T' + tm : d) : tm ? today() + 'T' + tm : '';
-    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked, remind, kind: 'task' };
+    const t = { ...(ex || { id: uid(), ts: Date.now(), by: meId(), byName: me().name, done: false }), title, who, whoName: nameFor(who) || me().name, due, place: $('#tdplace').value.trim(), note: $('#tdnote').value.trim(), cart: $('#tdcart').checked, remind, remindAt: remind ? new Date(remind).toISOString() : '', kind: 'task' };   // remindAt is the exact moment, so the alert comes on time in any time zone
     if (!ex || ex.due !== due || ex.remind !== remind) delete t.reminded;
     put('todos', t); back(); render();
     if (who !== meId() && (!ex || ex.who !== who)) notifyPush({ kind: 'task', id: t.id });

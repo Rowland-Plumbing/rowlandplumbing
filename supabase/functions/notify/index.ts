@@ -1,7 +1,8 @@
 // RP Management: phone notifications (Web Push).
 // Called three ways:
 //   1. By the app, signed in:  { kind: 'test' }, { kind: 'task', id }, { kind: 'done', id }
-//   2. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'tick' } every minute (the first run after 7:00 AM also sends the morning summary)
+//   2. By the website request form, no sign-in:  { kind: 'request' } (alerts about new requests not yet alerted)
+//   3. By the schedule (push.sql), with the x-cron-secret header:  { kind: 'tick' } every minute (the first run after 7:00 AM also sends the morning summary)
 // Secrets it reads (Supabase, Edge Functions, Secrets):
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY  (required) the key pair; the public one is also in app.js
 //   CRON_SECRET                          (required) the same value as in push.sql
@@ -106,8 +107,11 @@ async function daily(db: any) {
 async function tick(db: any) {
   const now = localNow(), since = localNow(-60 * 60 * 1000);
   // A task alerts only at its Reminder time. With the reminder turned off, it sends no alert (it still shows in the morning summary).
-  const at = (t: Doc) => String(t.remind || '');
-  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && at(t).length > 10 && at(t) >= since && at(t) <= now);
+  // Tasks saved since Dec 2026 carry remindAt, the exact moment (set by the phone that made it, so any time zone works).
+  // Older ones only have the wall-clock time, read in the business's time zone.
+  const at = (t: Doc) => String(t.remind || ''), nowMs = Date.now();
+  const due = (t: Doc) => { const ms = t.remindAt ? Date.parse(String(t.remindAt)) : NaN; return Number.isFinite(ms) ? ms <= nowMs && ms >= nowMs - 60 * 60 * 1000 : at(t).length > 10 && at(t) >= since && at(t) <= now; };
+  const todos = (await docs(db, 'todos')).filter(t => !t.done && !t.reminded && t.who && t.remind && due(t));
   let sent = 0;
   for (const t of todos) {
     // Claim the task first, so two runs at once can never both send it. Only the run that claims it sends.
@@ -116,6 +120,26 @@ async function tick(db: any) {
     if (!won || !won.length) continue;
     const subs = await subsFor(db, [t.who]);
     sent += await send(db, subs, { title: `Reminder: ${t.title}`, body: [t.remind && t.due ? 'Due ' + new Date(String(t.due).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) + (String(t.due).length > 10 ? ' at ' + clock(t.due) : '') : '', t.place, t.cart ? 'Shopping cart attached' : '', t.note].filter(Boolean).join('\n') || 'Task reminder', tag: 'todo-' + t.id, url: './index.html#home' }, 'tasks');
+  }
+  return sent;
+}
+
+// New service requests from the website form: alert the owner and admins once per request.
+// Called right after the form is sent ({ kind: 'request' }, no sign-in needed: it only alerts about requests
+// already in the database that haven't been alerted yet) and again by the every-minute tick, as a backup.
+async function requests(db: any) {
+  const { data: rows } = await db.from('docs').select('path,data').eq('col', 'jobs').eq('data->>source', 'web').eq('data->>status', 'request').eq('data->>unread', 'true').is('data->>alerted', null).limit(20);
+  if (!rows || !rows.length) return 0;
+  const { data: members } = await db.from('members').select('member_id,is_owner,is_admin,status');
+  const staff = (members || []).filter((m: any) => m.status === 'active' && (m.is_owner || m.is_admin)).map((m: any) => m.member_id);
+  let sent = 0;
+  for (const r of rows) {
+    const j = r.data || {};
+    // Claim it first, so two runs at once never both send it.
+    const { data: won } = await db.from('docs').update({ data: { ...j, alerted: new Date().toISOString() } }).eq('path', r.path).is('data->>alerted', null).select('path');
+    if (!won || !won.length || !staff.length) continue;
+    const what = String(j.desc || j.title || '').replace(/\s+/g, ' ').slice(0, 110);
+    sent += await send(db, await subsFor(db, staff), { title: `${j.urgent ? 'URGENT: ' : ''}New request from ${j.customer || 'a customer'}`, body: [what, [j.phone, j.zip ? 'ZIP ' + j.zip : ''].filter(Boolean).join(' · ')].filter(Boolean).join('\n'), tag: 'req-' + j.id, url: './index.html#jobs' }, 'requests');
   }
   return sent;
 }
@@ -153,8 +177,9 @@ Deno.serve(async req => {
     if (body.kind === 'daily' || body.kind === 'tick') {
       if (!env('CRON_SECRET') || cron !== env('CRON_SECRET')) return json({ error: 'not allowed' }, 403);
       if (body.kind === 'daily') return json(body.force ? { ok: true, sent: await daily(db) } : { ok: true, skipped: 'the morning summary is sent by the every-minute tick' });
-      return json({ ok: true, sent: await tick(db) + (await morningDue(db) ? await daily(db) : 0) });
+      return json({ ok: true, sent: await tick(db) + await requests(db) + (await morningDue(db) ? await daily(db) : 0) });
     }
+    if (body.kind === 'request') return json({ ok: true, sent: await requests(db) });
     // Everything else comes from a signed-in team member.
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data: u, error: uErr } = await db.auth.getUser(token);
