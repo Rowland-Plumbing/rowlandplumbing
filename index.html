@@ -228,7 +228,7 @@ label.btn{cursor:pointer}
 .hero h1{color:#fff;font-size:30px}
 .hero .d{color:#dbe6f7;font-size:14px;margin-top:4px}
 .hero .btn{background:#fff;color:#1d417d;border-color:#fff}
-.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis.k3 .kpi b{font-size:26px}.crewview .kpis.k3{grid-template-columns:repeat(2,minmax(0,1fr))}
 .kpi{background:var(--fill2);border-radius:12px;padding:12px 14px;border:0;color:#fff;text-align:left}
 .kpi:hover{background:color-mix(in srgb,var(--fill2) 86%,#000)}
 .kpi b{display:block;font-family:var(--disp);font-size:clamp(26px,7.5vw,32px);font-weight:700;line-height:1.05;white-space:nowrap}
@@ -425,6 +425,9 @@ details.more>div{margin-top:8px}
 .paper .defs{border-top:1px solid #dee3ec;margin-top:14px;padding-top:10px;display:grid;gap:6px}
 .paper .def{display:grid;grid-template-columns:96px 1fr;gap:8px;font-size:12px;line-height:1.4}.paper .def b{color:#566275}
 .paper .thanks{text-align:center;font-weight:700;color:#1d417d;margin:14px 0 4px}
+/* Clerks see jobs and stock but the buttons that change them are hidden. */
+.clerk :is([data-act=newjob],[data-act=editjob],[data-act=deljob],[data-act=completeinv],[data-act=completeclose],[data-act=newitem],[data-act=newsvc],[data-act=usemats],[data-act=addtask],[data-act=deltask],[data-act=delmat],[data-act=calnew],[data-act=clock]){display:none!important}
+.clerk #jobstatus{pointer-events:none;opacity:.7}
 [data-simple]{display:none}.simple [data-simple]{display:inline}.simple [data-adv]{display:none!important}
 .btn.wide{width:100%;justify-content:center;margin-bottom:10px}
 .next{margin:14px 0;padding:14px 16px;border-left:5px solid var(--brand,#1f5fa8)}
@@ -491,7 +494,7 @@ details.more>div{margin-top:8px}
  .paper .cols{grid-template-columns:minmax(0,1fr)}
 }
 /* Laptop and desktop: the tab bar becomes a left sidebar and pages sit in a centered column. Phones keep the bottom tabs. */
-@media (min-width:1024px){
+@media (min-width:1024px){.crewview .tabs{grid-template-columns:none}
  .tabs{top:var(--toph,61px);bottom:0;right:auto;width:208px;grid-auto-flow:row;grid-auto-rows:min-content;grid-auto-columns:auto;align-content:start;gap:4px;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
  .tabs button{display:flex;align-items:center;justify-content:flex-start;gap:12px;min-height:46px;padding:10px 14px;font-size:15px;border-radius:10px}
  .tabs button:hover{background:var(--card,rgba(127,127,127,.08))}
@@ -525,9 +528,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612071930"></script>
-<script src="catalog.js?v=202612071930"></script>
-<script src="content.js?v=202612071930"></script>
-<script src="app.js?v=202612071930"></script>
+<script src="assets.js?v=202612072040"></script>
+<script src="catalog.js?v=202612072040"></script>
+<script src="content.js?v=202612072040"></script>
+<script src="app.js?v=202612072040"></script>
 </body>
 </html>
