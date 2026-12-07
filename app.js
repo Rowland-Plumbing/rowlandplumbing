@@ -717,11 +717,11 @@ const dirList = () => isStaff() ? DIRS_ALL : DIRS_ALL.filter(x => x[0] !== 'cust
 function vInventory() {
   const DIRS = dirList(), d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : DIRS[0][0];
   const main = {
-    customers: `<button class="btn" data-act="importcust">Import</button><button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
+    customers: `<button class="btn p" data-act="newcust">${ICON.plus}New Customer</button>`,
     services: isStaff() ? `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>` : '',
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
-  return `${pageHead('Directory', main)}
+  return `${pageHead('Directory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
   <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l} <span class="c">${k === 'customers' ? allCustomers().length : k === 'services' ? S.flat.length : S.items.length}</span></button>`).join('')}</div>
   ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
 }
@@ -1981,7 +1981,10 @@ function custSheet(id) {
       ${c.notes ? `<p>${esc(c.notes)}</p>` : ''}
     </div>
     <div class="sum" style="margin:0"><div><b>${s.jobs.length}</b><span>${s.jobs.length === 1 ? 'Job' : 'Jobs'}</span></div><div><b>${usd0(s.billed)}</b><span>Billed</span></div><div><b${s.unpaid ? ' class="lowdot"' : ''}>${usd0(s.unpaid)}</b><span>Unpaid</span></div></div>
-    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button>${isIOS() && SB.client ? `<a class="btn" href="${esc(vcUrl(c))}" target="_blank" rel="noopener">Save to iPhone Contacts</a>` : `<button class="btn" data-act="savecontact" data-id="${esc(c.id)}">Save to iPhone Contacts</button>`}</div>
+    <div class="acts"><button class="btn cu" data-act="newjob" data-cust="${esc(c.id)}">${ICON.plus}New Job for This Customer</button>${isIOS() && (useShortcut() || SB.client) ? `<a class="btn" href="${esc(useShortcut() ? scUrl(c) : vcUrl(c))}"${useShortcut() ? '' : ' target="_blank" rel="noopener"'}>Save to iPhone Contacts</a>` : `<button class="btn" data-act="savecontact" data-id="${esc(c.id)}">Save to iPhone Contacts</button>`}${isIOS() ? '<button type="button" class="btn ibtn" data-no-tc data-act="schelp" aria-label="How saving works">i</button>' : ''}</div>
+    ${isIOS() ? `<div class="pickhelp hint" id="schelp" hidden><b>Save this customer to your iPhone Contacts.</b> Without the shortcut, the card opens in Safari. Scroll down and tap Create New Contact.<br><b>One tap instead:</b> set up the free <b>${SC_NAME}</b> shortcut once, then tick the box. Name, phone and email save straight to Contacts.
+      <ol class="scsteps"><li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name it <b>${SC_NAME}</b>.</li><li>Add the action <b>Get Dictionary from Input</b>.</li><li>Add the action <b>Add New Contact</b> and turn off <b>Show Compose Sheet</b>.</li><li>Fill First Name, Last Name, Phone Number and Email from <b>Dictionary</b> with the keys <b>first</b>, <b>last</b>, <b>phone</b> and <b>email</b>.</li><li>Tap Done.</li></ol>
+      <label class="pon scok"><input type="checkbox" data-change="scuse"${useShortcut() ? ' checked' : ''}> <span>I added the ${SC_NAME} shortcut on this phone</span></label></div>` : ''}
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
   </div>`;
 }
@@ -2065,6 +2068,13 @@ document.addEventListener('change', async e => {
   const inp = e.target; if (!inp.matches || !inp.matches('input[data-vcffile]') || !inp.files.length) return;
   let all = []; for (const f of inp.files) { const t = await f.text(); all = all.concat(/BEGIN:VCARD/i.test(t) ? parseVcf(t) : csvContacts(t)); } inp.value = ''; impLoad(all);
 });
+/* iPhone one-tap save: the "RP Save Contact" Shortcut reads this JSON and adds the contact. Turned on per phone. */
+const SC_NAME = 'RP Save Contact', useShortcut = () => { try { return localStorage.getItem('rp-shortcut') === '1'; } catch (e) { return false; } };
+function scUrl(c) {
+  const words = String(c.name || '').trim().split(/\s+/), last = words.length > 1 ? words.pop() : '', d = phoneDigits(c.phone);
+  const j = { first: words.join(' '), last, phone: d.length === 10 ? fmtPhone(d) : (c.phone || ''), email: c.email || '', address: c.address || '' };
+  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(SC_NAME) + '&input=text&text=' + encodeURIComponent(JSON.stringify(j));
+}
 /* iPhone: link straight to the card in Safari (scroll down, Create New Contact). */
 function vcUrl(c) {
   const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(custVcf(c)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -3871,6 +3881,7 @@ const A = {
   savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
   importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
   impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
+  schelp: () => { const h = $('#schelp'); if (h) h.hidden = !h.hidden; },
   pickhelp: () => { const h = $('#pickhelp'); if (h) h.hidden = !h.hidden; },
   custpick: async () => {
     if (!PICKER()) { const h = $('#pickhelp'); if (h) h.hidden = false; toast('Contact picker is off on this phone. See the setup steps.'); return; }
@@ -4648,6 +4659,7 @@ Object.assign(A, {
 Object.assign(C, {
   imppick: el => { const i = +el.dataset.i; if (el.checked) IMP.pick.add(i); else IMP.pick.delete(i); refreshSheet(); },
   tododone: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t)) setTodoDone(t, el.checked); else el.checked = !el.checked; },
+  scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
 });
