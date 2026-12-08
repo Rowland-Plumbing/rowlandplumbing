@@ -505,7 +505,9 @@ function payHandles() {
   if (S.cfg.cardFee == null) S.cfg.cardFee = CARD_FEE;
   setTimeout(putCfg, 0);
 }
-const SIMPLE = () => { let v = ''; try { v = localStorage.getItem('rp-view') || ''; } catch (e) { /* ok */ } return v ? v === 'simple' : S.cfg.simple !== false; };
+const SIMPLE = () => { let v = ''; try { v = localStorage.getItem('rp-view') || ''; } catch (e) { /* ok */ } if (v) return v === 'simple';
+  /* No choice made on this device yet: phones and tablets start Simple, computers start Detailed. */
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)); };
 const viewHint = () => (SIMPLE() ? 'Simple hides the extras most days don’t need: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.' : 'Detailed shows everything: progress bars, task difficulty and hours, crew tags, the job time clock, costs and receipts, and equipment records.') + ' Nothing is deleted when you switch.';
 function render() {
   if (selBusy($('#view'))) return;
