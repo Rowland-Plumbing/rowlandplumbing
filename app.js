@@ -2183,7 +2183,7 @@ function cartSheet() {
     ${low.length ? `<div class="box"><h3>Running low <span class="hint">${low.length}</span></h3>
       <div class="clist">${low.map(i => row('low:' + i.id, i.name, esc([szTxt(i.size), whereOf(i), stockText(i)].filter(Boolean).join(' · ')), restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
     ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
-    ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
+    ${any ? `<div class="acts"><button class="btn" data-act="copyshop">Copy List</button><button class="btn p" data-act="ordernew">Send to a Store</button></div>` : ''}
     <div class="empty" id="cartnone" hidden>Nothing in the cart matches that search.</div>
   </div>`;
   }, { live: true, tag: 'cart' });
@@ -2198,16 +2198,17 @@ function storesHTML() {
   const L = stores();
   return `<p class="hint">Supply houses and stores you buy from. Tap to call, get directions or open their website.</p>
     ${isOwner() ? `<div class="acts"><button class="btn p" data-act="newstore">${ICON.plus}Add Store</button></div>` : ''}
-    <div class="list">${L.map(x => { const tel = telHref(x.phone); return `<div class="box store"><div class="tx"><b>${esc(x.name)}</b>${x.address ? `<div class="hint">${esc(x.address)}</div>` : ''}${x.phone ? `<div class="hint">${esc(fmtPhone(x.phone) || x.phone)}</div>` : ''}${x.web ? `<div class="hint">${esc(webShort(webHref(x.web)))}</div>` : ''}${x.notes ? `<div class="hint">${esc(x.notes)}</div>` : ''}</div>
-      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a>` : ''}${x.address ? `<a class="btn sm" href="${esc(dirHref(x.address))}" target="_blank" rel="noopener">Directions</a>` : ''}${x.web ? `<a class="btn sm" href="${esc(webHref(x.web))}" target="_blank" rel="noopener">Website</a>` : ''}${isOwner() ? `<button class="btn sm" data-act="editstore" data-id="${esc(x.id)}">Edit</button>` : ''}</div></div>`; }).join('') || `<div class="empty">No stores yet.${isOwner() ? ' Add Ferguson, Home Depot and the other places you shop.' : ''}</div>`}</div>`;
+    <div class="list">${L.map(x => { const tel = telHref(x.phone); return `<div class="box store"><div class="tx"><b>${esc(x.name)}</b>${x.address ? `<div class="hint">${esc(x.address)}</div>` : ''}${x.phone ? `<div class="hint">${esc(fmtPhone(x.phone) || x.phone)}</div>` : ''}${x.email ? `<div class="hint">${esc(x.email)}</div>` : ''}${x.acct ? `<div class="hint">Account ${esc(x.acct)}</div>` : ''}${x.web ? `<div class="hint">${esc(webShort(webHref(x.web)))}</div>` : ''}${x.notes ? `<div class="hint">${esc(x.notes)}</div>` : ''}</div>
+      <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a>` : ''}${x.address ? `<a class="btn sm" href="${esc(dirHref(x.address))}" target="_blank" rel="noopener">Directions</a>` : ''}${x.web ? `<a class="btn sm" href="${esc(webHref(x.web))}" target="_blank" rel="noopener">Website</a>` : ''}${cartCount() ? `<button class="btn sm" data-act="ordernew" data-id="${esc(x.id)}">Send Order</button>` : ''}${isOwner() ? `<button class="btn sm" data-act="editstore" data-id="${esc(x.id)}">Edit</button>` : ''}</div></div>`; }).join('') || `<div class="empty">No stores yet.${isOwner() ? ' Add Ferguson, Home Depot and the other places you shop.' : ''}</div>`}</div>`;
 }
 function storeForm(id) {
   if (!isOwner()) return;
-  const x = stores().find(s => s.id === id) || { id: '', name: '', address: '', phone: '', web: '', notes: '' };
+  const x = stores().find(s => s.id === id) || { id: '', name: '', address: '', phone: '', web: '', notes: '', email: '', acct: '' };
   openSheet(() => sheetHead(id ? 'Edit Store' : 'Add Store') + `<form class="sb" id="storeform" data-id="${esc(x.id)}">
     <div class="f"><label for="stname">Name <b>*</b></label><input id="stname" data-keep required value="${esc(x.name)}" placeholder="Like: Ferguson, Sanford" autocomplete="off"></div>
     <div class="f"><label for="staddr">Address</label><input id="staddr" data-keep value="${esc(x.address)}" placeholder="Street, city, state ZIP" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="stphone">Phone</label><input id="stphone" data-keep type="tel" inputmode="tel" value="${esc(x.phone)}" autocomplete="off"></div><div class="f"><label for="stweb">Website</label><input id="stweb" data-keep inputmode="url" autocapitalize="none" value="${esc(x.web)}" placeholder="ferguson.com" autocomplete="off"></div></div>
+    <div class="two"><div class="f"><label for="stemail">Email for orders</label><input id="stemail" data-keep type="email" inputmode="email" autocapitalize="none" value="${esc(x.email || '')}" placeholder="counter@store.com" autocomplete="off"></div><div class="f"><label for="stacct">Account number</label><input id="stacct" data-keep value="${esc(x.acct || '')}" autocomplete="off"></div></div>
     <div class="f"><label for="stnotes">Notes</label><textarea id="stnotes" data-keep rows="2" placeholder="Like: account number, counter hours">${esc(x.notes || '')}</textarea></div>
     <div class="acts end">${id ? `<button type="button" class="btn d" data-act="delstore" data-id="${esc(x.id)}">Delete</button><span class="grow"></span>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${id ? 'Save' : 'Add Store'}</button></div>
   </form>`, { form: true });
@@ -4153,7 +4154,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4867,7 +4868,7 @@ const F = {
   },
   storeform: f => {
     if (!isOwner()) return; const name = $('#stname').value.trim(); if (!name) { $('#stname').focus(); return; }
-    const id = f.dataset.id || uid(), x = { id, name, address: $('#staddr').value.trim(), phone: $('#stphone').value.trim(), web: $('#stweb').value.trim(), notes: $('#stnotes').value.trim() };
+    const id = f.dataset.id || uid(), x = { id, name, address: $('#staddr').value.trim(), phone: $('#stphone').value.trim(), web: $('#stweb').value.trim(), notes: $('#stnotes').value.trim(), email: ($('#stemail') || {}).value ? $('#stemail').value.trim() : '', acct: ($('#stacct') || {}).value ? $('#stacct').value.trim() : '' };
     S.cfg.stores = stores().filter(s => s.id !== id).concat(x); putCfg(); back(); refreshSheet(); toast(f.dataset.id ? 'Store saved.' : 'Store added.');
   },
   custform: f => {
@@ -5598,6 +5599,64 @@ function pruneOld() {
   if (n) console.log('RP cleared', n, 'old records');
 }
 Object.assign(A, { usage: () => isStaff() && usageSheet() });
+/* ================= material request to a supply house =================
+   Turns the cart into a one-page PDF request for a store (Ferguson and so on), shared from the phone's menu. */
+const ORD = { store: '', rows: [], note: '', by: '' };
+function orderStart(storeId) {
+  const { need, low, added } = cartLists();
+  ORD.rows = [
+    ...added.map(a => ({ k: 'add:' + a.id, name: a.name, size: a.size || '', qty: a.qty, unit: a.unit || 'ea', why: a.note || '', on: true })),
+    ...need.map(n => ({ k: 'job:' + n.key, name: n.name, size: n.size || '', qty: n.short, unit: n.unit || 'ea', why: n.jobs.join(', '), on: true })),
+    ...low.map(i => ({ k: 'low:' + i.id, name: i.name, size: i.size || '', qty: restockQty(i), unit: i.unit || 'ea', why: 'Restock', on: true }))];
+  ORD.store = storeId || (stores()[0] || {}).id || ''; ORD.note = ''; ORD.by = '';
+  if (!ORD.rows.length) return toast('The cart is empty. Add items first.');
+  orderSheet();
+}
+function orderRead() {
+  ORD.rows.forEach((r, i) => { const c = $('#ordon' + i), q = $('#ordq' + i); if (c) r.on = c.checked; if (q) r.qty = q.value; });
+  const s = $('#ordstore'), n = $('#ordnote'), b = $('#ordby'); if (s) ORD.store = s.value; if (n) ORD.note = n.value.trim(); if (b) ORD.by = b.value;
+}
+const ordStore = () => stores().find(s => s.id === ORD.store) || null;
+const ordPicked = () => ORD.rows.filter(r => r.on && num(r.qty) > 0);
+function orderSheet() {
+  openSheet(() => {
+    const L = stores();
+    return sheetHead('Material Request') + `<div class="sb">
+    <p class="hint">Makes a one-page PDF of what you need, with Rowland Plumbing at the top, to email or text to the store.</p>
+    <div class="f"><label for="ordstore">Send to</label><select id="ordstore" data-keep>${options([['', 'No store picked'], ...L.map(s => [s.id, s.name])], ORD.store)}</select>${L.length ? '' : '<span class="hint">Add your supply houses under Shopping Cart, then Stores.</span>'}</div>
+    <div class="box"><h3>Items <span class="hint">${ORD.rows.length}</span></h3><div class="clist">
+      ${ORD.rows.map((r, i) => `<div class="crow"><label><input type="checkbox" id="ordon${i}" data-keep${r.on ? ' checked' : ''}><span class="grow"><span class="t">${esc(r.name)}</span><span class="s">${esc([szTxt(r.size), r.why].filter(Boolean).join(' · '))}</span></span></label><span class="cq"><input id="ordq${i}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(r.qty)}" aria-label="How many ${esc(r.name)}"><small>${esc(r.unit)}</small></span></div>`).join('')}
+    </div></div>
+    <div class="two"><div class="f"><label for="ordby">Needed by</label><input id="ordby" data-keep type="date" value="${esc(ORD.by)}"></div><div></div></div>
+    <div class="f"><label for="ordnote">Note to the store</label><textarea id="ordnote" data-keep rows="2" placeholder="Like: Will pick up Thursday morning. Please call if anything is out of stock.">${esc(ORD.note)}</textarea></div>
+    <p class="hint" id="dlmsg"></p>
+    <div class="acts end"><button type="button" class="btn" data-act="ordcopy">Copy as Text</button><button type="button" class="btn p" data-act="ordsend">${canSend() ? 'Share PDF' : 'Download PDF'}</button></div>
+    </div>`; }, { live: true, tag: 'order' });
+}
+async function orderPDF() {
+  const k = await newPdf(), { M, R } = k, c = S.cfg, st = ordStore(), rows = ordPicked();
+  pdfHeader(k, 'Material Request', [fmtDay(today()), ORD.by ? 'Needed by ' + fmtDay(ORD.by) : ''].filter(Boolean));
+  k.font('normal', 10);
+  pdfParties(k, 'To', st ? [st.name, fmtPhone(st.phone) || st.phone, st.email, ...k.wrap(st.address || '', k.W / 2 - M - 16), st.acct ? 'Account ' + st.acct : ''] : ['Supply house'],
+    'From', [c.company, c.owner ? c.owner + ', owner' : '', c.phone, (c.email || '').trim()]);
+  pdfTable(k, [{ t: 'Item' }, { t: 'Size', w: 90 }, { t: 'Qty', w: 56, r: true }, { t: 'Unit', w: 50 }], rows.map(r => [r.name, szTxt(r.size) || '', String(r.qty), r.unit]));
+  k.font('normal', 9, GREY); k.text(`${plural(rows.length, 'item')} requested.`, M, k.y + 2); k.y += 20;
+  if (ORD.note) pdfPara(k, 'Note', ORD.note);
+  pdfPara(k, 'Please confirm', `Please confirm availability and pricing by calling or texting ${c.phone || 'us'}${(c.email || '').trim() ? ' or replying to ' + c.email.trim() : ''}. Thank you!`);
+  pdfFooter(k, `${c.company}  |  ${c.owner}, owner  |  ${c.phone}`);
+  return k.doc.output('blob');
+}
+const ordText = () => { const st = ordStore(), c = S.cfg; return `${c.company} material request${st ? ' for ' + st.name : ''}${ORD.by ? ', needed by ' + fmtLong(ORD.by) : ''}\n\n` + ordPicked().map(r => `- ${r.qty} ${r.unit} ${r.name}${r.size ? ', ' + szTxt(r.size) : ''}`).join('\n') + `${ORD.note ? '\n\nNote: ' + ORD.note : ''}\n\nPlease confirm availability and pricing: ${c.phone}.\nThank you!`; };
+Object.assign(A, {
+  ordernew: el => orderStart(el.dataset.id || ''),
+  ordcopy: () => { orderRead(); if (!ordPicked().length) return toast('Check at least one item.'); copyText(ordText(), 'Request copied.'); },
+  ordsend: el => {
+    orderRead(); if (!ordPicked().length) return toast('Check at least one item.');
+    const st = ordStore(), c = S.cfg, file = `Rowland-Plumbing-material-request${st ? '-' + st.name : ''}-${today()}.pdf`.replace(/[^\w.-]+/g, '-');
+    const msg = `Hello${st ? ' ' + st.name : ''}, this is ${c.owner ? c.owner + ' with ' : ''}${c.company}. Attached is a material request${ORD.by ? ' for ' + fmtLong(ORD.by) : ''}. Please confirm availability and pricing. Thank you!`;
+    if (canSend()) sendFile(el, orderPDF, file, msg, `${c.company} material request`); else download(el, orderPDF, file);
+  }
+});
 start();
 setTimeout(() => { if (canDL()) loadJsPDF().catch(() => {}); }, 2500);   // ready before the first Send tap
 }
