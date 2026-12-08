@@ -535,6 +535,7 @@ function render() {
   setTimeout(paintCartBadge, 0);
   view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, calendar: vCalTab, jobs: () => workToggle(vJobs()), invoices: () => workToggle(vInvoices()), inventory: vInventory }[UI.tab] || vHome)());
   restoreFocus(focus);
+  const dl = $('#dirlbl'); if (dl) dl.textContent = isStaff() ? 'Directory' : 'Inventory';
   $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === (UI.tab === 'invoices' ? 'jobs' : UI.tab) ? 'page' : 'false'));
   syncLabel();
 }
@@ -742,6 +743,7 @@ const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.sta
 function invTag(j) {
   const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
   if (!v) return '<span class="ist none" data-owner><i></i>No invoice</span>';
+  if (!isStaff()) return isQuote(v) || !v.num ? '' : `<span class="ist none"><i></i>${esc(numTxt(v.num))}</span>`;
   const st = invState(v), late = !isQuote(v) && isOverdue(v), cls = isQuote(v) ? 'est' : st === 'paid' ? 'ok' : st === 'void' ? 'none' : 'due';
   return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? numTxt(v.num) : 'Invoice')} • ${isQuote(v) ? (v.approved === true ? 'Approved' : v.approved === false ? 'Not approved' : v.qSent ? 'Sent' : 'Not sent') : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
 }
@@ -843,7 +845,7 @@ function locSummary() {
 /* Page header: title with one main button, then a row of small tool buttons. */
 const pageHead = (title, main, tools) => `<div class="head"><h1>${title}</h1><div class="acts">${main}</div></div>${tools ? `<div class="tools">${tools}</div>` : ''}`;
 const DIRS_ALL = [['customers', 'Customers'], ['services', 'Services'], ['inventory', 'Inventory']];
-const dirList = () => isStaff() ? DIRS_ALL : DIRS_ALL.filter(x => x[0] !== 'customers');
+const dirList = () => isStaff() ? DIRS_ALL : DIRS_ALL.filter(x => x[0] === 'inventory');
 function vInventory() {
   const DIRS = dirList(), d = DIRS.some(x => x[0] === UI.dir) ? UI.dir : DIRS[0][0];
   const main = {
@@ -851,8 +853,8 @@ function vInventory() {
     services: isStaff() ? `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>` : '',
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
-  return `${pageHead('Directory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
-  <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l}</button>`).join('')}</div>
+  return `${pageHead(DIRS.length > 1 ? 'Directory' : 'Inventory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
+  ${DIRS.length > 1 ? `<div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l}</button>`).join('')}</div>` : ''}
   ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
 }
 function dirCustomers() {
@@ -1213,7 +1215,7 @@ function jobSheet(id) {
       ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
     </div>
     ${j.source === 'web' ? reqBox(j, cid) : ''}
-    ${isStaff() ? billBox(j, invs) : ''}
+    ${isStaff() ? billBox(j, invs) : (v => v ? `<div class="box"><h3>Invoice <span class="num">${esc(numTxt(v.num))}</span></h3></div>` : '')(invs.find(x => !isQuote(x) && x.status !== 'void' && x.num))}
     <div class="box">
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
       <div data-adv>${pipe(p.pct, true)}
@@ -1221,7 +1223,7 @@ function jobSheet(id) {
       <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(durTxt(taskWeight(t)))}</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
       <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. time</label><span class="tuin"><input id="taskhrs" data-keep type="number" inputmode="decimal" step="any" min="0" placeholder="Auto">${unitBtn('tuflip', 'min', ' id="tasktu"')}</span></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add</button></div>
-      <div class="f"><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
+      <div class="f" data-owner><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
     </div>
     <div class="box">
       <h3>Materials <span class="hint">${mats.length ? `${ready} in stock, ${shortCount} out of stock` : ''}</span></h3>
@@ -1292,7 +1294,7 @@ function jobForm(id, custId, day) {
   const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
-    ${ex ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select></div>`}
+    ${ex || !isStaff() ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select></div>`}
     ${jobCustHTML(j, ex, pre)}
     <div class="f"><label for="jaddr">Job Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"><span class="hint">Change it if the job is somewhere else.</span></div>
     <div class="f"><label for="jstart">Job Date</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave blank if it’s not scheduled yet.</span></div>
@@ -4200,7 +4202,7 @@ const A = {
   signout: async () => { if (SB.client) await SB.client.auth.signOut(); },
   authskip: () => { const inv = AUTH.invite, m = inv && team().find(x => x.code === inv.code); if (m && m.status !== 'removed') { setMe(m.id); saveTeam(team().map(x => x.id === m.id ? { ...x, status: 'joined', joinedOn: x.joinedOn || today() } : x)); } showAuth(false); render(); try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the link */ } },
   dirtab: el => { UI.dir = el.dataset.k; saveUI(); render(); },
-  newsvc: () => isStaff() && serviceForm(), svc: el => serviceForm(el.dataset.id),
+  newsvc: () => isStaff() && serviceForm(), svc: el => isStaff() && serviceForm(el.dataset.id),
   svcaddmat: () => {
     const name = $('#svmname').value.trim(), qty = num($('#svmqty').value) || 1; if (!name) { $('#svmname').focus(); return; }
     const it = catalogItem(name);
