@@ -896,7 +896,7 @@ function serviceForm(id) {
   SVC.mats = SVC.mats || []; SVC.tasks = SVC.tasks || [];
   openSheet(() => sheetHead(ex ? 'Edit service' : 'New service') + `<form class="sb" id="svcform">
     <div class="f"><label for="svname">Service <b>*</b></label><input id="svname" data-keep required value="${esc(SVC.name)}" placeholder="Water heater replacement, 50 gal gas" autocomplete="off"></div>
-    <div class="two"><div class="f"><label for="svprice">Typical price, $</label><input id="svprice" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(SVC.price)}"></div><div class="f"><label for="svhrs">Typical time, hours</label><input id="svhrs" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(SVC.hrs)}"></div></div>
+    <div class="two"><div class="f"><label for="svprice">Typical price, $</label><input id="svprice" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(SVC.price)}"></div><div class="f"><label for="svhrs">Typical time, hours</label><input id="svhrs" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(SVC.hrs)}"></div></div>
     <div class="f"><label for="svnote">What’s included</label><textarea id="svnote" data-keep rows="2" placeholder="Remove and haul away the old unit, install new, test and clean up">${esc(SVC.note)}</textarea></div>
     <div class="box"><h3>Tasks</h3>
       <div id="svtasks">${svcTasksHTML()}</div>
@@ -1369,7 +1369,7 @@ function invSheet(id) {
   const payBox = q || isVoid ? '' : `<div class="box"><h3>Payments <span class="hint">${v.status === 'paid' ? 'Paid in full' : `${usd(t.balance)} still due`}</span></h3>
       <div>${pays.map(p => `<div class="mline"><div class="tx"><div class="t">${esc(p.method || 'Payment')}</div><div class="s">${esc(fmtDay(p.date))}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="mact"><b class="num">${usd(p.amount)}</b><button class="x" data-act="delpay" data-id="${e}" data-p="${esc(p.id)}" aria-label="Remove payment">×</button></div></div>`).join('')
         || (v.status === 'paid' ? `<p class="hint">Marked paid ${esc(fmtDay(v.paidOn || v.date))}. <button class="link" data-act="invstatus" data-id="${e}" data-s="unpaid">Undo</button></p>` : '<p class="hint">No payments yet.</p>')}</div>
-      ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
+      ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="any" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
       <div class="f"><label for="paynote">Note</label><input id="paynote" data-keep placeholder="Check number, deposit, final payment" autocomplete="off"></div>
       ${S.cfg.sqAppId ? `<div class="acts"><button class="btn p wide" data-act="sqtake" data-id="${e}">Take Card Payment in Square</button></div>` : ''}
       <div class="acts"><span class="grow"></span><button class="btn" data-act="addpay" data-id="${e}">Record part payment</button><button class="btn ok" data-act="payfull" data-id="${e}">Paid in full</button></div>
@@ -1390,7 +1390,7 @@ function invSheet(id) {
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
     ${v.status === 'paid' || isVoid ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
-      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
+      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="any" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
       <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Change the materials amount if needed.`}</p></div>`)(invTotals(v))}
     ${payBox}
     <div class="box">
@@ -1427,7 +1427,7 @@ function invForm(id, jobId, kind) {
     <div class="two"><div class="f"><label for="vdate">${q ? 'Estimate date' : 'Invoice date'}</label><input id="vdate" type="date" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" value="${esc(DRAFT.due)}"></div></div>
     ${q ? '' : `<div class="acts"><span class="lab">Terms</span>${[['On receipt', 0], ['Net 15', 15], ['Net 30', 30]].map(([l, n]) => `<button type="button" class="chip" data-act="terms" data-n="${n}">${l}</button>`).join('')}</div>`}
     <div class="box"><h3>Labor</h3>
-      <div class="two"><div class="f"><label for="vhours">Hours to complete</label><input id="vhours" type="number" inputmode="decimal" min="0" step="0.25" value="${esc(DRAFT.hours)}" placeholder="6"></div><div class="f"><label for="vrate">Rate, $ per hour</label><input id="vrate" type="number" inputmode="decimal" min="0" step="1" value="${esc(DRAFT.rate)}"></div></div>
+      <div class="two"><div class="f"><label for="vhours">Hours to complete</label><input id="vhours" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.hours)}" placeholder="6"></div><div class="f"><label for="vrate">Rate, $ per hour</label><input id="vrate" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.rate)}"></div></div>
       <p class="hint" id="vjobhint"></p></div>
     <div class="box"><h3>Materials needed <button type="button" class="btn sm" data-act="copymats">Copy from job</button></h3>
       <div id="vlines"></div>
@@ -1439,7 +1439,7 @@ function invForm(id, jobId, kind) {
       ${S.flat.length ? `<div class="f"><label for="vflat">Add a service</label><select id="vflat" data-change="pickflat"><option value="">Choose…</option>${options(sortedFlat().map(f => [f.id, `${f.name} · ${usd(f.price)}`]), '')}</select></div>` : ''}<datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
       <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
     <div class="box"><h3>Discount</h3>
-      <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
+      <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
     <div class="f"><span class="lab">Show materials to the customer as</span><div class="authseg"><button type="button" data-act="vdetail" data-k="items" aria-pressed="${DRAFT.detail !== 'lump'}">Separate Line Items</button><button type="button" data-act="vdetail" data-k="lump" aria-pressed="${DRAFT.detail === 'lump'}">Single Line Item</button></div><input type="hidden" id="vdetail" value="${DRAFT.detail === 'lump' ? 'lump' : 'items'}"><span class="hint">Single Line Item shows one Materials total instead of every part.</span></div>
     <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="Anything the customer should know. This prints on the ${q ? 'quote' : 'invoice'}.">${esc(DRAFT.notes)}</textarea></div>
     <div class="box"><div class="tot" id="vtotals"></div></div>
@@ -1457,17 +1457,17 @@ function readDraft() {
 function paintLines() {
   const el = $('#vlines'); if (!el) return;
   el.innerHTML = DRAFT.lines.map(l => `<div class="ln"><div><b>${esc(l.name)}</b><div class="hint">${l.size ? esc(szTxt(l.size)) + ' · ' : ''}per ${esc(l.unit || 'ea')}</div></div><b class="num" data-linetotal>${usd(num(l.qty) * num(l.price))}</b>
-    <div class="ctl"><label>Qty <input type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty)}" data-line="${esc(l.id)}" data-k="qty" aria-label="Quantity of ${esc(l.name)}"></label><label>$ each <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(l.price)}" data-line="${esc(l.id)}" data-k="price" aria-label="Price each for ${esc(l.name)}"></label><button type="button" class="x" data-act="delline" data-l="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">×</button></div></div>`).join('')
+    <div class="ctl"><label>Qty <input type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty)}" data-line="${esc(l.id)}" data-k="qty" aria-label="Quantity of ${esc(l.name)}"></label><label>$ each <input type="number" inputmode="decimal" min="0" step="any" value="${esc(l.price)}" data-line="${esc(l.id)}" data-k="price" aria-label="Price each for ${esc(l.name)}"></label><button type="button" class="x" data-act="delline" data-l="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">×</button></div></div>`).join('')
     || '<p class="hint">No materials yet.</p>';
   paintTotals();
 }
 function paintFees() {
   const el = $('#vfees'); if (!el) return;
-  el.innerHTML = (DRAFT.fees || []).map(f => `<div class="ln fee"><div class="ctl"><label class="grow">What <input value="${esc(f.name)}" list="feelist" data-fee="${esc(f.id)}" data-k="name" placeholder="Service call" aria-label="Charge name"></label><label>$ <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(f.amount)}" data-fee="${esc(f.id)}" data-k="amount" aria-label="Charge amount"></label><button type="button" class="x" data-act="delfee" data-f="${esc(f.id)}" aria-label="Remove charge">×</button></div></div>`).join('');
+  el.innerHTML = (DRAFT.fees || []).map(f => `<div class="ln fee"><div class="ctl"><label class="grow">What <input value="${esc(f.name)}" list="feelist" data-fee="${esc(f.id)}" data-k="name" placeholder="Service call" aria-label="Charge name"></label><label>$ <input type="number" inputmode="decimal" min="0" step="any" value="${esc(f.amount)}" data-fee="${esc(f.id)}" data-k="amount" aria-label="Charge amount"></label><button type="button" class="x" data-act="delfee" data-f="${esc(f.id)}" aria-label="Remove charge">×</button></div></div>`).join('');
 }
 function paintOpts() {
   const el = $('#vopts'); if (!el) return;
-  el.innerHTML = (DRAFT.options || []).map((o, i) => `<div class="ln fee"><div class="ctl"><label class="grow">${['Good', 'Better', 'Best'][i] || 'Option'} <input value="${esc(o.name)}" data-opt="${esc(o.id)}" data-k="name" placeholder="${['40 gal, 6-year warranty', '50 gal, 9-year warranty', 'Tankless'][i] || 'What they get'}" aria-label="Option name"></label><label>+$ <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(o.amount)}" data-opt="${esc(o.id)}" data-k="amount" aria-label="Option amount"></label><button type="button" class="x" data-act="delopt" data-o="${esc(o.id)}" aria-label="Remove option">×</button></div></div>`).join('');
+  el.innerHTML = (DRAFT.options || []).map((o, i) => `<div class="ln fee"><div class="ctl"><label class="grow">${['Good', 'Better', 'Best'][i] || 'Option'} <input value="${esc(o.name)}" data-opt="${esc(o.id)}" data-k="name" placeholder="${['40 gal, 6-year warranty', '50 gal, 9-year warranty', 'Tankless'][i] || 'What they get'}" aria-label="Option name"></label><label>+$ <input type="number" inputmode="decimal" min="0" step="any" value="${esc(o.amount)}" data-opt="${esc(o.id)}" data-k="amount" aria-label="Option amount"></label><button type="button" class="x" data-act="delopt" data-o="${esc(o.id)}" aria-label="Remove option">×</button></div></div>`).join('');
 }
 function paintTotals() {
   const el = $('#vtotals'); if (!el) return;
@@ -1479,7 +1479,7 @@ function paintJobHint() {
   const el = $('#vjobhint'); if (!el) return;
   const j = jobById($('#vjob').value), p = j && progress(j);
   const ch = j ? clockedHrs(j) : 0;
-  el.textContent = [ch ? `${h1(ch)} hours clocked on this job.` : '', p && p.hrs ? `Its tasks were estimated at ${p.hrs} hours.` : ''].filter(Boolean).join(' ');
+  el.textContent = [ch ? `${h1(ch)} hours clocked on this job.` : '', p && p.hrs ? `Its tasks were estimated at ${Math.round(p.hrs * 100) / 100} hours.` : ''].filter(Boolean).join(' ');
 }
 function copyFromJob(quiet) {
   readDraft();
@@ -1490,7 +1490,7 @@ function copyFromJob(quiet) {
     if (DRAFT.lines.some(l => keyOf(l.name, l.size) === keyOf(m.name, m.size))) return;
     DRAFT.lines.push({ id: uid(), name: m.name, size: m.size || '', qty: num(m.qty), unit: m.unit || 'ea', price: priceOf(m.name, m.size) }); added++;
   });
-  const p = progress(j), clocked = Math.round(clockedHrs(j) * 4) / 4, hrs = clocked || p.hrs;
+  const p = progress(j), clocked = Math.round(clockedHrs(j) * 4) / 4, hrs = clocked || Math.round(p.hrs * 100) / 100;   // 2 decimals at most, like 0.92
   if (!num(DRAFT.hours) && hrs) { DRAFT.hours = hrs; $('#vhours').value = hrs; }
   paintLines(); paintJobHint();
   if (added) toast(`Pulled ${plural(added, 'material')} from the job.`); else if (!quiet) toast('No new materials on that job.');
@@ -1785,7 +1785,7 @@ function itemForm(id) {
     <p class="hint">Automatic counts pipe, valves, fixtures, heaters and tools, and uses Full, Low or Out for fittings, glue, tape, straps and other small stuff.</p>
     ${pkHTML('item')}
     <div class="f" id="iserialf"${kind === 'material' ? ' hidden' : ''}><label for="iserial">Serial number</label><input id="iserial" value="${esc(ex ? ex.serial || '' : '')}" autocomplete="off"></div>
-    <div class="three"><div class="f"><label for="imin">Low alert at</label><input id="imin" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.min || '' : '')}" placeholder="5"></div><div class="f" id="ilenf"${kind === 'material' ? '' : ' hidden'}><label for="ilen">Length, ft each</label><input id="ilen" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex && num(ex.len) ? ex.len : '')}" placeholder="Pipe"></div><div class="f"><label for="icost">Cost each, $</label><input id="icost" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(ex ? ex.cost : '')}"></div></div>
+    <div class="three"><div class="f"><label for="imin">Low alert at</label><input id="imin" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.min || '' : '')}" placeholder="5"></div><div class="f" id="ilenf"${kind === 'material' ? '' : ' hidden'}><label for="ilen">Length, ft each</label><input id="ilen" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex && num(ex.len) ? ex.len : '')}" placeholder="Pipe"></div><div class="f"><label for="icost">Cost each, $</label><input id="icost" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex ? ex.cost : '')}"></div></div>
     <div class="f"><label for="ibin">Bin or shelf</label><input id="ibin" value="${esc(ex ? ex.bin : '')}" placeholder="Drawer 2, Bin A1, roof rack" autocomplete="off"></div>
     ${ex && locs.length > 1 ? `<div class="box"><h3>Move to another inventory</h3><div class="three"><div class="f span2"><label for="moveto">To</label><select id="moveto">${options(locs.filter(l => l.id !== ex.loc).map(l => [l.id, l.name]), '')}</select></div><div class="f"><label for="moveqty">Quantity</label><input id="moveqty" type="number" inputmode="decimal" min="0" step="any" value="${esc(ex.qty)}"></div></div><div class="acts"><button type="button" class="btn" data-act="move" data-id="${esc(id)}">Move</button></div></div>` : ''}
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delitem" data-id="${esc(id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Item</button></div>
@@ -1999,7 +1999,7 @@ function pbForm(name) {
       <p class="hint">Type your price for any size. Leave it blank to use the standard price shown.</p>`}
     <div class="box"><h3>${custom ? 'Sizes and Prices' : 'Your Prices'}</h3>
       ${PBE.sizes.map((z, i) => `<div class="two" style="align-items:end">${custom ? `<div class="f"><label for="pbz${i}">Size</label><input id="pbz${i}" data-keep value="${esc(z.z)}" placeholder="${i ? '3/4' : 'Blank if one size'}"></div>` : `<div class="f"><span class="lab">Size</span><div style="padding:12px 0"><b>${esc(z.z || 'One size')}</b></div></div>`}
-        <div class="f"><label for="pbp${i}">Price, $</label><input id="pbp${i}" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(z.p)}" placeholder="${custom ? '0.00' : 'Standard ' + usd(z.base)}"></div></div>`).join('')}
+        <div class="f"><label for="pbp${i}">Price, $</label><input id="pbp${i}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(z.p)}" placeholder="${custom ? '0.00' : 'Standard ' + usd(z.base)}"></div></div>`).join('')}
       ${custom ? '<div class="acts"><button type="button" class="btn" data-act="pbsize">' + ICON.plus + 'Add Size</button></div>' : ''}</div>
     <div class="acts end">${mine ? `<button type="button" class="btn d" data-act="pbdel" style="margin-right:auto">Delete</button>` : !custom && it.sizes.some(z => z.p !== z.base) ? `<button type="button" class="btn" data-act="pbreset" style="margin-right:auto">Use Standard Prices</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
   </form>`; }, { form: true, live: true });
@@ -2056,7 +2056,7 @@ function cartSheet() {
     const { need, low, added } = cartLists(), any = need.length || low.length || added.length;
     const row = (k, name, sub, qty, unit, cost) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
       <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span>
-      <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="0.01" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
+      <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="any" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
     const got = buysRecent();
     const search = `<div class="search" style="margin:0 0 10px">${ICON.search}<input id="cartq" data-keep type="search" placeholder="Search the cart" autocomplete="off" aria-label="Search the cart" value="${esc(CART.q || '')}"></div>`;
     const seg = search + `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view === 'need'}">Cart</button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought</button><button type="button" data-act="cartview" data-v="stores" aria-pressed="${CART.view === 'stores'}">Stores</button></div>`;
@@ -2595,7 +2595,7 @@ function costsBox(j) {
     <div>${rc.map(r => { const p = r.photo && (PHOTOS[id] || []).find(x => x.id === r.photo && safeImg(x.data)); return `<div class="mline">${p ? `<button class="thumb1" data-act="photo" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open receipt photo"><img src="${esc(p.data)}" alt=""></button>` : ''}<div class="tx"><div class="t">${esc(r.vendor || 'Receipt')}</div><div class="s">${esc(fmtDay(r.date))}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
       <div class="mact"><b class="num">${usd(r.amount)}</b><button class="x" data-act="delreceipt" data-id="${esc(id)}" data-r="${esc(r.id)}" aria-label="Remove receipt">×</button></div></div>`; }).join('') || '<p class="hint">No receipts yet.</p>'}</div>
     <details class="more" data-k="addrc:${esc(id)}"${isOpen('addrc:' + id, false) ? ' open' : ''}><summary>Add a receipt</summary><div class="rcform">
-      <div class="two"><div class="f"><label for="rcvendor">Store</label><input id="rcvendor" data-keep placeholder="Supply house" autocomplete="off"></div><div class="f"><label for="rcamt">Total paid, $</label><input id="rcamt" data-keep type="number" inputmode="decimal" min="0" step="0.01"></div></div>
+      <div class="two"><div class="f"><label for="rcvendor">Store</label><input id="rcvendor" data-keep placeholder="Supply house" autocomplete="off"></div><div class="f"><label for="rcamt">Total paid, $</label><input id="rcamt" data-keep type="number" inputmode="decimal" min="0" step="any"></div></div>
       <div class="two"><div class="f"><label for="rcdate">Date</label><input id="rcdate" data-keep type="date" value="${today()}"></div><div class="f"><label for="rcnote">Note</label><input id="rcnote" data-keep placeholder="What it was for" autocomplete="off"></div></div>
       <div class="acts">${pend ? `<span class="thumb1"><img src="${esc(safeImg(pend.data))}" alt="Receipt photo"></span><button class="link" data-act="clearrc" data-id="${esc(id)}">Remove photo</button>` : photoBtn(id, 'receipt', 'Photo of receipt', false)}<span class="grow"></span><button class="btn p" data-act="addreceipt" data-id="${esc(id)}">${ICON.plus}Add Receipt</button></div>
     </div></details></div>`;
@@ -3275,7 +3275,7 @@ function expForm(id) {
   openSheet(() => {
     const hint = (EXP_CATS.find(c => c[0] === (($('#excat') || {}).value || e.cat)) || [])[2] || '';
     return sheetHead(ex ? 'Expense' : 'Add Expense') + `<form class="sb" id="expform" data-id="${esc(e.id)}" data-new="${ex ? '' : '1'}">
-    <div class="two"><div class="f"><label for="examt">Amount, $ <b>*</b></label><input id="examt" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(e.amount)}" required></div>
+    <div class="two"><div class="f"><label for="examt">Amount, $ <b>*</b></label><input id="examt" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(e.amount)}" required></div>
       <div class="f"><label for="exdate">Date</label><input id="exdate" data-keep type="date" value="${esc(e.date)}"></div></div>
     <div class="f"><label for="excat">Category</label><select id="excat" data-keep data-change="excat">${options(EXP_CATS.map(([k, n]) => [k, n]), e.cat)}</select><span class="hint" id="excathint">${esc(hint)}</span></div>
     <div class="f"><label for="exvendor">Paid to</label><input id="exvendor" data-keep value="${esc(e.vendor)}" placeholder="Store, company or person" autocomplete="off"></div>
@@ -3301,7 +3301,7 @@ function bkMiles(y) {
   const list = bookList('mile', y), miles = list.reduce((a, m) => a + num(m.miles), 0), rate = mileRate(y);
   return `<div class="sum" style="margin:0"><div><b>${Math.round(miles).toLocaleString('en-US')}</b><span>Business miles</span></div><div><b>${usd0(miles * rate)}</b><span>At ${Math.round(rate * 1000) / 10}¢ a mile</span></div></div>
     <form class="box" id="mileform"><h3>Add a Trip</h3>
-      <div class="two"><div class="f"><label for="mimiles">Miles <b>*</b></label><input id="mimiles" data-keep type="number" inputmode="decimal" min="0" step="0.1" required></div><div class="f"><label for="midate">Date</label><input id="midate" data-keep type="date" value="${today()}"></div></div>
+      <div class="two"><div class="f"><label for="mimiles">Miles <b>*</b></label><input id="mimiles" data-keep type="number" inputmode="decimal" min="0" step="any" required></div><div class="f"><label for="midate">Date</label><input id="midate" data-keep type="date" value="${today()}"></div></div>
       <div class="f"><label for="mipurp">Where and why</label><input id="mipurp" data-keep placeholder="Supply house, then Smith job" autocomplete="off"></div>
       <div class="acts end"><button class="btn p" type="submit">${ICON.plus}Add Trip</button></div>
       <p class="hint">Log business driving only: job to job, supply runs, estimates. Driving from home to the first job usually counts if home is the business’s main office. Use either mileage or actual truck costs (fuel and repairs) each year, not both. Ask your accountant which saves more.</p></form>
@@ -3319,7 +3319,7 @@ function bkPayroll(y) {
       : '<p class="hint">No paychecks recorded for employees this year.</p>'}</div>
     <div class="box"><h3>By quarter</h3><div class="list">${qs.map(x => `<div class="row"><span class="grow"><span class="t">${['1st', '2nd', '3rd', '4th'][x.q - 1]} quarter</span><span class="s">Federal income tax ${usd(x.fit)}</span><span class="s">Social Security and Medicare ${usd(x.ssmed)}</span><span class="s">Florida RT-6 ${usd(x.rt)}</span></span><span class="rt num"><b>${usd0(x.wages)}</b><span class="s">wages</span></span></div>`).join('')}</div>
       <p class="hint">For Form 941 and Florida’s RT-6 each quarter. Social Security and Medicare is both halves: what you withheld plus your matching share. RT-6 is your Florida reemployment tax at ${Math.round(rtRate() * 1000) / 10}% of each employee’s first $7,000. Federal unemployment (Form 940) so far: ${usd(futa)}.</p>
-      <div class="f"><label for="rtrate">Your Florida reemployment tax rate, %</label><input id="rtrate" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(Math.round(rtRate() * 10000) / 100)}" data-change="rtrate"><span class="hint">New employers pay 2.7%. Florida mails your rate each December.</span></div></div>
+      <div class="f"><label for="rtrate">Your Florida reemployment tax rate, %</label><input id="rtrate" type="number" inputmode="decimal" min="0" step="any" value="${esc(Math.round(rtRate() * 10000) / 100)}" data-change="rtrate"><span class="hint">New employers pay 2.7%. Florida mails your rate each December.</span></div></div>
     ${nec.length ? `<div class="box"><h3>1099 contractors</h3><div class="tot">${nec.map(n => `<div><span>${esc(n.name)}${n.needs ? ' <span class="pill unpaid">1099-NEC</span>' : ''}</span><span class="num">${usd(n.amt)}</span></div>`).join('')}</div>
       <p class="hint">Anyone you paid ${y >= 2026 ? '$2,000' : '$600'} or more this year needs a 1099-NEC by January 31. Get a W-9 from each one before you pay them.</p></div>` : ''}
     <div class="box"><h3>Paychecks</h3><div class="list">${list.map(p => `<div class="row"><span class="grow"><span class="t">${esc(p.name)}</span><span class="s">Paid ${esc(fmtDay(p.date))}${p.ref ? ', ' + esc(p.ref) : ''}. ${esc(fmtDay(p.from))} to ${esc(fmtDay(p.to))}</span><span class="s">Gross ${usd(p.gross)}${p.contractor ? ', contractor' : `, take-home ${usd(p.net)}`}</span></span><button class="x" data-act="bkdel" data-id="${esc(p.id)}" aria-label="Delete paycheck">×</button></div>`).join('') || '<p class="hint">Each payday, tap Record Last Pay Period. Hours and gross pay come from the time cards.</p>'}</div></div>`;
@@ -3344,8 +3344,8 @@ function paySheet(offset) {
       const gross = had ? had.gross : x.gross, fit = had ? had.fit : '';
       return `<div class="box pyrow" data-who="${esc(p.id)}"><h3>${esc(p.name)} <span class="hint">${c ? 'Contractor, no withholding' : esc((p.empType || 'Employee').replace(/ \(.*\)$/, ''))}</span></h3>
         <p class="hint">${fmtHM(x.hrs)} worked${x.ot ? `, ${fmtHM(x.ot)} overtime` : ''}${x.rate ? ` at ${usd(x.rate)} an hour` : ', no pay rate set'}${had ? '. Already recorded, saving updates it.' : ''}</p>
-        <div class="two"><div class="f"><label for="pyg-${esc(p.id)}">Gross pay, $</label><input id="pyg-${esc(p.id)}" class="pyg" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(gross || '')}" data-change="paycalc"></div>
-          ${c ? '' : `<div class="f"><label for="pyf-${esc(p.id)}">Federal income tax, $</label><input id="pyf-${esc(p.id)}" class="pyf" data-keep type="number" inputmode="decimal" min="0" step="0.01" value="${esc(fit)}" placeholder="From IRS tables" data-change="paycalc"></div>`}</div>
+        <div class="two"><div class="f"><label for="pyg-${esc(p.id)}">Gross pay, $</label><input id="pyg-${esc(p.id)}" class="pyg" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(gross || '')}" data-change="paycalc"></div>
+          ${c ? '' : `<div class="f"><label for="pyf-${esc(p.id)}">Federal income tax, $</label><input id="pyf-${esc(p.id)}" class="pyf" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(fit)}" placeholder="From IRS tables" data-change="paycalc"></div>`}</div>
         <div class="f"><label for="pyr-${esc(p.id)}">Check number or method</label><input id="pyr-${esc(p.id)}" class="pyr" data-keep value="${esc(had ? had.ref || '' : '')}" placeholder="Check 1042 or Direct deposit" autocomplete="off"></div>
         <p class="hint pyout" id="pyo-${esc(p.id)}"></p></div>`;
     }).join('') || '<p class="empty">No crew members yet. Add them in Settings, under Crew and Time Cards.</p>'}
@@ -3598,7 +3598,7 @@ function flatSheet() {
     <div class="list">${sortedFlat().map(f => `<div class="row"><span class="grow"><span class="t">${esc(f.name)}</span>${f.note ? `<span class="s">${esc(f.note)}</span>` : ''}</span><b class="num">${usd(f.price)}</b><button class="x" data-act="delflat" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button></div>`).join('') || '<div class="empty">Nothing on the list yet.</div>'}</div>
     <div class="box"><h3>Add a flat rate</h3>
       <div class="f"><label for="flname">What it covers</label><input id="flname" data-keep placeholder="Replace toilet, customer supplied" autocomplete="off"></div>
-      <div class="two"><div class="f"><label for="flprice">Price, $</label><input id="flprice" data-keep type="number" inputmode="decimal" min="0" step="0.01"></div><div class="f"><label for="flnote">Note</label><input id="flnote" data-keep placeholder="What’s included" autocomplete="off"></div></div>
+      <div class="two"><div class="f"><label for="flprice">Price, $</label><input id="flprice" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="flnote">Note</label><input id="flnote" data-keep placeholder="What’s included" autocomplete="off"></div></div>
       <div class="acts end"><button class="btn p" data-act="addflat">${ICON.plus}Add to List</button></div></div></div>`, { live: true });
 }
 
@@ -3726,7 +3726,7 @@ function inviteForm(id) {
     <div class="f"><label for="tmaddr">Address</label><input id="tmaddr" data-keep value="${esc(INV.address || '')}" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="tmrole">Access</label><select id="tmrole" data-keep data-change="tmrole">${options(ROLES.map(r => [r, r]), roleSel)}</select><span class="hint" id="tmrolehint">${esc(ROLE_HINT[roleSel])}</span></div>
       <div class="f"><label for="tmemp">Employment type</label><select id="tmemp" data-keep>${options([['', 'Choose…'], ...EMP_TYPES.map(r => [r, r])], INV.empType || '')}</select></div></div>
-    <div class="f"><label for="tmpay">Hourly rate, $</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="0.25" value="${esc(INV.pay || '')}"><span class="hint">Used for payroll totals. Only you see this record.</span></div>
+    <div class="f"><label for="tmpay">Hourly rate, $</label><input id="tmpay" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(INV.pay || '')}"><span class="hint">Used for payroll totals. Only you see this record.</span></div>
     <div class="box"><h3>Hiring paperwork</h3>
       <div class="f"><label for="tmhire">Hire date</label><input id="tmhire" data-keep type="date" value="${esc(INV.hired || '')}"></div>
       ${PAPERS.map(([k, n, d]) => `<label class="pon"><input type="checkbox" id="tmdoc-${k}" data-keep${(INV.docs || {})[k] ? ' checked' : ''}> ${esc(n)} <span class="hint">${esc(d)}</span></label>`).join('')}
@@ -3972,7 +3972,7 @@ function punchForm(who, pid) {
     <p class="hint">${esc(p.name || '')}. Changes are marked as edited on the time card.</p>
     <div class="f"><label for="pin">Clocked in</label><input id="pin" type="datetime-local" required value="${esc(localDT(ex ? ex.in : start))}"></div>
     <div class="f"><label for="pout">Clocked out</label><input id="pout" type="datetime-local" value="${esc(ex ? (ex.out ? localDT(ex.out) : '') : localDT(end))}"><span class="hint">Leave blank if they’re still on the clock.</span></div>
-    <div class="f"><label for="pbrk">Break, minutes</label><input id="pbrk" type="number" inputmode="numeric" min="0" step="5" value="${esc(ex ? breakMins(ex) : 30)}"></div>
+    <div class="f"><label for="pbrk">Break, minutes</label><input id="pbrk" type="number" inputmode="numeric" min="0" step="any" value="${esc(ex ? breakMins(ex) : 30)}"></div>
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delpunch" data-id="${esc(ex.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
   </form>`, { form: true });
 }
@@ -4058,9 +4058,9 @@ function setInv() {
   const c = S.cfg;
   openSheet(() => sheetHead('Invoices and Estimates') + `<form class="sb" id="invcfgform">
     <div class="box"><h3>Invoicing</h3>
-      <div class="two"><div class="f"><label for="cra">Labor rate, $ per hour</label><input id="cra" type="number" inputmode="decimal" min="0" value="${esc(c.rate)}"></div><div class="f"><label for="ctx">Tax on materials, %</label><input id="ctx" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.tax)}"></div></div>
+      <div class="two"><div class="f"><label for="cra">Labor rate, $ per hour</label><input id="cra" type="number" inputmode="decimal" min="0" value="${esc(c.rate)}"></div><div class="f"><label for="ctx">Tax on materials, %</label><input id="ctx" type="number" inputmode="decimal" min="0" step="any" value="${esc(c.tax)}"></div></div>
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
-      <div class="two"><div class="f"><label for="cis">Invoice numbers start at INV-</label><input id="cis" type="number" inputmode="numeric" min="${NUM_MIN}" step="1" value="${esc(Math.max(NUM_MIN, num(c.invStart)))}"></div><div class="f"><label for="ces">Estimate numbers start at EST-</label><input id="ces" type="number" inputmode="numeric" min="${NUM_MIN}" step="1" value="${esc(Math.max(NUM_MIN, num(c.estStart)))}"></div></div>
+      <div class="two"><div class="f"><label for="cis">Invoice numbers start at INV-</label><input id="cis" type="number" inputmode="numeric" min="${NUM_MIN}" step="any" value="${esc(Math.max(NUM_MIN, num(c.invStart)))}"></div><div class="f"><label for="ces">Estimate numbers start at EST-</label><input id="ces" type="number" inputmode="numeric" min="${NUM_MIN}" step="any" value="${esc(Math.max(NUM_MIN, num(c.estStart)))}"></div></div>
       <p class="hint">Moving from another invoice app? Enter the next number after your last one there. Numbers never go below the highest one already used here, so there are no duplicates.</p>
       <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
@@ -4069,10 +4069,10 @@ function setInv() {
       <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
-      <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="1" value="${esc(c.quoteDays)}"></div>
+      <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="any" value="${esc(c.quoteDays)}"></div>
       <div class="f"><label for="cqt">Terms printed on every estimate</label><textarea id="cqt" rows="5">${esc(c.quoteTerms)}</textarea></div>
       <div class="f"><label for="cwa">Warranty note printed on completion reports</label><textarea id="cwa" rows="3" placeholder="Your own warranty wording. Left blank, reports print without one.">${esc(c.warranty)}</textarea></div></div>
-    <div class="box"><h3>Job Costs</h3><div class="f"><label for="cwg">Average crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div></div>
+    <div class="box"><h3>Job Costs</h3><div class="f"><label for="cwg">Average crew cost per hour, $</label><input id="cwg" type="number" inputmode="decimal" min="0" step="any" value="${esc(c.wage)}" placeholder="Optional"><span class="hint">Used only to show what a job made after clocked labor. Never printed.</span></div></div>
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
   </form>`, { form: true });
 }
