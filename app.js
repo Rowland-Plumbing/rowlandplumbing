@@ -693,8 +693,8 @@ function invTag(j) {
 }
 function jobSum(j) {
   const when = j.start ? `<b>${esc(shortDay(j.start))}</b>${fmtTime(j.start) ? `<span>${esc(fmtTime(j.start))}</span>` : ''}` : '<b class="mute">Not scheduled</b>';
-  return `<span class="jsum"><span class="jl"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span>${j.urgent && isLive(j) ? '<span class="pill urgent">Urgent</span>' : ''}<span class="tt">${esc(j.title)}</span><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address || j.zip ? `<span class="m">${esc(j.address || 'ZIP ' + j.zip)}${milesTag(j)}</span>` : ''}</span>
-    <span class="jr"><span class="jw">${when}</span>${invTag(j)}</span></span>`;
+  return `<span class="jsum"><span class="jl"><span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span><span class="tt">${esc(j.title)}</span><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address || j.zip ? `<span class="m">${esc(j.address || 'ZIP ' + j.zip)}${milesTag(j)}</span>` : ''}</span>
+    <span class="jr"><span class="jw">${when}</span>${invTag(j)}${j.urgent && isLive(j) ? '<span class="urgtag">Urgent</span>' : ''}</span></span>`;
 }
 function jobCard(j) {
   const p = progress(j), invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs[0], crew = j.crew || [];
