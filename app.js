@@ -1687,6 +1687,14 @@ function invMessage(v, link) {
   const pay = m.ways.length ? '\n\nTo pay, use the Ways to Pay section at the bottom of the invoice.' : '';
   return `${hi}\n\nPlease find invoice${n}${work} attached.\n\n${due}${pay}${end}`;
 }
+/* Email without the Shortcut: Mail can't take a PDF from a web page, so the invoice itself goes in the email. */
+function invEmailBody(v) {
+  const m = invMessage(v).replace(/\n\nThank you!$/, '')
+    .replace(' is paid in full, and your receipt stamped PAID is attached.', ' is paid in full. Your receipt is below.')
+    .replace(/ attached\./, ' below.').replace('use the Ways to Pay section at the bottom of the invoice', 'use the Ways to Pay below')
+    .replace('All the details are on the estimate.', 'All the details are below.');
+  return `${m}\n\n--------------------\n${invoiceText(v)}\n--------------------\n\nThank you!`;
+}
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
 const canSend = () => NATIVE_DL && typeof navigator.canShare === 'function';
@@ -1735,21 +1743,21 @@ function shareInvoice(id) {
     if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
     const oneTap = isIOS() && useSendSc() && canLink(), phone = isPhone() && canSend();
     const emailHint = oneTap ? `Opens Mail to ${email ? esc(email) : who} with the subject, message and PDF attached.`
-      : phone ? `Pick Mail in the menu. The PDF and message are attached${email ? `; type ${esc(email)} in To` : ''}.${isIOS() && isStaff() ? ' <button class="link" data-act="sendscset">Fill in To and Subject too</button>' : ''}`
+      : isPhone() ? `Opens Mail${email ? ` to ${esc(email)}` : ''} with the subject filled in and the ${q ? 'estimate' : v.status === 'paid' ? 'paid receipt' : 'invoice'} written into the email.${isIOS() && isStaff() ? ' <button class="link" data-act="sendscset">Attach the PDF too</button>' : ''}`
       : canDL() ? `Saves the PDF and opens an email${email ? ` to ${esc(email)}` : ''} with the subject and message. Drag the PDF in from Downloads.` : '';
     const tile = (act, icon, label, on = true, extra = '') => `<button class="qa" data-act="${act}" data-id="${e}"${on ? '' : ' disabled'}${extra}><span class="qi">${icon}</span>${label}</button>`;
     return sheetHead(q ? 'Share Estimate' : v.status === 'paid' ? 'Share Receipt' : 'Share Invoice') + `<div class="sb">
       <p class="hint">${esc(invSubject(v))}${j.customer ? ' for ' + esc(j.customer) : ''}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
       <div class="qacts shareacts">
-        ${tile('sendemail', ICON.mail, 'Email', !!(oneTap || phone || canDL()))}
-        ${tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invMessage(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : tile('sendtext', ICON.chat, 'Text', false)}
+        ${tile('sendemail', ICON.mail, 'Email')}
+        ${phone ? tile('sendinv', ICON.chat, 'Text') : tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invMessage(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : tile('sendtext', ICON.chat, 'Text', false)}
         ${tile('pdfinv', ICON.download, 'Download', canDL())}
         ${tile(canSend() ? 'sendinv' : 'copyinv', ICON.more, 'More')}
       </div>
       <ul class="sharehints">
         <li><b>Email:</b> ${emailHint || 'Not available in this view.'}</li>
-        <li><b>Text:</b> ${tel ? `Opens Messages to ${esc(fmtPhone(phoneDigits(j.phone || cust.phone)) || j.phone || cust.phone)} with the message. Texts can’t carry the PDF; use More to text it.` : 'Add a phone number to this customer to text them.'}</li>
-        <li><b>More:</b> ${canSend() ? 'Your share menu with the PDF attached, for anything else.' : 'Copies the invoice as text.'}</li>
+        <li><b>Text</b> and <b>More:</b> ${canSend() ? 'open your share menu with the PDF and message attached.' : tel ? 'Text opens Messages with the message. More copies the invoice as text.' : 'More copies the invoice as text.'}</li>
+        <li><b>Download:</b> saves the PDF to this ${isPhone() ? 'phone' : 'computer'}.</li>
       </ul>
       <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
     </div>`;
@@ -2484,7 +2492,7 @@ function sendScSheet() {
       <li>Tap <b>Done</b>. Then check the box below.</li>
     </ol>
     <label class="pon scok"><input type="checkbox" data-change="sendscuse"${useSendSc() ? ' checked' : ''}> <span>I added the ${SEND_SC} shortcut on this phone</span></label>
-    <p class="hint">Unchecked, Email opens the share menu with the PDF attached.</p>
+    <p class="hint">Unchecked, Email writes the invoice into the email instead of attaching the PDF.</p>
   </div>`, { live: true, tag: 'sendsc' });
 }
 const SC_NAME = 'RP Save Contact', useShortcut = () => { try { return localStorage.getItem('rp-shortcut') === '1'; } catch (e) { return false; } };
@@ -4416,7 +4424,13 @@ const A = {
   sendemail: el => {
     const v = invById(el.dataset.id); if (!v) return;
     if (isIOS() && useSendSc() && canLink()) return sendViaShortcut(v.id, el);
-    if (isPhone() && canSend()) return A.sendinv(el);
+    if (isPhone() || !canDL()) {
+      const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
+      if (isQuote(v) && !v.qSent) v.qSent = today();
+      logInv(v, `${isQuote(v) ? 'Estimate' : 'Invoice'} emailed`); put('invoices', v);
+      location.href = `mailto:${encodeURIComponent(cust.email || j.email || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(invSubject(v))}&body=${encodeURIComponent(invEmailBody(v))}`;
+      return;
+    }
     return A.emailpdf(el);
   },
   sendtext: el => { const v = invById(el.dataset.id); if (v) { if (isQuote(v) && !v.qSent) v.qSent = today(); logInv(v, `${isQuote(v) ? 'Estimate' : 'Invoice'} texted`); put('invoices', v); } location.href = el.href; },
@@ -5165,7 +5179,7 @@ Object.assign(C, {
     const row = el.closest('.row'); if (row) row.classList.add('ticking'); el.disabled = true;
     setTimeout(() => { if (!t.done) setTodoDone(t, true, true); }, TICK_MS);
   },
-  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Email now uses the RP Send Invoice shortcut.' : 'Email uses the share menu.'); },
+  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Email now attaches the PDF with the shortcut.' : 'Email writes the invoice into the email.'); },
   scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
