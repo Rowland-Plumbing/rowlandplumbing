@@ -1725,6 +1725,7 @@ function shareInvoice(id, btn) {
   const v = invById(id); if (!v) return;
   if (canDL()) loadJsPDF().catch(() => {});
   const waitSq = sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id);
+  if (btn && isIOS() && useSendSc() && canLink() && v.status !== 'void') return sendViaShortcut(id, btn);
   if (btn && canSend() && isPhone() && v.status !== 'void') {   // phones: Send goes straight to the share menu with the PDF attached
     /* Straight to the phone's share menu. If the PDF tools or a card link aren't ready yet, wait a moment for them first. */
     if (window.jspdf && !waitSq) return A.sendinv(btn);
@@ -2450,6 +2451,42 @@ document.addEventListener('change', async e => {
   let all = []; for (const f of inp.files) { const t = await f.text(); all = all.concat(/BEGIN:VCARD/i.test(t) ? parseVcf(t) : csvContacts(t)); } inp.value = ''; impLoad(all);
 });
 /* iPhone one-tap save: the "RP Save Contact" Shortcut reads this JSON and adds the contact. Turned on per phone. */
+/* iPhone one-tap invoice email: the "RP Send Invoice" Shortcut gets the customer's email, subject, message and the PDF's
+   web address, downloads the PDF and opens Mail with all of it filled in and the PDF attached. Turned on per phone. */
+const SEND_SC = 'RP Send Invoice', useSendSc = () => { try { return localStorage.getItem('rp-sendsc') === '1'; } catch (e) { return false; } };
+function sendScUrl(v, pdf) {
+  const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
+  const d = { to: cust.email || j.email || '', subject: invSubject(v), body: invMessage(v), pdf };
+  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(SEND_SC) + '&input=text&text=' + encodeURIComponent(JSON.stringify(d));
+}
+async function sendViaShortcut(id, btn) {
+  const v = invById(id); if (!v) return;
+  if (isQuote(v) && !v.qSent) { v.qSent = today(); logInv(v, 'Estimate sent'); put('invoices', v); }
+  if (btn) btn.disabled = true; toast('Getting the PDF ready…');
+  PDFL.url.delete(id); PDFL.err.delete(id);
+  await makePdfLink(id);
+  if (btn && btn.isConnected) btn.disabled = false;
+  const url = PDFL.url.get(id);
+  if (!url) return toast('Couldn’t get the PDF ready' + (PDFL.err.get(id) ? ` (${PDFL.err.get(id)})` : '') + '. Try again, or turn off One-Tap Invoice Email in Settings to use the share menu.');
+  logInv(invById(id) || v, `${isQuote(v) ? 'Estimate' : 'Invoice'} sent by email`); put('invoices', invById(id) || v);
+  location.href = sendScUrl(invById(id) || v, url);
+}
+function sendScSheet() {
+  openSheet(() => sheetHead('One-Tap Invoice Email') + `<div class="sb">
+    <p class="hint">Set up once on each iPhone, about 2 minutes. After that, Send opens Mail with the customer’s email, the subject, the message and the PDF attached.</p>
+    <ol class="scsteps">
+      <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>${SEND_SC}</b> (exactly).</li>
+      <li>Add the action <b>Get Dictionary from Input</b>. Leave it on Shortcut Input.</li>
+      <li>Add <b>Get Dictionary Value</b>: Get <b>Value</b> for key <b>pdf</b>.</li>
+      <li>Add <b>Get Contents of URL</b>. It fills in the Dictionary Value from step 3.</li>
+      <li>Add <b>Get Dictionary Value</b> three more times, from the <b>Dictionary</b> of step 2, for the keys <b>to</b>, <b>subject</b> and <b>body</b>.</li>
+      <li>Add <b>Send Email</b>. Tap <b>Recipients</b> and pick the <b>to</b> value, <b>Subject</b> and pick the <b>subject</b> value, and in <b>Message</b> pick the <b>body</b> value, then also add <b>Contents of URL</b> (that attaches the PDF). Keep <b>Show Compose Sheet</b> on.</li>
+      <li>Tap <b>Done</b>. Then check the box below.</li>
+    </ol>
+    <label class="pon scok"><input type="checkbox" data-change="sendscuse"${useSendSc() ? ' checked' : ''}> <span>I added the ${SEND_SC} shortcut on this phone</span></label>
+    <p class="hint">Unchecked, Send opens the share menu with the PDF attached, like before.</p>
+  </div>`, { live: true, tag: 'sendsc' });
+}
 const SC_NAME = 'RP Save Contact', useShortcut = () => { try { return localStorage.getItem('rp-shortcut') === '1'; } catch (e) { return false; } };
 function scUrl(c) {
   const words = String(c.name || '').trim().split(/\s+/), last = words.length > 1 ? words.pop() : '', d = phoneDigits(c.phone);
@@ -4003,6 +4040,7 @@ function settings() {
     ${owner ? `<h3 class="subh">Business</h3><div class="list">
       ${setRow('setbiz', '🏢', 'Business Info', 'Name, phone, email, website, license')}
       ${setRow('setinv', '🧾', 'Invoices and Estimates', 'Labor rate, tax, numbers, terms')}
+      ${isIOS() && isStaff() ? setRow('sendscset', '✉️', 'One-Tap Invoice Email', useSendSc() ? 'On for this iPhone' : 'Off for this iPhone') : ''}
       ${setRow('ways', '💳', 'Ways to Pay', 'Card, Zelle, Venmo, check and cash')}
       ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
     </div>
@@ -4291,6 +4329,7 @@ const A = {
   savecontact: el => { const c = custById(el.dataset.id); if (c && isStaff()) saveContact(c); },
   importcust: () => { if (!isStaff()) return; IMP.list = []; IMP.pick = new Set(); importSheet(); },
   impall: () => { IMP.pick = new Set(IMP.list.map((_, i) => i)); refreshSheet(); }, impnone: () => { IMP.pick = new Set(); refreshSheet(); },
+  sendscset: () => sendScSheet(),
   schelp: () => { const h = $('#schelp'); if (h) h.hidden = !h.hidden; },
   pickhelp: () => { const h = $('#pickhelp'); if (h) h.hidden = !h.hidden; },
   custpick: async () => {
@@ -5119,6 +5158,7 @@ Object.assign(C, {
     const row = el.closest('.row'); if (row) row.classList.add('ticking'); el.disabled = true;
     setTimeout(() => { if (!t.done) setTodoDone(t, true, true); }, TICK_MS);
   },
+  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Send now uses the RP Send Invoice shortcut.' : 'Send uses the share menu.'); },
   scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
