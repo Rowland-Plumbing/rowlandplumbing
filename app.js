@@ -520,6 +520,7 @@ function render() {
   document.body.classList.toggle('notowner', !isOwner());
   document.body.classList.toggle('clerk', isClerk());
   if (SQ_BACK) setTimeout(sqReturn, 0);
+  if (!PDFL.cleaned && mode === 'cloud' && cloudFresh && canLink()) { PDFL.cleaned = true; setTimeout(cleanPdfs, 4000); }
   if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
@@ -1765,6 +1766,23 @@ async function docLink(d) {
   } catch (e) { PDFL.err.set(id, (e && e.message) || 'upload failed'); console.log('pdf link:', e); }
   PDFL.busy.delete(id);
 }
+/* The online PDF copies are only for sending. Once a day, a staff phone deletes any older than 24 hours.
+   The invoice or report itself stays in the app, and its PDF can be made again anytime. */
+async function cleanPdfs() {
+  try {
+    if (localStorage.getItem('rp-pdfclean') === today()) return;
+    localStorage.setItem('rp-pdfclean', today());
+    const st = SB.client.storage.from('invoices'), cut = Date.now() - 24 * 3600 * 1000, old = [];
+    const { data: dirs } = await st.list('', { limit: 1000 });
+    for (const d of dirs || []) {
+      if (d.id) { if (Date.parse(d.updated_at || d.created_at || 0) < cut) old.push(d.name); continue; }   // a file at the top level
+      const { data: files } = await st.list(d.name, { limit: 100 });
+      (files || []).forEach(f => { if (f.id && Date.parse(f.updated_at || f.created_at || 0) < cut) old.push(`${d.name}/${f.name}`); });
+    }
+    for (let i = 0; i < old.length; i += 100) await st.remove(old.slice(i, i + 100));
+    if (old.length) console.log('pdf cleanup: removed', old.length);
+  } catch (e) { console.log('pdf cleanup:', e); }
+}
 const scOn = text => isIOS() && canLink() && (text ? useTextSc() : useSendSc());
 function shareInvoice(id) { shareDoc('inv:' + id); }
 function shareDoc(key) {
@@ -1784,14 +1802,16 @@ function shareDoc(key) {
     const tile = (act, icon, label, on = true) => `<button class="qa" data-act="${act}" data-doc="${k}"${on ? '' : ' disabled'}><span class="qi">${icon}</span>${label}</button>`;
     return sheetHead(d.title) + `<div class="sb">
       <p class="hint">${esc(d.line)}</p>${d.extra || ''}
-      <div class="qacts shareacts">
+      <div class="qacts shareacts${!isPhone() && canDL() ? ' four' : ''}">
         ${tile('docemail', ICON.mail, 'Email')}
         ${tel && !scOn(true) ? `<a class="qa" data-act="doctext" data-doc="${k}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(d.textFull)}"><span class="qi">${ICON.chat}</span>Text</a>` : tile(tel ? 'doctext' : phone ? 'docmore' : 'doctext', ICON.chat, 'Text', !!(tel || phone))}
+        ${!isPhone() && canDL() ? tile('docdl', ICON.download, 'Download') : ''}
         ${tile('docmore', ICON.more, 'More')}
       </div>
       <ul class="sharehints">
         <li><b>Email:</b> ${emailHint}</li>
         <li><b>Text:</b> ${textHint}</li>
+        ${!isPhone() && canDL() ? '<li><b>Download:</b> saves the PDF to this computer.</li>' : ''}
         <li><b>More:</b> ${canSend() ? 'your share menu with the PDF attached.' : `copies the ${esc(d.what)} as text.`}</li>
       </ul>
       <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
@@ -4077,7 +4097,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
