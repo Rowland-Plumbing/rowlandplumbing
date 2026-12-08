@@ -877,7 +877,7 @@ function dirInventory() {
   UI.loc = 'all';
   const items = S.items, value = items.reduce((a, i) => a + num(i.qty) * num(i.cost), 0), low = items.filter(isLow).length;
   return `<div class="search">${ICON.search}<input id="itemq" type="search" placeholder="Search materials, tools, sizes, bins" value="${esc(UI.itemQuery)}" autocomplete="off" aria-label="Search inventory"></div>
-  <div class="tools"><button class="btn" data-act="pricebook" data-owner>Price Book</button><button class="btn" data-act="catlist" data-onlyowner>Categories and Types</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
+  <div class="tools even"><button class="btn" data-act="pricebook" data-owner>Price Book</button><button class="btn" data-act="catlist" data-onlyowner>Categories</button>${low ? '<button class="btn" data-act="restocklist" data-id="all">Restock List</button>' : ''}</div>
   <div class="sum"><div><b>${items.length}</b><span>${items.length === 1 ? 'item' : 'items'}</span></div><div><b>${usd0(value)}</b><span>stock value</span></div><div><b${low ? ' class="lowdot"' : ''}>${low}</b><span>running low</span></div></div>
   <div id="itemlist">${itemGroups()}</div>`;
 }
@@ -2004,14 +2004,24 @@ const CAT_ACTS = ({
 });
 
 function priceBookList(query) {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean).map(w => new RegExp('(^|[^a-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   applyPriceBook();
+  const cap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  const row = it => {
+    const yours = it.mine || it.sizes.some(z => z.p !== z.base), ps = it.sizes.map(z => num(z.p)), lo = Math.min(...ps), hi = Math.max(...ps);
+    const sizes = it.sizes.filter(z => z.z).map(z => z.z);
+    const sub = sizes.length > 1 ? `${sizes.length} sizes: ${sizes.join(', ')}` : sizes.length ? 'Size ' + sizes[0] : 'One size';
+    return `<button class="row pbrow" data-act="pbitem" data-n="${esc(it.n)}"><span class="grow"><span class="t">${esc(cap(it.n))}</span><span class="s">${esc(sub)}${it.mine ? ' · <b class="pbtag">Added</b>' : yours ? ' · <b class="pbtag">Your price</b>' : ''}</span></span>
+      <span class="rt num"><b>${lo !== hi ? '<small>from </small>' : ''}${usd(lo)}</b><span class="s">per ${esc(it.u)}</span></span></button>`;
+  };
   return CATALOG.map(([, cat, types]) => {
+    let n = 0;
     const body = types.map(([type, items]) => {
-      const rows = items.map(s => catalogItem(s.split('|')[0])).filter(it => words.every(w => it.hay.includes(w)));
-      return rows.length ? `<div class="subh">${esc(type)}</div><div class="list">${rows.map(it => { const yours = it.mine || it.sizes.some(z => z.p !== z.base); return `<button class="row" data-act="pbitem" data-n="${esc(it.n)}"><span class="grow"><span class="t">${esc(it.n)}</span><span class="s">${it.sizes.map(s => `${esc(s.z || 'One size')} ${usd(s.p)}`).join(' · ')} per ${esc(it.u)}</span></span>${it.mine ? '<span class="pill paid">Added</span>' : yours ? '<span class="pill paid">Your price</span>' : ''}</button>`; }).join('')}</div>` : '';
+      const rows = items.map(s => catalogItem(s.split('|')[0])).filter(it => words.every(w => w.test(it.hay)));
+      n += rows.length;
+      return rows.length ? `<div class="pbtype">${esc(cap(type))}<span>${rows.length}</span></div><div class="list">${rows.map(row).join('')}</div>` : '';
     }).join('');
-    return body ? `<details class="grp"${words.length ? ' open' : ''}><summary>${esc(cat)}<span>${plural(types.length, 'type')}</span></summary>${body}</details>` : '';
+    return body ? `<details class="grp pbgrp"${words.length ? ' open' : ''}><summary>${esc(cat)}<span>${plural(n, 'item')}</span></summary>${body}</details>` : '';
   }).join('') || '<div class="empty">Nothing in the price book matches that.</div>';
 }
 /* The pay-option fields, shared by Settings and the Ways to Pay sheet on the Invoices tab. */
@@ -2089,9 +2099,8 @@ function pbRead() {
 }
 function pbDone(msg) { PB_SIG = ''; putCfg(); applyPriceBook(); back(); refreshSheet(); toast(msg); }
 function priceBook() {
-  openSheet(() => sheetHead('Price Book') + `<div class="sb"><p class="hint">${FLAT.length} materials and tools with the prices used when you add them to a job, invoice, service or inventory. Tap any item to set your own price. Add anything that is missing.</p>
-    <div class="acts"><button class="btn p" data-act="pbnew">${ICON.plus}New Item</button><button class="btn" data-act="catlist" data-onlyowner>Categories and Types</button></div>
-    <div class="search" style="margin:0">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
+  openSheet(() => sheetHead('Price Book') + `<div class="sb"><div class="tools even" style="margin:0"><button class="btn p" data-act="pbnew">${ICON.plus}New Item</button><button class="btn" data-act="catlist" data-onlyowner>Categories</button></div>
+    <div class="search" style="margin:0">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div><p class="hint pbhint">${FLAT.length} items. These prices fill in when you add an item to a job, invoice or service. Tap one to set your own price.</p><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
 }
 function shoppingSheet() {
   openSheet(() => { const need = toBuy(); return sheetHead('Shopping list') + `<div class="sb">
@@ -4124,7 +4133,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };

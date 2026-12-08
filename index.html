@@ -314,6 +314,15 @@ button.row:hover{background:var(--panel2)}
 .grp[open]>summary::after{transform:rotate(45deg)}
 .grp>summary span{margin-left:auto}
 .subh{margin:10px 2px 4px;font-weight:700}
+.tools.even{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr))}.tools.even .btn{min-width:0;padding:0 8px}
+.pbhint{margin:2px 2px 0}
+.pbgrp{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:0 12px;margin-bottom:10px}
+.pbgrp>summary{font-size:17px;padding:14px 2px}
+.pbgrp[open]{padding-bottom:12px}
+.pbtype{display:flex;justify-content:space-between;align-items:center;margin:8px 2px 6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.pbtype span{font-weight:600;letter-spacing:0}
+.pbrow .rt b small{font-size:11px;font-weight:500;color:var(--mute)}
+.pbtag{font-weight:600;color:var(--ok,#15803d)}
 .irow{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 14px;border-top:1px solid var(--line)}
 .irow:first-child{border-top:0}
 .irow .nmb{flex:1;background:none;border:0;text-align:left;padding:4px 0;color:inherit}
@@ -548,9 +557,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612082030"></script>
-<script src="catalog.js?v=202612082030"></script>
-<script src="content.js?v=202612082030"></script>
-<script src="app.js?v=202612082030"></script>
+<script src="assets.js?v=202612082045"></script>
+<script src="catalog.js?v=202612082045"></script>
+<script src="content.js?v=202612082045"></script>
+<script src="app.js?v=202612082045"></script>
 </body>
 </html>
