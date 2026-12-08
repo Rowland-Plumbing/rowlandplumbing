@@ -1603,11 +1603,13 @@ const invHeadStyle = () => INV_HEADS[S.cfg.invHead] ? S.cfg.invHead : 'letter';
 function headModel(m, v) {
   const { j, c, q } = m, cust = (j.customerId && realCust(j.customerId)) || {};
   const name = (c.legal || c.company || '').trim(), dba = c.legal && c.company && c.legal !== c.company ? 'dba ' + c.company : '';
-  const custAddr = cust.address || j.address || '', jobAddr = j.address || '';
+  const custAddr = cust.address || j.address || '', jobAddr = j.address || '', svc = j.svcId && S.flat.find(x => x.id === j.svcId), svcName = svc ? svc.name || '' : '';
   return {
     biz: [name, dba, fmtPhone(c.phone) || c.phone, (c.email || '').trim(), ...checkAddr(c.bizAddress || c.checkMail)].filter(Boolean),
     cust: [j.customer || cust.name || '', fmtPhone(cust.phone || j.phone) || cust.phone || j.phone || '', cust.email || j.email || '', ...checkAddr(custAddr)].filter(Boolean),
-    job: [j.title || '', ...(jobAddr && nameKey(jobAddr) !== nameKey(custAddr) ? checkAddr(jobAddr) : jobAddr ? ['Same as customer address'] : [])].filter(Boolean),
+    job: [j.title || '', ...(svcName && nameKey(svcName) !== nameKey(j.title || '') ? ['Service: ' + svcName] : []),
+      ...(jobAddr && nameKey(jobAddr) !== nameKey(custAddr) ? checkAddr(jobAddr) : jobAddr ? ['Same as customer address'] : []),
+      ...(dayOf(j.start) ? ['Scheduled: ' + fmtLong(dayOf(j.start))] : []), ...(j.status === 'done' && j.doneOn ? ['Completed: ' + fmtLong(j.doneOn)] : [])].filter(Boolean),
     custLabel: q ? 'Prepared for' : 'Bill to', meta: m.meta, title: m.title };
 }
 function pdfInvHead(k, m, v) {
@@ -1785,14 +1787,12 @@ function shareDoc(key) {
       <div class="qacts shareacts">
         ${tile('docemail', ICON.mail, 'Email')}
         ${tel && !scOn(true) ? `<a class="qa" data-act="doctext" data-doc="${k}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(d.textFull)}"><span class="qi">${ICON.chat}</span>Text</a>` : tile(tel ? 'doctext' : phone ? 'docmore' : 'doctext', ICON.chat, 'Text', !!(tel || phone))}
-        ${tile('docdl', ICON.download, 'Download', canDL())}
         ${tile('docmore', ICON.more, 'More')}
       </div>
       <ul class="sharehints">
         <li><b>Email:</b> ${emailHint}</li>
         <li><b>Text:</b> ${textHint}</li>
         <li><b>More:</b> ${canSend() ? 'your share menu with the PDF attached.' : `copies the ${esc(d.what)} as text.`}</li>
-        <li><b>Download:</b> saves the PDF to this ${isPhone() ? 'phone' : 'computer'}.</li>
       </ul>
       <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
     </div>`;
@@ -4077,7 +4077,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text, Download and More', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
