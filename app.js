@@ -1664,9 +1664,15 @@ function invoiceText(v) {
     ...(v.notes ? ['', 'Notes: ' + v.notes] : []), ...(q && m.terms ? ['', 'Terms: ' + m.terms] : []), ...(m.ways.length ? ['', 'Ways to pay:', ...m.ways.map(w => `${w.k}: ${w.v}${w.link ? ' ' + w.link : ''}`)] : []), ...(!q && m.payNote && !m.paidFull ? ['', m.payNote] : []), '', m.foot.join(' | ')].join('\n');
 }
 /* The short note that goes in the text or email beside the PDF. */
-function invMessage(v) {
+function invMessage(v, link) {
   const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, n = v.num ? ' ' + numTxt(v.num) : '';
   const work = j.title ? ` for ${j.title}` : '', end = '\n\nThank you!';
+  if (link) {   // emailed with a link to the PDF instead of an attachment
+    if (m.q) return `${hi}\n\nHere is your estimate${n}${work}:\n${link}\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
+    if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full. Your receipt stamped PAID is here:\n${link}${end}`;
+    const due0 = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
+    return `${hi}\n\nHere is invoice${n}${work}:\n${link}\n\n${due0}${m.ways.length ? '\n\nTo pay, use the Ways to Pay section at the bottom of the invoice.' : ''}${end}`;
+  }
   if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
   if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
@@ -1681,30 +1687,61 @@ const NO_PDF = 'PDF download isn’t available in this view. Copy it as text, or
    If that can't happen right away (no share menu here, PDF tools still loading, or a card pay link still being made),
    a short Send sheet opens instead. Editing stays on the invoice itself. */
 const invSubject = v => `${S.cfg.company} ${isQuote(v) ? 'estimate' : !isQuote(v) && v.status === 'paid' ? 'paid receipt, invoice' : 'invoice'}${v.num ? ' ' + numTxt(v.num) : ''}`;
+/* Invoice links: the PDF is saved online (Supabase storage, bucket "invoices") under a long random name,
+   so an email can carry a link with To and Subject filled in. Re-sending saves the newest PDF under the same link. */
+const PDFL = { url: new Map(), busy: new Set(), err: new Map() };
+const invFileName = v => { const j = jobById(v.jobId) || {}; return `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`.replace(/[^\w.-]+/g, '-'); };
+const canLink = () => !!(SB.client && SB.session && isStaff() && mode === 'cloud');
+async function makePdfLink(id) {
+  const v = invById(id); if (!v || PDFL.busy.has(id) || !canLink()) return;
+  PDFL.busy.add(id); PDFL.err.delete(id); refreshSheet();
+  try {
+    if (sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id)) await Promise.race([makeSqLink(id), new Promise(r => setTimeout(r, 8000))]);
+    await loadJsPDF();
+    if (!v.pdfKey) { v.pdfKey = (crypto.randomUUID ? crypto.randomUUID() + crypto.randomUUID() : uid() + uid() + uid()).replace(/-/g, ""); put('invoices', v); }
+    const path = `${v.pdfKey}/${invFileName(v)}`, blob = await invoicePDF(invById(id) || v);
+    const st = SB.client.storage.from('invoices'), up = await st.upload(path, blob, { upsert: true, contentType: 'application/pdf', cacheControl: '60' });
+    if (up.error) throw up.error;
+    PDFL.url.set(id, st.getPublicUrl(path).data.publicUrl + '?v=' + Date.now().toString(36));
+  } catch (e) { PDFL.err.set(id, (e && e.message) || 'upload failed'); console.log('invoice link:', e); }
+  PDFL.busy.delete(id); refreshSheet();
+}
+function mailBtn(v, email, first) {
+  const id = v.id, url = PDFL.url.get(id), e = esc(id);
+  if (!canLink()) return '';
+  if (url) return `<a class="btn p big wide" data-act="mailinv" data-id="${e}" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${encodeURIComponent(invMessage(v, url))}">${ICON.share}Email ${esc(email ? first : 'the customer')}</a>
+      <p class="hint">Opens Mail with ${email ? esc(email) + ', ' : ''}the subject and the message filled in. The PDF is a link in the message.${email ? '' : ' Add an email to this customer to fill in the To line.'}</p>`;
+  if (PDFL.err.has(id)) return `<p class="hint lowdot">Couldn’t make the invoice link (${esc(PDFL.err.get(id))}).${isOwner() ? ' If this is the first time, run invoice-links.sql in Supabase.' : ''} <button class="link" data-act="pdflinkretry" data-id="${e}">Try again</button></p>`;
+  return `<button class="btn p big wide" disabled>Getting the invoice link ready…</button>`;
+}
 function shareInvoice(id, btn) {
   const v = invById(id); if (!v) return;
   if (canDL()) loadJsPDF().catch(() => {});
   const waitSq = sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id);
-  if (btn && canSend() && isPhone() && v.status !== 'void') {
+  if (btn && canSend() && isPhone() && v.status !== 'void' && !canLink()) {
     /* Straight to the phone's share menu. If the PDF tools or a card link aren't ready yet, wait a moment for them first. */
     if (window.jspdf && !waitSq) return A.sendinv(btn);
     toast('Getting the PDF ready…');
     const sq = waitSq ? Promise.race([makeSqLink(id), new Promise(r => setTimeout(r, 8000))]) : null;
     return Promise.all([loadJsPDF(), sq]).then(() => A.sendinv(btn)).catch(() => toast('Couldn’t make the PDF. Check your connection and try again.'));
   }
+  PDFL.url.delete(id); PDFL.err.delete(id);
   openSheet(() => {
     const v = invById(id); if (!v) return gone('Invoice');
     const q = isQuote(v), j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, tel = telHref(j.phone), body = encodeURIComponent(invMessage(v));
     const first = j.customer ? j.customer.trim().split(/\s+/)[0] : 'customer', email = cust.email || '';
-    if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
+    if (canLink() && !PDFL.url.has(id) && !PDFL.busy.has(id) && !PDFL.err.has(id)) setTimeout(() => makePdfLink(id), 0);
+    else if (!canLink() && sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
+    const linked = canLink() && !PDFL.err.has(id);
     return sheetHead(q ? 'Send Estimate' : 'Send Invoice') + `<div class="sb">
       <p class="hint">${esc(invSubject(v))} for ${esc(j.customer || 'the customer')}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
-      ${!isPhone() && canDL() ? `<button class="btn p big wide" data-act="emailpdf" data-id="${esc(id)}">${ICON.share}Email ${esc(email ? first : 'the customer')} with PDF</button>
+      ${mailBtn(v, email, first)}
+      ${!linked && !isPhone() && canDL() ? `<button class="btn p big wide" data-act="emailpdf" data-id="${esc(id)}">${ICON.share}Email ${esc(email ? first : 'the customer')} with PDF</button>
       <p class="hint">Saves the PDF and opens a new email${email ? ` to ${esc(email)}` : ''} with the subject and message filled in. Drag the PDF from Downloads into the email.</p>` : ''}
-      ${canSend() ? `<button class="btn ${isPhone() ? 'p ' : ''}big wide" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Share PDF</button>
+      ${canSend() ? `<button class="btn ${isPhone() && !linked ? 'p ' : ''}big wide" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Share PDF</button>
       <p class="hint">Opens your share menu with the PDF attached. It can’t fill in the To line.</p>` : ''}
-      <div class="two">${email && (isPhone() || !canDL()) ? `<a class="btn big" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${body}">Email ${esc(first)}</a>` : ''}${tel ? `<a class="btn big" href="sms:${esc(tel)}?&body=${body}">Text ${esc(first)}</a>` : ''}</div>
-      ${email || tel ? `<p class="hint">Email and Text don’t attach the PDF.</p>` : ''}
+      <div class="two">${email && !linked && (isPhone() || !canDL()) ? `<a class="btn big" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${body}">Email ${esc(first)}</a>` : ''}${tel ? `<a class="btn big" href="sms:${esc(tel)}?&body=${body}">Text ${esc(first)}</a>` : ''}</div>
+      ${(email && !linked) || tel ? `<p class="hint">${linked ? 'Text doesn’t include the PDF.' : 'Email and Text don’t attach the PDF.'}</p>` : ''}
       <div class="acts">${canDL() ? `<button class="btn" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as Text</button></div>
       <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
     </div>`;
@@ -4328,6 +4365,8 @@ const A = {
     refreshSheet(); toast(`Added ${plural(n, 'item')} to ${locName(loc)}.`);
   },
   delinv: el => { const v = invById(el.dataset.id); if (!v || !isQuote(v)) return; if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
+  mailinv: el => { const v = invById(el.dataset.id); if (v) { if (isQuote(v) && !v.qSent) v.qSent = today(); logInv(v, `${isQuote(v) ? 'Estimate' : 'Invoice'} emailed with a link`); put('invoices', v); } location.href = el.href; },
+  pdflinkretry: el => { PDFL.err.delete(el.dataset.id); makePdfLink(el.dataset.id); },
   emailpdf: el => {
     const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
     if (isQuote(v) && !v.qSent) { v.qSent = today(); logInv(v, 'Estimate sent'); put('invoices', v); }
