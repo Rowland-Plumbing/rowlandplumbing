@@ -1152,9 +1152,9 @@ const reqWhen = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleS
 function reqBox(j, cid) {
   const first = (j.customer || '').trim().split(/\s+/)[0] || 'there', subj = encodeURIComponent(`Your service request with ${S.cfg.company || 'Rowland Plumbing'}`);
   const body = encodeURIComponent(`Hi ${first},\n\nThanks for reaching out to ${S.cfg.company || 'Rowland Plumbing'}. `);
-  return `<div class="box reqbox"><h3>Service Request ${j.urgent ? '<span class="pill urgent">Urgent</span>' : '<span class="pill">Standard</span>'}</h3>
+  return `<div class="box reqbox"><h3>${j.via === 'wix' ? 'Free Quote Request' : 'Service Request'} ${j.urgent ? '<span class="pill urgent">Urgent</span>' : '<span class="pill">Standard</span>'}</h3>
     ${j.desc ? `<p class="reqmsg">${esc(j.desc)}</p>` : ''}
-    <div class="tot">${j.want ? `<div><span>Would like it</span><span>${esc(fmtDay(j.want))}</span></div>` : ''}${j.zip ? `<div><span>ZIP code</span><span>${esc(j.zip)}</span></div>` : ''}${j.email ? `<div><span>Email</span><span>${esc(j.email)}</span></div>` : ''}${j.reqAt ? `<div><span>Sent</span><span>${esc(reqWhen(j.reqAt))}</span></div>` : ''}</div>
+    <div class="tot">${j.want ? `<div><span>Would like it</span><span>${esc(fmtDay(j.want))}</span></div>` : ''}${j.zip ? `<div><span>ZIP code</span><span>${esc(j.zip)}</span></div>` : ''}${j.city ? `<div><span>City</span><span>${esc(j.city)}</span></div>` : ''}${j.email ? `<div><span>Email</span><span>${esc(j.email)}</span></div>` : ''}${j.reqAt ? `<div><span>Sent</span><span>${esc(reqWhen(j.reqAt))}</span></div>` : ''}</div>
     <div class="acts">${j.email ? `<a class="btn sm" href="mailto:${esc(j.email)}?subject=${subj}&body=${body}">Email</a>` : ''}${!cid || String(cid).startsWith('v:') ? `<button class="btn sm" data-act="reqcust" data-id="${esc(j.id)}">Save to Customers</button>` : ''}</div>
     ${j.status === 'request' ? '<p class="hint">Add a date with Edit to schedule it.</p>' : ''}</div>`;
 }

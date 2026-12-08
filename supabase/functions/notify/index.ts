@@ -150,7 +150,7 @@ async function requests(db: any) {
     const { data: won } = await db.from('docs').update({ data: { ...j, alerted: new Date().toISOString() } }).eq('path', r.path).is('data->>alerted', null).select('path');
     if (!won || !won.length || !staff.length) continue;
     const what = String(j.desc || j.title || '').replace(/\s+/g, ' ').slice(0, 110);
-    sent += await send(db, await subsFor(db, staff), { title: `${j.urgent ? 'URGENT: ' : ''}New request from ${j.customer || 'a customer'}`, body: [what, [j.phone, j.zip ? 'ZIP ' + j.zip : ''].filter(Boolean).join(' · ')].filter(Boolean).join('\n'), tag: 'req-' + j.id, url: './index.html#jobs' }, 'requests');
+    sent += await send(db, await subsFor(db, staff), { title: `${j.urgent ? 'URGENT: ' : ''}${j.via === 'wix' ? 'Free quote request' : 'New request'} from ${j.customer || 'a customer'}`, body: [what, [j.phone, j.city || (j.zip ? 'ZIP ' + j.zip : '')].filter(Boolean).join(' · ')].filter(Boolean).join('\n'), tag: 'req-' + j.id, url: './index.html#jobs' }, 'requests');
   }
   return sent;
 }
