@@ -1770,11 +1770,11 @@ function catListSheet() {
     const group = k => CATALOG.filter(c => catKind(c) === k);
     return sheetHead('Categories and Types') + `<div class="sb">
       <p class="hint">These are the Category and Type menus used for stock and the price book. Tap one to rename it, add types, or hide it. Changes show up for everyone.</p>
-      ${Object.entries(KINDS).map(([k, label]) => { const list = group(k); return list.length ? `<h3 class="subh">${esc(label === 'Material' ? 'Materials' : label === 'Safety gear' ? 'Safety gear' : label + 's')}</h3><div class="list">${list.map(c => { const n = catCounts(c[1]); return `<button class="row" data-act="catedit" data-c="${esc(c[1])}"><span class="grow"><span class="t">${esc(c[1])}</span><span class="s">${plural(c[2].length, 'type')} · ${plural(n.book, 'price book item')}${n.items ? ' · ' + n.items + ' in stock' : ''}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''; }).join('')}
       <div class="box"><h3>Add a Category</h3>
         <div class="f"><label for="ncname">Name</label><input id="ncname" data-keep placeholder="Like: Gas piping" autocomplete="off"></div>
         <div class="two"><div class="f"><label for="nckind">Kind</label><select id="nckind" data-keep>${options(Object.entries(KINDS), 'material')}</select></div><div class="f"><label for="nctype">First type</label><input id="nctype" data-keep placeholder="Like: Black iron" autocomplete="off"></div></div>
         <div class="acts"><button class="btn p" data-act="catadd">${ICON.plus}Add Category</button></div></div>
+      ${Object.entries(KINDS).map(([k, label]) => { const list = group(k); return list.length ? `<h3 class="subh">${esc(label === 'Material' ? 'Materials' : label === 'Safety gear' ? 'Safety gear' : label + 's')}</h3><div class="list">${list.map(c => { const n = catCounts(c[1]); return `<button class="row" data-act="catedit" data-c="${esc(c[1])}"><span class="grow"><span class="t">${esc(c[1])}</span><span class="s">${plural(c[2].length, 'type')} · ${plural(n.book, 'price book item')}${n.items ? ' · ' + n.items + ' in stock' : ''}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''; }).join('')}
       ${hidden.length ? `<details class="more"><summary>Hidden (${hidden.length})</summary><div class="list">${hidden.map(c => `<div class="row"><span class="grow"><span class="t">${esc(e.ren[c[1]] || c[1])}</span></span><button class="btn sm" data-act="catunhide" data-o="${esc(c[1])}">Show Again</button></div>`).join('')}</div></details>` : ''}
     </div>`;
   }, { live: true, tag: 'cats' });
@@ -1788,13 +1788,14 @@ function catEditSheet(name) {
     const hiddenT = builtIn ? (CATALOG0.find(x => x[1] === orig) || [, , []])[2].filter(t => e.hide.includes('t:' + orig + '|' + t[0])) : [];
     return sheetHead('Edit Category') + `<div class="sb">
       <div class="box"><h3>Name</h3>
-        <div class="tuin"><input id="cename" data-keep value="${esc(c[1])}" autocomplete="off" aria-label="Category name"><button class="btn" data-act="catrename">Save</button></div>
+        <input id="cename" data-keep value="${esc(c[1])}" autocomplete="off" aria-label="Category name">
         <p class="hint">${esc(KINDS[catKind(c)])}. ${plural(n.book, 'price book item')}${n.items ? `, ${n.items} in stock` : ''}. Renaming updates them all.</p></div>
       <div class="box"><h3>Types <span class="hint">${c[2].length}</span></h3>
-        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"><small>${plural(tn.book, 'item')}${tn.items ? ', ' + tn.items + ' in stock' : ''}</small></span><button type="button" class="btn sm" data-act="typerename" data-t="${esc(t[0])}">Save</button><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
         <div class="addrow" style="grid-template-columns:1fr auto"><input id="ntname" data-keep placeholder="Add a type, like: Black iron" autocomplete="off" aria-label="New type"><button class="btn" data-act="typeadd">${ICON.plus}Add</button></div>
+        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"><small>${plural(tn.book, 'item')}${tn.items ? ', ' + tn.items + ' in stock' : ''}</small></span><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
         ${hiddenT.length ? `<p class="hint">Hidden: ${hiddenT.map(t => `${esc(e.renT[orig + '|' + t[0]] || t[0])} <button class="link" data-act="typeunhide" data-t="${esc(t[0])}">show</button>`).join(', ')}</p>` : ''}
-        <p class="hint">× hides a type from the menus. Items already in stock keep it.</p></div>
+        <p class="hint">Edit any name right in its box. × hides a type from the menus. Items already in stock keep it.</p></div>
+      <button class="btn p big wide" data-act="catsave">Save and Close</button>
       <div class="acts end"><button class="btn d" data-act="cathide">${builtIn ? 'Hide This Category' : 'Delete This Category'}</button></div>
     </div>`;
   }, { live: true, tag: 'catedit' });
@@ -1818,6 +1819,28 @@ const CAT_ACTS = ({
     e.addT = e.addT.map(t => t.cat === from ? { ...t, cat: to } : t);
     moveCatRefs(from, to); CATED.cur = to; saveCatEdits(e, 'Category renamed.');
   },
+  catsave: () => {
+    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return back();
+    const e = catEdits(), orig = origCatOf(c[1]), from = c[1], to = ($('#cename').value || '').trim() || from;
+    if (to !== from && CATALOG.some(x => x !== c && x[1].toLowerCase() === to.toLowerCase())) { toast('There is already a category with that name.'); $('#cename').focus(); return; }
+    const ren = [...$$('#sheet input.tname')].map(i => [i.dataset.t, i.value.trim()]).filter(([a, b]) => b && b !== a);
+    const finals = c[2].map(t => (ren.find(r => r[0] === t[0]) || [, t[0]])[1].toLowerCase());
+    if (new Set(finals).size !== finals.length) { toast('Two types have the same name. Change one.'); return; }
+    if (to !== from) {
+      if (CATALOG0.some(x => x[1] === orig)) e.ren = { ...e.ren, [orig]: to }; else e.add = e.add.map(a => a.name === from ? { ...a, name: to } : a);
+      e.addT = e.addT.map(t => t.cat === from ? { ...t, cat: to } : t);
+      moveCatRefs(from, to); CATED.cur = to;
+    }
+    ren.forEach(([a, b]) => {
+      const added = e.addT.find(t => t.cat === to && t.name === a);
+      if (added) e.addT = e.addT.map(t => t === added ? { ...t, name: b } : t);
+      else { const ot = Object.keys(e.renT).find(k => k.startsWith(orig + '|') && e.renT[k] === a), key = ot || orig + '|' + a; e.renT = { ...e.renT, [key]: b }; }
+      moveCatRefs(to, to, a, b);
+    });
+    const nt = ($('#ntname').value || '').trim();
+    if (nt && !finals.includes(nt.toLowerCase())) e.addT = [...e.addT, { cat: to, name: nt }];
+    back(); saveCatEdits(e, 'Saved.');
+  },
   typerename: el => {
     const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return;
     const from = el.dataset.t, inp = [...$$('#sheet input.tname')].find(x => x.dataset.t === from), to = inp ? inp.value.trim() : '';
@@ -1832,7 +1855,9 @@ const CAT_ACTS = ({
   typeadd: () => {
     const c = CATALOG.find(x => x[1] === CATED.cur), name = $('#ntname').value.trim(); if (!c || !name) { $('#ntname').focus(); return; }
     if (c[2].some(t => t[0].toLowerCase() === name.toLowerCase())) { toast('That type is already in this category.'); return; }
+    const keep = [...$$('#sheet input.tname')].map(i => [i.dataset.t, i.value]);   // names being edited stay as typed until Save and Close
     const e = catEdits(); e.addT = [...e.addT, { cat: c[1], name }]; $('#ntname').value = ''; saveCatEdits(e, `${name} added.`);
+    keep.forEach(([t, v]) => { const i = [...$$('#sheet input.tname')].find(x => x.dataset.t === t); if (i) i.value = v; });
   },
   typehide: el => {
     const c = CATALOG.find(x => x[1] === CATED.cur); if (!c || !sure(el, 'Tap again to hide')) return;
