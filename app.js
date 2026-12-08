@@ -1685,7 +1685,7 @@ function shareInvoice(id, btn) {
   const v = invById(id); if (!v) return;
   if (canDL()) loadJsPDF().catch(() => {});
   const waitSq = sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id);
-  if (btn && canSend() && v.status !== 'void') {
+  if (btn && canSend() && isPhone() && v.status !== 'void') {
     /* Straight to the phone's share menu. If the PDF tools or a card link aren't ready yet, wait a moment for them first. */
     if (window.jspdf && !waitSq) return A.sendinv(btn);
     toast('Getting the PDF ready…');
@@ -1699,9 +1699,11 @@ function shareInvoice(id, btn) {
     if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
     return sheetHead(q ? 'Send Estimate' : 'Send Invoice') + `<div class="sb">
       <p class="hint">${esc(invSubject(v))} for ${esc(j.customer || 'the customer')}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
-      ${canSend() ? `<button class="btn p big wide" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Share PDF</button>
-      <p class="hint">Opens your share menu with the PDF attached.</p>` : ''}
-      <div class="two">${email ? `<a class="btn big" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${body}">Email ${esc(first)}</a>` : ''}${tel ? `<a class="btn big" href="sms:${esc(tel)}?&body=${body}">Text ${esc(first)}</a>` : ''}</div>
+      ${!isPhone() && canDL() ? `<button class="btn p big wide" data-act="emailpdf" data-id="${esc(id)}">${ICON.share}Email ${esc(email ? first : 'the customer')} with PDF</button>
+      <p class="hint">Saves the PDF and opens a new email${email ? ` to ${esc(email)}` : ''} with the subject and message filled in. Drag the PDF from Downloads into the email.</p>` : ''}
+      ${canSend() ? `<button class="btn ${isPhone() ? 'p ' : ''}big wide" data-act="sendinv" data-id="${esc(id)}">${ICON.share}Share PDF</button>
+      <p class="hint">Opens your share menu with the PDF attached. It can’t fill in the To line.</p>` : ''}
+      <div class="two">${email && (isPhone() || !canDL()) ? `<a class="btn big" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${body}">Email ${esc(first)}</a>` : ''}${tel ? `<a class="btn big" href="sms:${esc(tel)}?&body=${body}">Text ${esc(first)}</a>` : ''}</div>
       ${email || tel ? `<p class="hint">Email and Text don’t attach the PDF.</p>` : ''}
       <div class="acts">${canDL() ? `<button class="btn" data-act="pdfinv" data-id="${esc(id)}">Download PDF</button>` : ''}<button class="btn" data-act="copyinv" data-id="${esc(id)}">Copy as Text</button></div>
       <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
@@ -4326,6 +4328,13 @@ const A = {
     refreshSheet(); toast(`Added ${plural(n, 'item')} to ${locName(loc)}.`);
   },
   delinv: el => { const v = invById(el.dataset.id); if (!v || !isQuote(v)) return; if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
+  emailpdf: el => {
+    const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
+    if (isQuote(v) && !v.qSent) { v.qSent = today(); logInv(v, 'Estimate sent'); put('invoices', v); }
+    A.pdfinv(el);
+    const href = `mailto:${encodeURIComponent(cust.email || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(invSubject(v))}&body=${encodeURIComponent(invMessage(v))}`;
+    setTimeout(() => { location.href = href; toast('PDF saved to Downloads. Drag it into the email.'); }, 900);
+  },
   pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'summary'}.pdf`); },
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
@@ -4964,6 +4973,8 @@ const PUSH = { state: '' };
 const pushIsOff = () => { try { return localStorage.getItem('rp-push-off') === '1'; } catch (e) { return false; } };
 const pushOnNow = () => pushReady() && Notification.permission === 'granted' && !pushIsOff();
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+/* Phones and tablets get the share menu. On a computer the share menu can't fill in the To or Subject, so Send uses email instead. */
+const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 /* Contact Picker: ask only for fields this phone supports, or select() refuses the whole request. */
 const PICKER = () => 'contacts' in navigator && !!navigator.contacts.select;
 let PICK_PROPS = ['name', 'tel', 'email'];
