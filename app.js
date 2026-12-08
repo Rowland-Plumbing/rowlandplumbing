@@ -3836,7 +3836,8 @@ const paintAuth = () => { if (AUTH.show) { const em = $('#authemail'); if (em) A
 
 /* ================= team and invites ================= */
 const team = () => Array.isArray(S.cfg.team) ? S.cfg.team : [];
-const SITE_URL = 'https://solomonrowland.github.io/rowlandplumbing/';
+/* The app's own address: wherever it is running, so a new domain needs no code change. */
+const SITE_URL = /^https:$/.test(location.protocol) && !window.claude ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://app.rowlandplumbing.com/';
 const inviteLink = m => `${window.claude || !/^https?:$/.test(location.protocol) ? SITE_URL : location.origin + location.pathname}?invite=${encodeURIComponent(m.code)}&n=${encodeURIComponent(m.name)}&r=${encodeURIComponent(roleOf(m))}`;
 const inviteMsg = m => `Hi ${m.name.split(/\s+/)[0]}, ${(S.cfg.owner || '').split(/\s+/)[0] || 'we'} added you to RP Management for ${S.cfg.company} as ${roleOf(m)}. Open this link to set up your account: ${inviteLink(m)}`;
 function teamBox() {

@@ -31,7 +31,7 @@ Never send anyone the Square login, the access token or the signature key. They 
 
 ## Part C: The app (Mike, on the website)
 
-10. Open https://solomonrowland.github.io/rowlandplumbing/ and sign in.
+10. Open https://app.rowlandplumbing.com/ and sign in.
 11. Tap the gear. In **Ways Customers Can Pay**, card 1 is **Card, through Square**. Tap **Check Square Connection**. It should say "Connected to Square".
 12. Square is the only card option, so there is no link to paste.
 

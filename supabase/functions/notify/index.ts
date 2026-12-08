@@ -54,7 +54,7 @@ function setup() {
   if (ready) return;
   const pub = env('VAPID_PUBLIC_KEY'), priv = env('VAPID_PRIVATE_KEY');
   if (!pub || !priv) throw new Error('VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are missing in Supabase secrets');
-  webpush.setVapidDetails(env('VAPID_SUBJECT') || 'https://solomonrowland.github.io/rowlandplumbing/', pub, priv);
+  webpush.setVapidDetails(env('VAPID_SUBJECT') || 'https://app.rowlandplumbing.com/', pub, priv);
   ready = true;
 }
 async function send(db: any, subs: Sub[], msg: Msg, pref?: string) {
