@@ -4047,6 +4047,34 @@ const applyTheme = () => { const t = themePref(); if (t === 'auto') delete docum
 const viewPref = () => { try { return localStorage.getItem('rp-view') || ''; } catch (e) { return ''; } };
 const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
+/* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
+const CHANGES = [
+  ['2026-12-08', ['Share page: Email, Text, Download and More', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
+];
+const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
+const verLabel = id => { if (!/^\d{12}$/.test(id)) return 'Local copy'; const d = new Date(+id.slice(0, 4), +id.slice(4, 6) - 1, +id.slice(6, 8), +id.slice(8, 10), +id.slice(10, 12)); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+const VER = { latest: '', checking: false };
+async function checkVer() {
+  if (VER.checking) return; VER.checking = true; refreshSheet();
+  try { const t = await (await fetch('index.html?check=' + Date.now(), { cache: 'no-store' })).text(); VER.latest = (/app\.js\?v=(\d{12})/.exec(t) || [])[1] || ''; } catch (e) { VER.latest = ''; }
+  VER.checking = false; refreshSheet();
+}
+function appVerSheet() {
+  VER.latest = ''; setTimeout(checkVer, 0);
+  openSheet(() => {
+    const cur = appVerId(), newer = VER.latest && cur && VER.latest > cur;
+    const status = VER.checking ? 'Checking for a newer version…' : newer ? `<b>A newer version is ready</b> (${esc(VER.latest)}). Tap Update App.` : VER.latest ? 'You have the newest version.' : '';
+    return sheetHead('App Version') + `<div class="sb">
+      <div class="box"><h3>RP Management</h3><p class="hint">Version ${esc(cur || 'local')}, from ${esc(verLabel(cur))}.</p>
+        <p class="hint">${status}</p>
+        <div class="acts"><button class="btn p big wide" data-act="reloadapp">Update App</button></div></div>
+      <h3 class="subh">Recent Changes</h3>
+      ${CHANGES.map(([d, items]) => `<div class="box"><h3>${esc(fmtLong(d))}</h3><ul class="chg">${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>`).join('')}
+      <p class="hint">Tip: in the Home Screen app, pull down from the top of any page to update.</p>
+    </div>`;
+  }, { live: true, tag: 'appver' });
+}
 /* Update App: check for a new version, clear the saved copy and reload. Also runs on pull down from the top of a page. */
 const appVer = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return 'version ' + ((v.split('v=')[1] || '').slice(0, 12) || 'local'); };
 async function updateApp() {
@@ -4079,7 +4107,7 @@ function settings() {
     <div class="list">
       ${setRow('setacct', '👤', 'Account', esc(m.name || 'Your name') + ' · ' + esc(roleOf(m)))}
       ${setRow('setlook', '🎨', 'Appearance', (SIMPLE() ? 'Simple' : 'Detailed') + ' view · ' + (THEMES.find(t => t[0] === themePref()) || THEMES[0])[1] + ' theme')}
-      ${setRow('reloadapp', '🔄', 'Update App', 'Get the newest version · ' + esc(appVer()))}
+      ${setRow('appver', '🔄', 'App Version', esc((appVerId() || 'local') + ' · ' + verLabel(appVerId())) + ' · Update App')}
       ${SB.client && !window.claude ? setRow('pushsheet', '🔔', 'Notifications', pushOnNow() ? 'On for this phone' : 'Off for this phone') : ''}
     </div>
     ${owner ? `<h3 class="subh">Business</h3><div class="list">
@@ -4421,7 +4449,7 @@ const A = {
   toggle: el => el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true'),
   loctype: el => { $$('[data-act=loctype]').forEach(b => b.setAttribute('aria-pressed', b === el)); $('#ltype').value = el.dataset.k; },
   uselocal: () => startLocal(),
-  reloadapp: () => updateApp(),
+  reloadapp: () => updateApp(), appver: () => appVerSheet(),
 
   qty: el => { const i = itemById(el.dataset.id); if (!i) return; i.qty = Math.max(0, round(num(i.qty) + num(el.dataset.d))); put('items', i); render(); },
   addtask: el => {
