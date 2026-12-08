@@ -4287,7 +4287,7 @@ function setAbout() {
   const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : '';
   openSheet(() => sheetHead('About and Help') + `<div class="sb">
     <div class="box"><h3>Saving</h3><p class="hint">${mode === 'cloud' && !readOnly ? (cloudFresh ? '<b>Saving online: yes.</b> Changes show up on every phone.' : 'Connecting…') : `<b>Saving online: NO.</b> ${esc(SYNC_ERR || (readOnly ? 'Connection lost.' : 'Not connected.'))}`}</p>
-      <div class="acts"><button type="button" class="btn" data-act="reloadapp">Reload the App</button></div></div>
+      <div class="acts"><button type="button" class="btn" data-act="reloadapp">Update App</button></div></div>
     <div class="box"><h3>Put it on your Home Screen</h3><p class="hint">In Safari, tap Share, then Add to Home Screen. It opens like an app, works with no signal, and can send notifications.</p></div>
     <div class="box"><h3>RP Management</h3><p class="hint">Built for ${esc(S.cfg.company || 'Rowland Plumbing')}. Version ${esc((v.split('v=')[1] || '').slice(0, 12) || 'local')}. Questions or problems: tell Solomon.</p></div>
   </div>`, { tag: 'about' });
@@ -4358,7 +4358,6 @@ const A = {
     logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
   },
   voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
-  sendinv: el => { const v = invById(el.dataset.id); if (!v) return; if (isQuote(v) && !v.qSent) { v.qSent = today(); logInv(v, 'Estimate sent'); put('invoices', v); } const j = jobById(v.jobId) || {}; sendFile(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`, invMessage(v), invSubject(v)); },
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
   delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
@@ -4447,7 +4446,6 @@ const A = {
   archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
   restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportSheet(el.dataset.id),
-  pdfreport: el => { const j = jobById(el.dataset.id); if (j) download(el, () => reportPDF(j), `Rowland-Plumbing-report-${j.customer || j.title}.pdf`); },
   sharereport: el => shareDoc('rep:' + el.dataset.id),
   copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j), 'Report copied.'); },
   photo: el => photoSheet(el.dataset.id, el.dataset.p),
@@ -4528,7 +4526,6 @@ const A = {
   },
   docdl: el => { const d = docOf(el.dataset.doc); if (d) download(el, d.build, d.file); },
   docmore: el => { const d = docOf(el.dataset.doc); if (!d) return; if (!canSend()) return d.copy(); d.sent('shared'); sendFile(el, d.build, d.file, d.msg, d.subject); },
-  pdfinv: el => { const v = invById(el.dataset.id); if (!v) return; const j = jobById(v.jobId) || {}; download(el, () => invoicePDF(v), `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'summary'}.pdf`); },
   copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
