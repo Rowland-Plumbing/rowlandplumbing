@@ -531,6 +531,7 @@ function render() {
   oneInventory();
   if (AUTH.show && !$('#authform')) paintAuth();
   S.jobs.forEach(jobAuto);
+  custNoSweep();
   const drafts = S.invoices.filter(v => v.status === 'draft');
   if (drafts.length && mode !== 'loading' && !readOnly) setTimeout(() => drafts.forEach(v => { v.status = 'unpaid'; if (!v.num) v.num = nextNum(false); v.sentOn = v.sentOn || today(); put('invoices', v); }), 0);
   drafts.forEach(v => { v.status = 'unpaid'; });
@@ -2368,6 +2369,21 @@ async function copyText(text, done) {
 /* Saved customers, plus a stand-in for each name that so far only exists on a job. Nothing is written until one is edited. */
 const nameKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const realCust = id => S.customers.find(c => c.id === id);
+/* Customer number: a short readable number (C-1001) on each customer, oldest first. Shown on the record and in exports,
+   so two customers with the same name are never mixed up. The hidden id still links jobs and invoices. */
+const custNoOf = id => ((id && realCust(id)) || {}).no || '';
+const jobCustNo = j => custNoOf(j && j.customerId);
+function custNoSweep() {
+  if (!isStaff() || readOnly || mode === 'loading' || (mode === 'cloud' && !cloudFresh)) return;
+  const need = S.customers.filter(c => !c.no); if (!need.length) return;
+  let n = Math.max(1000, ...S.customers.map(c => +(/^C-(\d+)$/.exec(c.no || '') || [])[1] || 0));
+  need.sort((a, b) => (a.ts || 0) - (b.ts || 0)).forEach(c => { c.no = 'C-' + (++n); put('customers', c); });
+}
+/* QuickBooks matches customers by name: when two customers share a name, add the number so they stay separate. */
+function qbCustName(name, no) {
+  const k = nameKey(name), dup = k && S.customers.filter(c => nameKey(c.name) === k).length > 1;
+  return qbName(dup && no ? `${name} (${no})` : name);
+}
 const linked = j => !!(j.customerId && realCust(j.customerId));
 function allCustomers() {
   const keys = new Set(S.customers.map(c => nameKey(c.name))), virt = new Map();
@@ -2429,6 +2445,7 @@ function custSheet(id) {
       ${v ? `<span class="rt num"><b>${usd0(invTotals(v).total)}</b><span class="s">${INV_STATUS[invState(v)]}</span></span>` : ''}</button>`;
   };
   return sheetHead('<span data-no-tc>' + esc(c.name) + '</span>') + `<div class="sb">
+    ${c.no ? `<p class="hint">Customer No. <b>${esc(c.no)}</b></p>` : ''}
     <div class="acts"><span class="pill big ${s.unpaid ? 'unpaid' : 'paid'}">${s.unpaid ? 'Owes ' + usd0(s.unpaid) : s.jobs.length ? 'All Paid' : 'New Customer'}</span><span class="grow"></span><button class="btn" data-act="editcust" data-id="${esc(c.id)}">Edit</button></div>
     <div class="box ctile">
       <div><b style="font-size:17px">${esc(c.name)}</b>${c.phone ? `<div class="hint">${esc(fmtPhone(c.phone) || c.phone)}</div>` : ''}${c.email ? `<div class="hint">${esc(c.email)}</div>` : ''}${!c.phone && !c.email ? '<div class="hint">No phone or email yet</div>' : ''}${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
@@ -2903,14 +2920,14 @@ function repRange() { if (REP.period !== 'custom') [REP.from, REP.to] = periodRa
 const repLabel = () => REP.period === 'all' ? 'All time' : `${fmtLong(repRange()[0])} to ${fmtLong(repRange()[1])}`;
 const r2 = n => Math.round(num(n) * 100) / 100;
 function taxData() {
-  const [a, b] = repRange(), inR = s => !!s && dayOf(s) >= a && dayOf(s) <= b, cName = v => (jobById(v.jobId) || {}).customer || 'No customer';
+  const [a, b] = repRange(), inR = s => !!s && dayOf(s) >= a && dayOf(s) <= b, cName = v => (jobById(v.jobId) || {}).customer || 'No customer', cNo = v => jobCustNo(jobById(v.jobId));
   const real = S.invoices.filter(v => !isQuote(v));
   const invs = real.filter(v => inR(v.date)).sort((x, y) => (x.date || '').localeCompare(y.date || '') || String(x.num).localeCompare(String(y.num), 'en', { numeric: true }));
   const live = invs.filter(v => v.status !== 'void');
   const payments = [];
   real.filter(v => v.status !== 'void').forEach(v => {
-    (v.payments || []).forEach(p => { if (inR(p.date)) payments.push({ date: p.date, num: numTxt(v.num || ''), customer: cName(v), method: p.method || 'Other', note: p.note || '', amount: num(p.amount) }); });
-    if (v.status === 'paid' && !(v.payments || []).length && inR(v.paidOn || v.date)) payments.push({ date: v.paidOn || v.date, num: numTxt(v.num || ''), customer: cName(v), method: 'Not recorded', note: '', amount: invTotals(v).total });
+    (v.payments || []).forEach(p => { if (inR(p.date)) payments.push({ date: p.date, num: numTxt(v.num || ''), customer: cName(v), custNo: cNo(v), method: p.method || 'Other', note: p.note || '', amount: num(p.amount) }); });
+    if (v.status === 'paid' && !(v.payments || []).length && inR(v.paidOn || v.date)) payments.push({ date: v.paidOn || v.date, num: numTxt(v.num || ''), customer: cName(v), custNo: cNo(v), method: 'Not recorded', note: '', amount: invTotals(v).total });
   });
   payments.sort((x, y) => x.date.localeCompare(y.date));
   const expenses = [];
@@ -3069,7 +3086,7 @@ function qbInvoiceRows(list = qbInvoices()) {
   const rows = [];
   list.forEach(v => {
     const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
-    const head = [numTxt(v.num), qbName(j.customer || cust.name || 'Customer'), usDate(v.date), usDate(v.due || v.date), qbTerms(v), [j.title, v.notes].filter(Boolean).join('. ').replace(/\s+/g, ' ').slice(0, 1000)];
+    const head = [numTxt(v.num), qbCustName(j.customer || cust.name || 'Customer', cust.no), usDate(v.date), usDate(v.due || v.date), qbTerms(v), [j.title, v.notes].filter(Boolean).join('. ').replace(/\s+/g, ' ').slice(0, 1000)];
     qbLines(v).forEach(x => rows.push([...head, x.item, x.desc.slice(0, 4000), r2(x.qty), r2(x.rate), r2(x.amt), usDate(j.end || j.start || v.date)]));
   });
   return rows;
@@ -3101,9 +3118,9 @@ function qbSheets() {
   const d = taxData(), B = v => ({ v, b: true }), inv = qbInvoiceRows(qbInvoices(false));
   return [
     { name: 'Invoices for QuickBooks', widths: [10, 22, 12, 12, 13, 30, 20, 34, 11, 11, 11, 12], rows: [QB_HEAD.map(B), ...inv] },
-    { name: 'Payments', widths: [12, 10, 24, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, x.note, r2(x.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.collected), b: true }]] },
+    { name: 'Payments', widths: [12, 10, 24, 12, 14, 26, 12], rows: [['Date', 'Invoice', 'Customer', 'Customer No', 'Method', 'Note', 'Amount'].map(B), ...d.payments.map(x => [usDate(x.date), String(x.num), x.customer, x.custNo || '', x.method, x.note, r2(x.amount)]), [B('Total'), '', '', '', '', '', { v: r2(d.tot.collected), b: true }]] },
     { name: 'Payroll hours', widths: [22, 12, 12, 12, 13, 14, 12, 10, 12], rows: [PAY_HEAD.map(B), ...(isStaff() ? [...payrollRows(-1), ...payrollRows(0)] : []), [], ['Hours are after breaks. Overtime is time and a half past 40 hours in a Wednesday-to-Tuesday week. The current pay period is still adding up.']] },
-    { name: 'Customers', widths: [24, 14, 26, 16, 26, 14, 7, 9, 8, 30], rows: [QB_CUST_HEAD.map(B), ...qbCustomerRows()] },
+    { name: 'Customers', widths: [24, 14, 26, 16, 26, 14, 7, 9, 8, 30, 12], rows: [QB_CUST_HEAD.map(B), ...qbCustomerRows()] },
     { name: 'Material receipts', widths: [12, 20, 28, 24, 30, 12], rows: [['Date', 'Store', 'Job', 'Customer', 'Note', 'Amount'].map(B), ...d.expenses.map(e => [usDate(e.date), e.vendor, e.job, e.customer, e.note, r2(e.amount)]), [B('Total'), '', '', '', '', { v: r2(d.tot.expenses), b: true }]] },
     { name: 'Sales tax', widths: [14, 10, 14, 18, 18, 14], rows: (st => [['Month', 'Invoices', 'Gross sales', 'Exempt (labor, other)', 'Taxable (materials)', 'Tax collected'].map(B), ...st,
       [B('Total'), st.reduce((x, r) => x + r[1], 0), ...[2, 3, 4, 5].map(i => ({ v: r2(st.reduce((x, r) => x + r[i], 0)), b: true }))], [],
@@ -3111,7 +3128,7 @@ function qbSheets() {
   ];
 }
 /* Customers on this period's invoices, in QuickBooks Online's customer import layout. Import these before the invoices. */
-const QB_CUST_HEAD = ['Name', 'Company', 'Email', 'Phone', 'Street', 'City', 'State', 'ZIP', 'Country', 'Notes'];
+const QB_CUST_HEAD = ['Name', 'Company', 'Email', 'Phone', 'Street', 'City', 'State', 'ZIP', 'Country', 'Notes', 'Customer No'];
 function splitAddr(a) {
   const m = /^\s*(.+?),\s*([^,]+?),\s*([A-Za-z]{2})\.?\s*(\d{5}(?:-\d{4})?)?\s*$/.exec(a || '');
   return m ? [m[1], m[2], m[3].toUpperCase(), m[4] || ''] : [String(a || '').trim(), '', '', ''];
@@ -3120,7 +3137,7 @@ function qbCustomerRows() {
   const sent = new Set(S.invoices.filter(v => v.qbOn).map(v => nameKey((jobById(v.jobId) || {}).customer))), names = new Set(qbInvoices().map(v => nameKey((jobById(v.jobId) || {}).customer)).filter(k => k && !(QB.onlyNew && sent.has(k)))), out = [];
   allCustomers().filter(c => names.has(nameKey(c.name))).forEach(c => {
     const j = custJobs(c)[0] || {}, addr = c.address || j.address || '';
-    out.push([qbName(c.name), '', c.email || '', c.phone || j.phone || '', ...splitAddr(addr), 'USA', (c.notes || '').replace(/\s+/g, ' ').slice(0, 2000)]);
+    out.push([qbCustName(c.name, c.no), '', c.email || '', c.phone || j.phone || '', ...splitAddr(addr), 'USA', (c.notes || '').replace(/\s+/g, ' ').slice(0, 2000), c.no || '']);
   });
   return out;
 }
@@ -4107,7 +4124,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4478,10 +4495,10 @@ const A = {
   delequip: el => { if (!sure(el, 'Tap again to delete')) return; drop('equip', el.dataset.id); back(); toast('Equipment removed.'); },
   qbcust: el => download(el, async () => csvBlob([QB_CUST_HEAD, ...qbCustomerRows()]), `QuickBooks-customers-${repLabel()}.csv`),
   qbcsv: el => { let f; try { f = qbInvoiceFile(); } catch (e) { toast(e.message); return; } download(el, async () => f.blob, `QuickBooks-invoices-${repLabel()}.${f.zip ? 'zip' : 'csv'}`).then(() => refreshSheet()); },
-  invsum: el => download(el, async () => { const d = taxData(), t = d.tot; return csvBlob([['Invoice No', 'Date', 'Due', 'Customer', 'Job', 'Status', 'Labor', 'Materials', 'Other charges', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'],
-    ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [numTxt(v.num || ''), usDate(v.date), usDate(v.due), j.customer || '', j.title || '', INV_STATUS[invState(v)] || v.status, ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
-    ['Total', '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(r2)]]); }, `Invoice-totals-${repLabel()}.csv`),
-  qbpaid: el => download(el, async () => csvBlob([['Date', 'Invoice No', 'Customer', 'Method', 'Amount', 'Note'], ...taxData().payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, r2(x.amount), x.note])]), `Payments-received-${repLabel()}.csv`),
+  invsum: el => download(el, async () => { const d = taxData(), t = d.tot; return csvBlob([['Invoice No', 'Date', 'Due', 'Customer', 'Customer No', 'Job', 'Status', 'Labor', 'Materials', 'Other charges', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'],
+    ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [numTxt(v.num || ''), usDate(v.date), usDate(v.due), j.customer || '', jobCustNo(j), j.title || '', INV_STATUS[invState(v)] || v.status, ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
+    ['Total', '', '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(r2)]]); }, `Invoice-totals-${repLabel()}.csv`),
+  qbpaid: el => download(el, async () => csvBlob([['Date', 'Invoice No', 'Customer', 'Customer No', 'Method', 'Amount', 'Note'], ...taxData().payments.map(x => [usDate(x.date), String(x.num), x.customer, x.custNo || '', x.method, r2(x.amount), x.note])]), `Payments-received-${repLabel()}.csv`),
   paycsv: el => { if (!isStaff()) return; const o = +el.dataset.k, per = payPeriod(o); download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(o).filter(r => num(r[6]) > 0)]), `Payroll-${ymd(per.start)}-to-${ymd(per.end)}.csv`); },
   qbpay: el => { if (isStaff()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
