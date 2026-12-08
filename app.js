@@ -159,6 +159,7 @@ function write(path, data) {
   syncLabel(); pump();
 }
 function pump() {
+  if (typeof NET !== 'undefined' && NET.off && navigator.onLine === false) return;
   for (const path of PEND.keys()) { if (FLYING.size >= 4) break; if (!FLYING.has(path)) send(path); }
 }
 async function send(path) {
@@ -170,6 +171,8 @@ async function send(path) {
     catch (e) { const code = e && e.code; lastErr = (e && (e.message || code)) || ''; if (FATAL.includes(code)) fatal = code; else await sleep(500 * (i + 1) + Math.random() * 400); }
   }
   FLYING.delete(path);
+  if (!ok && !fatal && netErr(lastErr)) { netDown(); syncLabel(); if (NET.tries === 0) { NET.tries = 1; setTimeout(netRetry, 8000); } return; }
+  if (ok && NET.off && navigator.onLine !== false) netUp();
   if (PEND.get(path) === data) PEND.delete(path);
   if (fatal === 'quota_exceeded') toast('Storage is full. Delete old records to make room.');
   else if (fatal && canWrite !== true) { setReadOnly(); return; }
@@ -433,7 +436,8 @@ const TICK_MS = 650;
 function syncLabel() {
   let text = '', cls = '';
   if (mode === 'cloud') {
-    if (PEND.size) { text = 'Saving…'; cls = 'busy'; }
+    if (typeof NET !== 'undefined' && NET.off) { text = PEND.size ? 'Offline · not saved' : 'Offline'; cls = 'off'; }
+    else if (PEND.size) { text = 'Saving…'; cls = 'busy'; }
     else if (readOnly) text = 'View only';
     else if (cloudFresh) { text = 'Synced'; cls = 'ok'; }
     else { text = 'Offline copy'; cls = 'busy'; }
@@ -521,6 +525,7 @@ function render() {
   document.body.classList.toggle('clerk', isClerk());
   if (SQ_BACK) setTimeout(sqReturn, 0);
   if (!PDFL.cleaned && mode === 'cloud' && cloudFresh && canLink()) { PDFL.cleaned = true; setTimeout(cleanPdfs, 4000); }
+  if (!ARCH.pruned && isStaff() && !readOnly && mode === 'cloud' && cloudFresh) { ARCH.pruned = true; setTimeout(pruneOld, 6000); }
   if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); }
   if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
@@ -4134,7 +4139,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4205,6 +4210,7 @@ function settings() {
     </div>
     <div class="list" style="margin-top:12px">
       ${setRow('setdata', '🗄️', 'Data', 'Backup, restore, archive, clear')}
+      ${setRow('usage', '📊', 'Data Usage', 'How much is stored and how long it’s kept')}
     </div>` : ''}
     <div class="list" style="margin-top:12px">${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
     ${SB.client && SB.session ? '<div class="acts end"><button type="button" class="btn" data-act="signout">Sign Out</button></div>' : ''}
@@ -4375,7 +4381,7 @@ function setAbout() {
   openSheet(() => sheetHead('About and Help') + `<div class="sb">
     <div class="box"><h3>Saving</h3><p class="hint">${mode === 'cloud' && !readOnly ? (cloudFresh ? '<b>Saving online: yes.</b> Changes show up on every phone.' : 'Connecting…') : `<b>Saving online: NO.</b> ${esc(SYNC_ERR || (readOnly ? 'Connection lost.' : 'Not connected.'))}`}</p>
       <div class="acts"><button type="button" class="btn" data-act="reloadapp">Update App</button></div></div>
-    <div class="box"><h3>Put it on your Home Screen</h3><p class="hint">In Safari, tap Share, then Add to Home Screen. It opens like an app, works with no signal, and can send notifications.</p></div>
+    <div class="box"><h3>Put it on your Home Screen</h3><p class="hint"><b>iPhone:</b> in Safari, tap Share, then Add to Home Screen.<br><b>Android:</b> in Chrome, tap the ⋮ menu, then <b>Add to Home screen</b> or <b>Install app</b>.<br>It opens like an app, works with no signal, and can send notifications.</p></div>
     <div class="box"><h3>RP Management</h3><p class="hint">Built for ${esc(S.cfg.company || 'Rowland Plumbing')}. Version ${esc((v.split('v=')[1] || '').slice(0, 12) || 'local')}. Questions or problems: tell Solomon.</p></div>
   </div>`, { tag: 'about' });
 }
@@ -5252,6 +5258,7 @@ const PUSH = { state: '' };
 const pushIsOff = () => { try { return localStorage.getItem('rp-push-off') === '1'; } catch (e) { return false; } };
 const pushOnNow = () => pushReady() && Notification.permission === 'granted' && !pushIsOff();
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isAndroid = () => /Android/i.test(navigator.userAgent);
 /* Phones and tablets get the share menu. On a computer the share menu can't fill in the To or Subject, so Send uses email instead. */
 const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 /* Contact Picker: ask only for fields this phone supports, or select() refuses the whole request. */
@@ -5275,7 +5282,7 @@ function pushSheet() {
     const box = (k, label, sub, show = true) => show ? `<label class="nprow"><input type="checkbox" data-change="pushpref" data-k="${k}"${p[k] ? ' checked' : ''}><span class="grow"><span class="t">${label}</span><span class="s">${sub}</span></span></label>` : '';
     return sheetHead('Notifications') + `<div class="sb">
       ${step}
-      <div class="box"><h3>This phone</h3><p class="hint">${granted ? '<b>On.</b> Alerts come to this phone. To turn them off, open iPhone Settings, then Notifications, then RP Management, and turn off Allow Notifications. Or uncheck what you don’t want below.' : denied ? '<b>Blocked.</b> Open iPhone Settings, then Notifications, then RP Management, and turn on Allow Notifications.' : !pushReady() ? (isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.') : 'Off.'}</p>
+      <div class="box"><h3>This phone</h3><p class="hint">${granted ? '<b>On.</b> Alerts come to this phone. ' + (isAndroid() ? 'To turn them off, open the phone’s Settings, then Apps, then RP Management (or Chrome), then Notifications.' : 'To turn them off, open iPhone Settings, then Notifications, then RP Management, and turn off Allow Notifications.') + ' Or uncheck what you don’t want below.' : denied ? '<b>Blocked.</b> ' + (isAndroid() ? 'Open the phone’s Settings, then Apps, then RP Management (or Chrome), then Notifications, and allow them. Or tap the lock icon next to the address in Chrome, then Permissions, then Notifications.' : 'Open iPhone Settings, then Notifications, then RP Management, and turn on Allow Notifications.') : !pushReady() ? (isIOS() ? 'Add the app to your Home Screen first, then open it from there.' : 'This browser can’t show notifications.') : 'Off.'}</p>
         <div class="acts">${granted ? '<button class="btn" data-act="pushtest">Send a Test</button>' : pushReady() && !denied ? '<button class="btn p" data-act="pushon">Turn On</button>' : ''}</div></div>
       <div class="box"><h3>What to send</h3><p class="hint">Check what you want alerts for on this phone.</p>
         <div class="nplist">
@@ -5450,6 +5457,131 @@ async function start() {
   readOnly = canWrite === false;
   startCloud(db);
 }
+/* ================= offline warning =================
+   When the phone loses service, a red card asks everyone to stop adding or changing things.
+   After OK it shrinks to a red OFFLINE bar until service returns. Changes made anyway wait and save when it's back. */
+const NET = { off: typeof navigator !== 'undefined' && navigator.onLine === false, seen: false, tries: 0 };
+const WARN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+function netPaint() {
+  let el = document.getElementById('netwarn');
+  document.body.classList.toggle('isoff', NET.off);
+  if (!NET.off) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'netwarn'; document.body.appendChild(el); }
+  el.className = NET.seen ? 'netbar' : 'netcard';
+  el.setAttribute('role', NET.seen ? 'status' : 'alertdialog');
+  el.innerHTML = NET.seen
+    ? `<span class="netic">${WARN_SVG}</span><b>OFFLINE</b><span class="grow">Don’t add or change anything.</span><button type="button" class="link" data-act="netinfo">Why?</button>`
+    : `<div class="netbox"><div class="netic big">${WARN_SVG}</div><h2>You’re Offline</h2><p><b>This phone lost its connection.</b> Please don’t add or change anything (jobs, invoices, payments, inventory or time) until service is back.</p><p class="hint">Changes made now may not save. This warning clears by itself when you’re back online.</p><button type="button" class="btn p wide" data-act="netok">OK, Got It</button></div>`;
+}
+function netDown() { if (NET.off) return; NET.off = true; NET.seen = false; netPaint(); syncLabel(); }
+function netUp() {
+  if (!NET.off) return;
+  NET.off = false; NET.tries = 0; netPaint(); syncLabel();
+  toast(PEND.size ? 'Back online. Saving your changes now.' : 'Back online. Changes save again.');
+  pump();
+}
+window.addEventListener('offline', netDown);
+window.addEventListener('online', netUp);
+/* A save that fails on the network also counts as offline, even when the phone still shows bars. */
+const netErr = msg => (typeof navigator !== 'undefined' && navigator.onLine === false) || /network|fetch|load failed|timed? ?out|offline|connection/i.test(msg || '');
+function netRetry() {
+  if (!NET.off) return;
+  if (navigator.onLine === false) { setTimeout(netRetry, 10000); return; }
+  NET.tries++; pump();
+  setTimeout(netRetry, Math.min(60000, 8000 * NET.tries));
+}
+Object.assign(A, {
+  netok: () => { NET.seen = true; netPaint(); },
+  netinfo: () => { NET.seen = false; netPaint(); }
+});
+if (NET.off) setTimeout(netPaint, 0);
+
+/* ================= data usage and clean-up =================
+   Estimates how much the app stores, by how recently it was added, against Supabase Free's limits.
+   Old shopping-cart history and finished tasks are cleared automatically. */
+const FREE_DB = 500 * 1024 * 1024, FREE_FILES = 1024 * 1024 * 1024, PHOTO_EST = 150 * 1024, DB_OVERHEAD = 1.6;
+const USAGE = { photos: null, pdf: null, busy: false };
+const recTs = r => num(r && r.ts) || (r && r.date ? +new Date(r.date + 'T12:00:00') : 0);
+const fmtMB = b => b < 1024 * 1024 ? (b / 1024 < 1 ? '<1 KB' : Math.round(b / 1024) + ' KB') : (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + ' MB';
+const USAGE_GROUPS = [['Jobs', ['jobs']], ['Estimates and invoices', ['invoices']], ['Customers', ['customers']], ['Time cards', ['punches']], ['Inventory and cart', ['items', 'buys', 'locs', 'equip']], ['Tasks', ['todos']], ['Services, team and settings', ['flat', 'profiles']]];
+function usageRows() {
+  const now = Date.now(), M = 30.44 * 864e5, periods = [['Last month', 1], ['Last 3 months', 3], ['Last 6 months', 6], ['Last 12 months', 12], ['Everything', 0]];
+  const all = [];
+  COLS.forEach(c => (Array.isArray(S[c]) ? S[c] : []).forEach(r => all.push({ c, ts: recTs(r), b: JSON.stringify(r).length })));
+  all.push({ c: 'cfg', ts: 0, b: JSON.stringify(S.cfg || {}).length });
+  const ph = USAGE.photos || [];
+  const rows = periods.map(([l, m]) => {
+    const since = m ? now - m * M : -Infinity, recs = all.filter(x => x.ts >= since), pics = ph.filter(p => p.ts >= since);
+    const db = recs.reduce((a, x) => a + x.b, 0) * DB_OVERHEAD + pics.length * PHOTO_EST;
+    return { l, n: recs.length, pics: pics.length, db };
+  });
+  const groups = USAGE_GROUPS.map(([l, cs]) => { const r = all.filter(x => cs.includes(x.c)); return [l, r.length, r.reduce((a, x) => a + x.b, 0) * DB_OVERHEAD]; });
+  if (ph.length) groups.push(['Job photos', ph.length, ph.length * PHOTO_EST]);
+  return { rows, groups, total: rows[rows.length - 1].db };
+}
+async function usageLoad() {
+  if (USAGE.busy || !(SB.client && mode === 'cloud')) return;
+  USAGE.busy = true;
+  try {
+    const out = []; let from = 0;
+    for (;;) {
+      const { data, error } = await SB.client.from('docs').select('path').like('col', 'jobs/%/photos').range(from, from + 999);
+      if (error) throw error;
+      data.forEach(r => { const j = jobById(r.path.split('/')[1]); out.push({ ts: j ? recTs(j) : 0 }); });
+      if (data.length < 1000) break; from += 1000;
+    }
+    USAGE.photos = out;
+  } catch (e) { console.log('RP usage photos:', e); if (!USAGE.photos) USAGE.photos = []; }
+  try {
+    const { data } = await SB.client.storage.from('invoices').list('', { limit: 1000 });
+    let b = 0, n = 0;
+    for (const f of data || []) {
+      if (f.metadata && f.metadata.size) { b += f.metadata.size; n++; continue; }
+      const { data: sub } = await SB.client.storage.from('invoices').list(f.name, { limit: 1000 });
+      (sub || []).forEach(x => { if (x.metadata && x.metadata.size) { b += x.metadata.size; n++; } });
+    }
+    USAGE.pdf = { b, n };
+  } catch (e) { USAGE.pdf = USAGE.pdf || { b: 0, n: 0 }; }
+  USAGE.busy = false; refreshSheet();
+}
+function usageSheet() {
+  if (USAGE.photos === null && SB.client && mode === 'cloud') setTimeout(usageLoad, 0);
+  openSheet(() => {
+    const u = usageRows(), pct = Math.max(0.1, u.total / FREE_DB * 100), loading = USAGE.photos === null && SB.client && mode === 'cloud';
+    return sheetHead('Data Usage') + `<div class="sb">
+    <div class="usehero"><div><b>${fmtMB(u.total)}</b><span>stored in the database, estimated</span></div><div><b>${pct < 1 ? '<1' : Math.round(pct)}%</b><span>of the Free plan’s 500 MB</span></div></div>
+    <div class="usebar" role="img" aria-label="${Math.round(pct)} percent used"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>
+    ${loading ? '<p class="hint">Counting photos…</p>' : ''}
+    <div class="box"><h3>Added Over Time</h3>
+      <table class="usetab"><thead><tr><th>Period</th><th>Records</th><th>Photos</th><th>Size</th></tr></thead><tbody>
+      ${u.rows.map(r => `<tr><td>${r.l}</td><td class="num">${r.n.toLocaleString('en-US')}</td><td class="num">${loading ? '…' : r.pics}</td><td class="num"><b>${fmtMB(r.db)}</b></td></tr>`).join('')}
+      </tbody></table>
+      <p class="hint">Based on when each record was created. “Everything” is what the app holds today, after any clean-up.</p></div>
+    <div class="box"><h3>What Takes the Space</h3>
+      <table class="usetab"><tbody>${u.groups.filter(g => g[1]).sort((a, b) => b[2] - a[2]).map(g => `<tr><td>${g[0]}</td><td class="num">${g[1].toLocaleString('en-US')}</td><td class="num"><b>${fmtMB(g[2])}</b></td></tr>`).join('')}</tbody></table></div>
+    <div class="box"><h3>File Storage</h3><p class="hint">Sent PDFs: ${USAGE.pdf ? `<b>${plural(USAGE.pdf.n, 'file')}, ${fmtMB(USAGE.pdf.b)}</b> of the Free plan’s 1 GB` : '…'}. They delete themselves a day after sending.</p></div>
+    <div class="box"><h3>How Long Data Is Kept</h3><ul class="keep">
+      <li><b>Sent PDF copies:</b> deleted after 1 day.</li>
+      <li><b>Shopping cart history:</b> cleared after 90 days.</li>
+      <li><b>Finished tasks:</b> cleared 6 months after they’re checked off.</li>
+      <li><b>Finished, paid jobs with their estimates, invoices and photos:</b> archived after 18 months. You download the archive first.</li>
+      <li><b>Unpaid invoices, customers, time cards and settings:</b> kept until you delete them.</li>
+    </ul><p class="hint">Sizes are estimates from the records on this device. The exact numbers are on the <a href="https://supabase.com/dashboard/project/nocsbsddrpklglxpuqjc/settings/billing/usage" target="_blank" rel="noopener">Supabase usage page</a>.</p></div>
+    </div>`; }, { live: true, tag: 'usage' });
+}
+/* Once a day on the owner's or office's device: clear cart history over 90 days and finished tasks over 6 months. */
+function pruneOld() {
+  if (readOnly || !isStaff()) return;
+  const day = today(); if (localStorage.getItem('rp-prune') === day) return;
+  try { localStorage.setItem('rp-prune', day); } catch (e) { /* fine */ }
+  const cartCut = addDays(-90), todoCut = addDays(-182);
+  let n = 0;
+  (Array.isArray(S.buys) ? S.buys : []).filter(b => !b.want && b.on && b.on < cartCut).forEach(b => { drop('buys', b.id); n++; });
+  todos().filter(t => t.done && t.doneOn && t.doneOn < todoCut && !/^backup-/.test(t.id || '')).forEach(t => { drop('todos', t.id); n++; });
+  todos().filter(t => t.done && t.doneOn && /^backup-/.test(t.id || '') && t.doneOn < addDays(-400)).forEach(t => { drop('todos', t.id); n++; });
+  if (n) console.log('RP cleared', n, 'old records');
+}
+Object.assign(A, { usage: () => isStaff() && usageSheet() });
 start();
 setTimeout(() => { if (canDL()) loadJsPDF().catch(() => {}); }, 2500);   // ready before the first Send tap
 }
