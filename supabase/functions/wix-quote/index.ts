@@ -51,7 +51,10 @@ Deno.serve(async req => {
   if (phone.length === 11 && phone[0] === '1') phone = phone.slice(1);
   if (phone.length === 10) phone = `(${phone.slice(0, 3)}) ${phone.slice(3, 6)}-${phone.slice(6)}`;
   const city = pick(list, k => k === 'city' || k.includes('city') || k === 'town' || k.includes('location')).slice(0, 60);
-  const note = pick(list, k => ['message', 'msg', 'comments', 'comment', 'details', 'description', 'howcanwehelp', 'notes', 'note', 'service'].includes(k)).slice(0, 2000);
+  const note = pick(list, k => ['message', 'msg', 'comments', 'comment', 'details', 'description', 'howcanwehelp', 'whatdoyouneedhelpwith', 'whatdoyouneed', 'notes', 'note', 'service'].includes(k) || k.includes('help') || k.includes('describe')).slice(0, 2000);
+  // Optional "Is this urgent?" or "Emergency?" field: yes, true, checked or urgent counts as urgent.
+  const urg = pick(list, k => k.includes('urgent') || k.includes('emergency'));
+  const urgent = /^(yes|y|true|1|on|checked|urgent|emergency)/i.test(urg);
   if (!name && !phone && !email) return json({ error: 'no name, phone or email found in what Wix sent' }, 422);
 
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -65,7 +68,7 @@ Deno.serve(async req => {
   const desc = note || 'Free quote request from the website.';
   const job = {
     id, ts: Date.now(), title: 'Free quote request', customer: name || 'Website visitor', phone, email, city, zip: '', address: city,
-    desc, want: '', urgent: false, status: 'request', start: '', end: '', source: 'web', via: 'wix', unread: true,
+    desc, want: '', urgent, status: 'request', start: '', end: '', source: 'web', via: 'wix', unread: true,
     reqAt: new Date().toISOString().slice(0, 19) + 'Z', tasks: [], mats: [], crew: []
   };
   const { error } = await db.from('docs').insert({ path: 'jobs/' + id, col: 'jobs', data: job });
