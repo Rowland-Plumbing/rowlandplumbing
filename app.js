@@ -220,14 +220,13 @@ function replaceAll(next) {
 }
 
 /* ================= derived data ================= */
-const JOB_STATUS = { request: 'New Request', open: 'Open', scheduled: 'Scheduled', cancelled: 'Cancelled', done: 'Completed' };
+const JOB_STATUS = { request: 'New Request', scheduled: 'Scheduled', cancelled: 'Cancelled', done: 'Completed' };
 const isLive = j => j.status !== 'done' && j.status !== 'cancelled';
-/* Open until a date is set, then Scheduled. Older statuses (In progress, On hold) fold into these. */
+/* Four statuses: New Request, Scheduled, Cancelled, Completed. The status picked is kept as is.
+   Older statuses fold in: In progress and On hold become Scheduled; Open becomes Scheduled with a date, New Request without. */
 function jobAuto(j) {
   if (j.status === 'active' || j.status === 'hold') j.status = 'scheduled';
-  if (!JOB_STATUS[j.status]) j.status = 'open';
-  if ((j.status === 'open' || j.status === 'request') && j.start) j.status = 'scheduled';
-  if (j.status === 'scheduled' && !j.start) j.status = 'open';
+  if (!JOB_STATUS[j.status]) j.status = j.start ? 'scheduled' : 'request';
   return j;
 }
 const INV_STATUS = { quote: 'Estimate', unpaid: 'Unpaid', paid: 'Paid', void: 'Voided' };
@@ -441,6 +440,7 @@ function syncLabel() {
 function keepFocus(root) {
   const a = document.activeElement;
   if (!a || !a.id || !root.contains(a)) return null;
+  if (a.tagName === 'SELECT' || /^(checkbox|radio|date|time|datetime-local|file)$/.test(a.type)) return null;   // refocusing these on iPhone reopens the picker, so a choice took two taps
   let sel = null; try { if (a.selectionStart != null) sel = [a.selectionStart, a.selectionEnd]; } catch (e) { /* not a text field */ }
   return { id: a.id, sel };
 }
@@ -587,7 +587,7 @@ function sqReturn() {
 function vHome() {
   const t = today();
   const open = S.jobs.filter(isLive);
-  const sched = open.filter(j => j.status === 'scheduled'), unsched = open.filter(j => j.status === 'open');
+  const sched = open.filter(j => j.status === 'scheduled' && j.start), unsched = open.filter(j => !j.start);
   const onToday = sched.filter(j => dayOf(j.start) <= t && dayOf(j.end || j.start) >= t);
   const upcoming = sched.filter(j => dayOf(j.end || j.start) >= t).sort(byStart).slice(0, 5);
   const unpaid = S.invoices.filter(v => v.status === 'unpaid'), overdue = unpaid.filter(isOverdue);
@@ -682,7 +682,7 @@ function bizCard() {
   </div>`;
 }
 
-const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.status === 'request'], unsched: ['Open', j => j.status === 'open'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'] };
+const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.status === 'request'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'] };
 /* Job summary used on Home and Jobs. Left: status, service, customer, address. Right: date and time, invoice number and status. */
 function invTag(j) {
   const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
@@ -713,7 +713,7 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'all';
   return `${pageHead('Jobs', `<button class="btn p" data-act="newjob">${ICON.plus}New Job</button>`)}
-  <div class="seg">${Object.entries(JOB_FILTERS).filter(([k, [, f]]) => k !== 'request' || S.jobs.some(f) || UI.jobFilter === k).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
+  <div class="seg">${Object.entries(JOB_FILTERS).filter(([k, [, f]]) => (k !== 'request' && k !== 'cancelled') || S.jobs.some(f) || UI.jobFilter === k).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
   <div class="jobs" id="joblist">${jobList()}</div>`;
 }
@@ -1036,7 +1036,7 @@ function pkChange(el) {
   else if (k === 'i') { p.i = v === '' || v === 'x' ? v : +v; p.z = pkItem(p) ? pkItem(p).sizes[0].z : ''; }
   else if (k === 'z') p.z = v;
   pkPaint(id);
-  const again = document.getElementById(el.id); if (again) again.focus({ preventScroll: true });
+  // No refocus here: on iPhone, focusing a dropdown right after a pick reopens it, so a choice took two taps.
   if ((k === 'i' || k === 'z') && p.onPick) p.onPick();
 }
 
@@ -1233,7 +1233,7 @@ const svcOptions = () => sortedFlat().map(f => [f.id, f.name]);
 const plusHrs = (start, hrs) => { const d = new Date(start); if (isNaN(d)) return ''; d.setMinutes(d.getMinutes() + Math.round(num(hrs) * 60)); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
 function jobForm(id, custId, day) {
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
-  const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'open', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
+  const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     ${ex ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select></div>`}
@@ -4282,7 +4282,7 @@ const A = {
 const C = {
   jobstatus: el => {
     const j = jobById(el.dataset.id); if (!j) return;
-    j.status = el.value; jobAuto(j); let msg = j.status !== el.value ? (el.value === 'scheduled' ? 'Add a start date to schedule this job. It stays Open for now.' : 'This job has a date, so it stays Scheduled. Clear the date to make it Open.') : `Status set to ${JOB_STATUS[j.status]}.`;
+    j.status = el.value; jobAuto(j); const msg = `Status set to ${JOB_STATUS[j.status]}.${j.status === 'scheduled' && !j.start ? ' Add a date with Edit.' : ''}`;
     if (j.status === 'done') j.doneOn = j.doneOn || today(); else delete j.doneOn;
     put('jobs', j); refreshSheet();
     if (j.status === 'done' && (j.mats || []).some(m => !m.used)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
@@ -4440,14 +4440,15 @@ const F = {
     openCust(c.id); toast('Customer saved.');
   },
   jobform: f => {
-    const ex = jobById(f.dataset.id), j = ex || { id: f.dataset.id, ts: Date.now(), tasks: [], mats: [] };
+    const ex = jobById(f.dataset.id), j = ex || { id: f.dataset.id, ts: Date.now(), tasks: [], mats: [] }, hadStart = ex ? ex.start : '';
     const svc = !ex && $('#jt') && S.flat.find(x => x.id === $('#jt').value), cust = $('#jcust').value.trim();
     const title = $('#jtitle').value.trim() || (svc ? svc.name : ex ? ex.title : cust ? `Service call, ${cust}` : 'Service call');
     let start = $('#jstart').value, end = $('#jend').value; if (start && end && end < start) end = start;
     if (start && !end) end = plusHrs(start, (svc && num(svc.hrs)) || 2);
     Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
     if (!ex && $('#jt') && $('#jt').value) applyTemplate(j, $('#jt').value);
-    if (!ex && !$('#jstat').dataset.touched) j.status = start ? 'scheduled' : 'open';
+    if (!$('#jstat').dataset.touched && j.status === 'request' && start && start !== hadStart) j.status = 'scheduled';   // adding a date schedules a request, unless the status was picked
+    if (!ex && !$('#jstat').dataset.touched && !start) j.status = 'request';
     if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
     linkCustomer(j, $('#jcid').value);
     const em = ($('#jemail') || {}).value ? $('#jemail').value.trim() : '', jc = j.customerId && S.customers.find(x => x.id === j.customerId);
