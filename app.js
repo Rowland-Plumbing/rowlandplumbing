@@ -798,7 +798,7 @@ function vInventory() {
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
   return `${pageHead('Directory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
-  <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l} <span class="c">${k === 'customers' ? allCustomers().length : k === 'services' ? S.flat.length : S.items.length}</span></button>`).join('')}</div>
+  <div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l}</button>`).join('')}</div>
   ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
 }
 function dirCustomers() {
