@@ -227,6 +227,7 @@ const isLive = j => j.status !== 'done' && j.status !== 'cancelled';
 function jobAuto(j) {
   if (j.status === 'active' || j.status === 'hold') j.status = 'scheduled';
   if (!JOB_STATUS[j.status]) j.status = j.start ? 'scheduled' : 'request';
+  if (j.status === 'scheduled' && !j.start) j.status = 'request';   // Scheduled needs a date
   return j;
 }
 const INV_STATUS = { quote: 'Estimate', unpaid: 'Unpaid', paid: 'Paid', void: 'Voided' };
@@ -1240,6 +1241,7 @@ function jobForm(id, custId, day) {
     ${jobCustHTML(j, ex, pre)}
     <div class="f"><label for="jaddr">Job Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"><span class="hint">Change it if the job is somewhere else.</span></div>
     <div class="f"><label for="jstart">Job Date</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave blank if it’s not scheduled yet.</span></div>
+    <label class="pon"><input type="checkbox" id="jurgent"${j.urgent ? ' checked' : ''}> Urgent</label>
     <details class="more" data-k="jobmore"${ex ? ' open' : ''}><summary>More details</summary><div>
       <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"></div>
       <div class="f"><label for="jdesc">What’s going on</label><textarea id="jdesc" placeholder="What’s wrong and what are we doing about it?">${esc(j.desc)}</textarea></div>
@@ -4282,7 +4284,8 @@ const A = {
 const C = {
   jobstatus: el => {
     const j = jobById(el.dataset.id); if (!j) return;
-    j.status = el.value; jobAuto(j); const msg = `Status set to ${JOB_STATUS[j.status]}.${j.status === 'scheduled' && !j.start ? ' Add a date with Edit.' : ''}`;
+    if (el.value === 'scheduled' && !j.start) { el.value = j.status; toast('Add a date first. Tap Edit to set one.'); return; }
+    j.status = el.value; jobAuto(j); const msg = `Status set to ${JOB_STATUS[j.status]}.`;
     if (j.status === 'done') j.doneOn = j.doneOn || today(); else delete j.doneOn;
     put('jobs', j); refreshSheet();
     if (j.status === 'done' && (j.mats || []).some(m => !m.used)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
@@ -4445,10 +4448,11 @@ const F = {
     const title = $('#jtitle').value.trim() || (svc ? svc.name : ex ? ex.title : cust ? `Service call, ${cust}` : 'Service call');
     let start = $('#jstart').value, end = $('#jend').value; if (start && end && end < start) end = start;
     if (start && !end) end = plusHrs(start, (svc && num(svc.hrs)) || 2);
-    Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
+    if ($('#jstat').value === 'scheduled' && !start && $('#jstat').dataset.touched) { toast('Add a start date to schedule this job.'); $('#jstart').focus(); return; }
+    Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, urgent: $('#jurgent').checked, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
     if (!ex && $('#jt') && $('#jt').value) applyTemplate(j, $('#jt').value);
     if (!$('#jstat').dataset.touched && j.status === 'request' && start && start !== hadStart) j.status = 'scheduled';   // adding a date schedules a request, unless the status was picked
-    if (!ex && !$('#jstat').dataset.touched && !start) j.status = 'request';
+    if (!start && j.status === 'scheduled') j.status = 'request';   // no date, not scheduled (date cleared, status not picked)
     if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
     linkCustomer(j, $('#jcid').value);
     const em = ($('#jemail') || {}).value ? $('#jemail').value.trim() : '', jc = j.customerId && S.customers.find(x => x.id === j.customerId);
