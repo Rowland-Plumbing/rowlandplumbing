@@ -4037,6 +4037,31 @@ const applyTheme = () => { const t = themePref(); if (t === 'auto') delete docum
 const viewPref = () => { try { return localStorage.getItem('rp-view') || ''; } catch (e) { return ''; } };
 const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
+/* Update App: check for a new version, clear the saved copy and reload. Also runs on pull down from the top of a page. */
+const appVer = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return 'version ' + ((v.split('v=')[1] || '').slice(0, 12) || 'local'); };
+async function updateApp() {
+  toast('Updating…');
+  try {
+    if ('serviceWorker' in navigator) { const r = await navigator.serviceWorker.getRegistration(); if (r) await Promise.race([r.update(), new Promise(ok => setTimeout(ok, 4000))]); }
+    if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
+  } catch (e) { /* reload anyway */ }
+  location.reload();
+}
+(function pullToRefresh() {
+  /* Only in the Home Screen app; Safari already has its own pull to refresh. */
+  const standalone = navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  if (!standalone || !('ontouchstart' in window)) return;
+  let y0 = null, pull = 0, ind = null;
+  const show = d => {
+    if (!ind) { ind = document.createElement('div'); ind.className = 'ptr'; ind.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>'; document.body.appendChild(ind); }
+    ind.style.transform = `translate(-50%, ${Math.min(d, 90) - 50}px) rotate(${d * 3}deg)`; ind.classList.toggle('go', d > 80);
+  };
+  document.addEventListener('touchstart', e => {
+    y0 = (window.scrollY <= 0 && !document.body.classList.contains('locked') && !e.target.closest('input,textarea,select,#scrim')) ? e.touches[0].clientY : null; pull = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => { if (y0 === null) return; pull = (e.touches[0].clientY - y0) * 0.5; if (pull > 5 && window.scrollY <= 0) show(pull); else if (ind) { ind.remove(); ind = null; } }, { passive: true });
+  document.addEventListener('touchend', () => { if (y0 === null) return; y0 = null; if (pull > 80) { show(90); ind.classList.add('spin'); updateApp(); } else if (ind) { ind.remove(); ind = null; } }, { passive: true });
+})();
 const setRow = (act, icon, title, sub) => `<button class="row setrow" data-act="${act}"><span class="grow"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
 function settings() {
   const owner = isOwner(), m = me();
@@ -4044,6 +4069,7 @@ function settings() {
     <div class="list">
       ${setRow('setacct', '👤', 'Account', esc(m.name || 'Your name') + ' · ' + esc(roleOf(m)))}
       ${setRow('setlook', '🎨', 'Appearance', (SIMPLE() ? 'Simple' : 'Detailed') + ' view · ' + (THEMES.find(t => t[0] === themePref()) || THEMES[0])[1] + ' theme')}
+      ${setRow('reloadapp', '🔄', 'Update App', 'Get the newest version · ' + esc(appVer()))}
       ${SB.client && !window.claude ? setRow('pushsheet', '🔔', 'Notifications', pushOnNow() ? 'On for this phone' : 'Off for this phone') : ''}
     </div>
     ${owner ? `<h3 class="subh">Business</h3><div class="list">
@@ -4385,7 +4411,7 @@ const A = {
   toggle: el => el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true'),
   loctype: el => { $$('[data-act=loctype]').forEach(b => b.setAttribute('aria-pressed', b === el)); $('#ltype').value = el.dataset.k; },
   uselocal: () => startLocal(),
-  reloadapp: () => location.reload(),
+  reloadapp: () => updateApp(),
 
   qty: el => { const i = itemById(el.dataset.id); if (!i) return; i.qty = Math.max(0, round(num(i.qty) + num(el.dataset.d))); put('items', i); render(); },
   addtask: el => {
