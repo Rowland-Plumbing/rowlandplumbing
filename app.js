@@ -817,12 +817,12 @@ function invList() {
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="income">Income</button>${isStaff() ? '<button class="btn" data-act="books">Taxes and Books</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="income">Income</button>${isStaff() ? '<button class="btn" data-act="taxreport">QuickBooks Export</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).filter(([k]) => k !== 'quote' || UI.invFilter === 'quote').map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="invq" type="search" placeholder="Search invoice #, customer, job" value="${esc(invQuery)}" autocomplete="off" aria-label="Search invoices"></div>
   <div class="list" id="invlist">${invList()}</div>
-  <p class="hint" style="margin-top:12px">Send an estimate the customer can sign, turn it into the invoice with one tap, record deposits and payments, and pull an Excel or PDF report for tax time under Reports.</p>`;
+  <p class="hint" style="margin-top:12px">Income shows money received by week, month and year. QuickBooks Export downloads customers, invoices and payments to bring into QuickBooks.</p>`;
 }
 
 function itemRow(i) {
@@ -2941,24 +2941,13 @@ function bookRows(d) {
 function taxSheet() {
   openSheet(() => {
     const d = taxData(), t = d.tot;
-    return sheetHead('Reports and Exports') + `<div class="sb">
-    <div class="f"><label for="repperiod">Period</label><select id="repperiod" data-change="repperiod">${options(Object.entries(PERIODS), REP.period)}</select></div>
+    return sheetHead('QuickBooks Export') + `<div class="sb">
+    <p class="hint">Download your customers, invoices and payments to bring into QuickBooks. Pick the dates first.</p>
+    <div class="f"><label for="repperiod">Dates</label><select id="repperiod" data-change="repperiod">${options(Object.entries(PERIODS), REP.period)}</select></div>
     ${REP.period === 'custom' ? `<div class="two"><div class="f"><label for="repfrom">From</label><input id="repfrom" type="date" data-change="repdates" value="${esc(REP.from)}"></div><div class="f"><label for="repto">To</label><input id="repto" type="date" data-change="repdates" value="${esc(REP.to)}"></div></div>` : `<p class="hint">${esc(repLabel())}</p>`}
     <div class="sum" style="margin:0"><div><b>${usd0(t.invoiced)}</b><span>Invoiced</span></div><div><b>${usd0(t.collected)}</b><span>Collected</span></div><div><b${t.outstanding > 0 ? ' class="lowdot"' : ''}>${usd0(t.outstanding)}</b><span>Still owed</span></div></div>
-    <div class="box"><h3>For your tax records</h3><div class="tot">
-      <div><span>Labor billed</span><span class="num">${usd(t.labor)}</span></div><div><span>Materials billed (taxable sales)</span><span class="num">${usd(t.mats)}</span></div><div><span>Other charges</span><span class="num">${usd(t.fees)}</span></div>
-      ${t.discount ? `<div><span>Discounts given</span><span class="num">−${usd(t.discount)}</span></div>` : ''}<div><span>Sales tax charged</span><span class="num">${usd(t.tax)}</span></div>
-      <div class="g"><span>Invoiced</span><span class="num">${usd(t.invoiced)}</span></div>
-      <div><span>Material receipts (expenses)</span><span class="num">${usd(t.expenses)}</span></div></div>
-      <p class="hint">${plural(d.live.length, 'invoice')}${d.voided ? `, plus ${d.voided} voided` : ''}, ${plural(d.payments.length, 'payment')}, ${plural(d.expenses.length, 'receipt')}. Estimates are left out. Invoiced counts by invoice date, collected by the date money came in.</p></div>
-    ${(br => br ? `<div class="box"><h3>Expenses and payroll</h3><div class="tot">${br.rows.filter(r => r[1]).map(([n, v]) => `<div><span>${esc(n)}</span><span class="num">${usd(v)}</span></div>`).join('')}<div class="g"><span>Total costs</span><span class="num">${usd(br.out)}</span></div>
-      <div><span>Collected, less sales tax</span><span class="num">${usd(t.collected - t.tax)}</span></div><div class="g"><span>Rough profit before income tax</span><span class="num">${usd(br.profit)}</span></div></div>
-      <p class="hint">A rough guide for planning estimated tax payments, not a tax return. Use mileage or truck fuel and repairs, not both. <button class="link" data-act="books">Open Taxes and Books</button></p></div>` : '')(bookRows(d))}
-    ${d.months.length ? `<div class="box"><h3>By month</h3><div class="paper" style="padding:10px"><table><tr><th>Month</th><th class="r">Invoiced</th><th class="r">Collected</th><th class="r">Tax</th></tr>${d.months.map(m => `<tr><td>${esc(monthName(m.ym))}</td><td class="r">${usd0(m.invoiced)}</td><td class="r">${usd0(m.collected)}</td><td class="r">${usd(m.tax)}</td></tr>`).join('')}</table></div></div>` : ''}
-    ${d.custs.length ? `<div class="box"><h3>By customer</h3><div class="list">${d.custs.slice(0, 12).map(c => `<div class="row"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${plural(c.count, 'invoice')}</span></span><span class="rt num"><b>${usd0(c.invoiced)}</b><span class="s">${c.balance > 0.005 ? `<span class="lowdot">${usd0(c.balance)} owed</span>` : 'paid up'}</span></span></div>`).join('')}</div></div>` : ''}
-    ${qbBox()}
-    <div class="acts">${canDL() ? '<button class="btn p" data-act="xlsxtax">Download Excel</button><button class="btn" data-act="pdftax">Download PDF</button>' : ''}</div>
-    <p class="hint" id="dlmsg">${canDL() ? 'The Excel file has a tab each for the summary, invoices, payments, receipts and months, ready for your accountant. The PDF is the same report to print or file.' : NO_PDF}</p>
+    <p class="hint">${plural(d.live.length, 'invoice')} and ${plural(d.payments.length, 'payment')} in these dates. Estimates and voided invoices are left out.</p>
+    ${qbBox() || `<p class="hint">${NO_PDF}</p>`}
     </div>`;
   }, { live: true });
 }
@@ -3148,9 +3137,9 @@ const qbMonth = () => repRange()[0].slice(0, 7);
 function qbBox() {
   if (!canDL()) return '';
   const list = qbInvoices(), parts = qbChunks(list), rows = list.reduce((a, v) => a + qbLines(v).length, 0), sent = qbInvoices(false).length - list.length;
-  return `<div class="box qb"><h3>QuickBooks Export</h3>
+  return `<div class="box qb"><h3>Files for QuickBooks</h3>
     <label class="pon"><input type="checkbox" data-change="qbnew"${QB.onlyNew ? ' checked' : ''}> Only invoices not sent to QuickBooks yet</label>
-    <p class="hint">${plural(list.length, 'invoice')} (${plural(rows, 'line')}) ready for the period above${QB.onlyNew && sent ? `. ${plural(sent, 'invoice')} already sent ${sent === 1 ? 'is' : 'are'} left out` : ''}.${parts.length > 1 ? ` QuickBooks takes 100 invoices per upload, so you’ll get ${parts.length} files in a zip. Import them one at a time.` : ''}</p>
+    <p class="hint">${plural(list.length, 'invoice')} (${plural(rows, 'line')}) ready for these dates${QB.onlyNew && sent ? `. ${plural(sent, 'invoice')} already sent ${sent === 1 ? 'is' : 'are'} left out` : ''}.${parts.length > 1 ? ` QuickBooks takes 100 invoices per upload, so you’ll get ${parts.length} files in a zip. Import them one at a time.` : ''}</p>
     <div class="acts"><button class="btn" data-act="qbcust">1. Customers (CSV)</button><button class="btn p" data-act="qbcsv"${list.length ? '' : ' disabled'}>2. Invoices (CSV)</button></div>
     <p class="hint">Downloading the invoice file marks those invoices as sent, so next month’s file won’t repeat them. Uncheck the box above to download them again.</p>
     <details class="more" data-k="qbhelp"><summary>How to import, step by step</summary><div class="hint">
@@ -3162,9 +3151,9 @@ function qbBox() {
       <p>1. Set the period above to Last month and download 1. Customers and 2. Invoices.</p>
       <p>2. In QuickBooks: Settings (gear), Import data, Customers. Upload the customers file and match the columns. Names already in QuickBooks are skipped.</p>
       <p>3. Settings (gear), Import data, Invoices. Upload the invoices file. Choose the date format MM/dd/yyyy, map each column to the field with the same name, and check “Add new customers” and “Add new products and services.”</p>
-      <p>4. Check that the invoice count and total match Invoice Totals below. Then, as each deposit shows up in the bank feed, match it to its invoice and QuickBooks marks it paid. QuickBooks can’t import payments, so Payments Received is your checklist.</p></div></details>
-    <div class="acts"><button class="btn" data-act="invsum">Invoice Totals (CSV)</button><button class="btn" data-act="qbpaid">Payments Received (CSV)</button>${isStaff() ? '<button class="btn" data-act="qbpay">Payroll Hours (CSV)</button>' : ''}<button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
-    <p class="hint">Invoice Totals is one line per invoice: number, customer, labor, materials, tax, total, paid and balance. These are for your records and your accountant, not for importing.</p></div>`;
+      <p>4. Check that the invoice count and total match the Invoice Totals file. Then, as each deposit shows up in the bank feed, match it to its invoice and QuickBooks marks it paid. QuickBooks can’t import payments, so Payments Received is your checklist.</p></div></details>
+    <div class="acts"><button class="btn" data-act="invsum">Invoice Totals (CSV)</button><button class="btn" data-act="qbpaid">Payments Received (CSV)</button><button class="btn" data-act="qbxlsx">Everything in Excel</button></div>
+    <p class="hint">Invoice Totals is one line per invoice: number, customer, labor, materials, tax, total, paid and balance. Use them to check totals, not for importing.</p></div>`;
 }
 
 /* A real .xlsx with no library: a handful of small XML files in an uncompressed zip. */
@@ -3320,6 +3309,7 @@ function taxDates(y) {
 }
 const upcomingTax = days => { const t = today(), end = addDays(days), y = new Date().getFullYear(); return [...taxDates(y), ...taxDates(y + 1)].filter(x => x.date >= t && x.date <= end); };
 function taxDatesCard() {
+  return '';   // tax tools are turned off: RP Management is not used for taxes
   if (!isStaff() || mode === 'loading' || S.cfg.taxDatesOff) return '';
   const list = upcomingTax(21);
   if (!list.length) return '';
@@ -3963,7 +3953,7 @@ const isPayrollDay = () => ymd(payPeriod(-1).payday) === today();
 function payrollDayCard() {
   if (!isStaff() || !isPayrollDay()) return '';
   const per = payPeriod(-1);
-  return `<div class="banner q"><span class="grow"><b>Run payroll today.</b> ${esc(fmtPer(per))}. Crew gets paid ${esc(fmtDay(addDays(2)))}.</span><button class="btn sm p" data-act="books" data-k="pay">Open Payroll</button></div>`;
+  return `<div class="banner q"><span class="grow"><b>Run payroll today.</b> ${esc(fmtPer(per))}. Crew gets paid ${esc(fmtDay(addDays(2)))}.</span><button class="btn sm p" data-act="timecards">Open Payroll</button></div>`;
 }
 function payrollBox(offset) {
   const per = payPeriod(offset), crew = crewP(), rows = crew.map(p => ({ p, x: payFor(p, per) }));
@@ -4047,16 +4037,20 @@ function timeEntryRows(k) {
 function timeCards() {
   openSheet(() => {
     const crew = crewP();
-    return sheetHead('Crew Time Cards') + `<div class="sb">
+    return sheetHead('Time Cards and Payroll') + `<div class="sb">
     <div class="box"><h3>Right now</h3><div class="list">${crew.map(p => { const [cl, st] = tcStatus(p.id), sh = todayShifts(p.id); return `<button class="row" data-act="person" data-id="${esc(p.id)}"><span class="grow"><span class="t">${esc(p.name)} <span class="pill ${cl}">${st}</span></span>${sh.map(t => `<span class="s">${esc(t)}</span>`).join('') || '<span class="s">No time today</span>'}</span><span class="rt num"><b>${fmtHM(cardHrs(p.id).day)}</b><span class="s">today</span></span></button>`; }).join('') || '<p class="hint">No crew members yet.</p>'}</div></div>
     <div class="box"><h3>Hours</h3><p class="hint">Breaks are taken out. Weeks start Monday.</p>
     <div class="tc"><div class="tch"><span>Name</span><span>Today</span><span>Week</span><span>Month</span></div>
     ${crew.map(p => { const h = cardHrs(p.id), on = !!openPunch(p.id); return `<button class="tcr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}${on ? '<i class="ondot" title="On the clock"></i>' : ''}<small>${esc(roleOf(p))}</small></span><span class="num">${fmtHM(h.day)}</span><span class="num">${fmtHM(h.week)}</span><span class="num">${fmtHM(h.month)}</span></button>`; }).join('')}</div></div>
-    <div class="box"><h3>Download time entries</h3><div class="f"><label for="tcper">Period</label><select id="tcper" data-change="tcper">${options(Object.entries(TC_PERIODS), TC.per)}</select></div>
-      <p class="hint">${plural(timeEntryRows(TC.per).length, 'shift')}: name, date, clock in, clock out, break minutes, hours worked and status, for every crew member.</p>
-      ${canDL() ? '<div class="acts"><button class="btn p" data-act="tccsv">Download (CSV)</button></div>' : `<p class="hint">${NO_PDF}</p>`}</div>
     ${payrollBox(0)}
     ${payrollBox(-1)}
+    <div class="box"><h3>Downloads</h3>
+      ${canDL() ? `<p class="hint"><b>Payroll</b>: one line per person with regular hours, overtime, rate and gross pay for the pay period.</p>
+      <div class="acts"><button class="btn p" data-act="paycsv" data-k="-1">Last Pay Period (CSV)</button><button class="btn" data-act="paycsv" data-k="0">This Pay Period (CSV)</button></div>
+      <p class="hint" style="margin-top:12px"><b>Time entries</b>: every shift with clock in, clock out, breaks and hours.</p>
+      <div class="f"><label for="tcper">Dates</label><select id="tcper" data-change="tcper">${options(Object.entries(TC_PERIODS), TC.per)}</select></div>
+      <div class="acts"><button class="btn" data-act="tccsv">Time Entries (CSV)</button></div>
+      <p class="hint">${plural(timeEntryRows(TC.per).length, 'shift')} in these dates. CSV files open in Excel, Numbers or Google Sheets.</p>` : `<p class="hint">${NO_PDF}</p>`}</div>
     <div class="acts"><button class="btn" data-act="invite">${ICON.plus}Add Crew Member</button></div></div>`;
   }, { live: true });
 }
@@ -4113,7 +4107,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4183,7 +4177,7 @@ function settings() {
       ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
     </div>
     <div class="list" style="margin-top:12px">
-      ${setRow('setdata', '🗄️', 'Data', 'Export, backup, restore, clear')}
+      ${setRow('setdata', '🗄️', 'Data', 'Backup, restore, archive, clear')}
     </div>` : ''}
     <div class="list" style="margin-top:12px">${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
     ${SB.client && SB.session ? '<div class="acts end"><button type="button" class="btn" data-act="signout">Sign Out</button></div>' : ''}
@@ -4262,7 +4256,6 @@ function setTeam() {
 function setData() {
   const c = S.cfg, where = SB.client ? 'Saved to Rowland Plumbing’s secure online database. Everyone signed in sees the same jobs, invoices and stock on any device, and changes show up live.' : mode === 'cloud' ? (readOnly ? 'You’re viewing shared data. You have view-only access, so changes aren’t saved.' : 'Saved to this app’s shared database. Everyone with edit access sees the same jobs, invoices and stock on any device.') : 'Saved in this browser on this device only.';
   openSheet(() => sheetHead('Data') + `<div class="sb">
-    <div class="box"><h3>Export</h3><p class="hint">Excel, PDF and QuickBooks files for your accountant or tax time.</p><div class="acts"><button type="button" class="btn" data-act="taxreport">Reports and Exports</button></div></div>
     <div class="box danger"><h3>Data</h3><p class="hint">${where}</p>
       <div class="acts">${canDL() ? '<button type="button" class="btn" data-act="backup">Download backup</button>' : ''}<label class="btn">Restore a backup<input type="file" accept="application/json,.json" hidden data-restore="1"></label></div>
       ${RESTORE ? `<div class="banner"><span class="grow">Backup${RESTORE.when ? ' from ' + esc(fmtLong(RESTORE.when.slice(0, 10))) : ''}: ${plural(RESTORE.jobs.length, 'job')}, ${plural(RESTORE.invoices.length, 'invoice')}, ${plural(RESTORE.customers.length, 'customer')}, ${plural(RESTORE.items.length, 'stock item')}. Restoring replaces everything here.</span><button type="button" class="btn sm d" data-act="restore">Restore it</button></div>` : ''}
@@ -4489,6 +4482,7 @@ const A = {
     ...d.invs.map(v => { const x = invTotals(v), j = jobById(v.jobId) || {}, z = v.status === 'void'; return [numTxt(v.num || ''), usDate(v.date), usDate(v.due), j.customer || '', j.title || '', INV_STATUS[invState(v)] || v.status, ...(z ? [0, 0, 0, 0, 0, 0, 0, 0] : [x.labor, x.mats, x.fees, x.discount, x.tax, x.total, x.paid, x.balance].map(r2))]; }),
     ['Total', '', '', '', '', '', ...[t.labor, t.mats, t.fees, t.discount, t.tax, t.invoiced, t.invoiced - t.outstanding, t.outstanding].map(r2)]]); }, `Invoice-totals-${repLabel()}.csv`),
   qbpaid: el => download(el, async () => csvBlob([['Date', 'Invoice No', 'Customer', 'Method', 'Amount', 'Note'], ...taxData().payments.map(x => [usDate(x.date), String(x.num), x.customer, x.method, r2(x.amount), x.note])]), `Payments-received-${repLabel()}.csv`),
+  paycsv: el => { if (!isStaff()) return; const o = +el.dataset.k, per = payPeriod(o); download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(o).filter(r => num(r[6]) > 0)]), `Payroll-${ymd(per.start)}-to-${ymd(per.end)}.csv`); },
   qbpay: el => { if (isStaff()) download(el, async () => csvBlob([PAY_HEAD, ...payrollRows(-1), ...payrollRows(0)]), `Payroll-hours-${ymd(payPeriod(-1).start)}-to-${ymd(payPeriod(0).end)}.csv`); },
   qbxlsx: el => download(el, async () => xlsxBlob(qbSheets()), `QuickBooks-export-${repLabel()}.xlsx`),
   xlsxtax: el => download(el, async () => xlsxBlob(taxSheets()), `Rowland-Plumbing-report-${repLabel()}.xlsx`),
