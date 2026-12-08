@@ -936,6 +936,7 @@ let SHEET_TOUCHED = false;
 /* Every record and form ends the same way: content, then Delete (red, on its own row), then one Save and Close bar
    that stays pinned to the bottom of the screen. The X at the top right always closes. */
 function tidySheet(el) {
+  setTimeout(cartFilter, 0);   // keep the cart search applied after any repaint
   const sb = el && el.querySelector(':scope > .sb'); if (!sb) return;
   const sc = sb.querySelector(':scope > [data-act=saveclose]');
   if (sc) { const bar = document.createElement('div'); bar.className = 'recbar'; sb.appendChild(bar); bar.appendChild(sc); return; }
@@ -1953,24 +1954,41 @@ function shoppingSheet() {
 const CART = { view: 'need' };
 /* What was bought, kept online so everyone sees the last 10 days on the Bought side of the cart. */
 const BOUGHT_DAYS = 10;
-const buysRecent = () => (Array.isArray(S.buys) ? S.buys : []).filter(b => b.on >= addDays(-BOUGHT_DAYS)).sort((a, b) => num(b.ts) - num(a.ts));
+const buysRecent = () => (Array.isArray(S.buys) ? S.buys : []).filter(b => !b.want && b.on >= addDays(-BOUGHT_DAYS)).sort((a, b) => num(b.ts) - num(a.ts));
 const logBuy = (g, why, jobs) => put('buys', { id: uid(), ts: Date.now(), on: today(), name: g.name, size: g.size || '', unit: g.unit || 'ea', qty: g.qty, loc: g.loc, why, jobs: jobs || [], by: meId(), byName: me().name });
 function cartLists() {
   const need = toBuy(), keys = new Set(need.map(n => n.key));
   const low = lowStock().filter(i => !keys.has(keyOf(i.name, i.size)));
-  return { need, low };
+  return { need, low, added: cartAdded() };
 }
-const cartCount = () => { const { need, low } = cartLists(); return need.length + low.length; };
+/* Items added to the cart by hand. Kept with the purchases (want: true) so every phone sees them; checked off, they become a purchase. */
+const cartAdded = () => (Array.isArray(S.buys) ? S.buys : []).filter(b => b.want).sort((a, b) => num(a.ts) - num(b.ts));
+const cartCount = () => { const { need, low, added } = cartLists(); return need.length + low.length + added.length; };
+/* Search at the top of the cart: hides rows that don't match, without a repaint. */
+function cartFilter() {
+  const q = (CART.q || '').trim().toLowerCase(), sb = $('#sheet'); if (!sb || !$('#cartq', sb)) return;
+  $$('.crow, .mline', sb).forEach(r => { r.hidden = !!q && !r.textContent.toLowerCase().includes(q); });
+  $$('.box', sb).forEach(b => { const rows = $$('.crow, .mline', b); if (rows.length) b.hidden = rows.every(r => r.hidden); });
+  const none = $('#cartnone'); if (none) none.hidden = !q || $$('.crow:not([hidden]), .mline:not([hidden])', sb).length > 0;
+}
+function cartAddForm() {
+  openSheet(() => sheetHead('Add to Cart') + `<form class="sb" id="cartaddform">
+    <div class="f"><label for="caname">Item <b>*</b></label><input id="caname" data-keep required list="cafl" placeholder="Like: 3/4 copper elbow" autocomplete="off"><datalist id="cafl">${FLAT.map(it => `<option value="${esc(it.n)}">`).join('')}</datalist></div>
+    <div class="three"><div class="f"><label for="caqty">Quantity</label><input id="caqty" data-keep type="number" inputmode="decimal" min="0" step="any" value="1"></div><div class="f"><label for="caunit">Unit</label><select id="caunit" data-keep>${options(UNITS.map(u => [u, u]), 'ea')}</select></div><div class="f"><label for="casize">Size</label><input id="casize" data-keep placeholder="3/4" autocomplete="off"></div></div>
+    <div class="f"><label for="canote">Note</label><input id="canote" data-keep placeholder="What it’s for, or where to get it" autocomplete="off"></div>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Add to Cart</button></div></form>`, { form: true });
+}
 const cartId = k => 'cq-' + k.replace(/[^a-z0-9]/gi, '_');
 function cartSheet() {
   CART.view = 'need';
   openSheet(() => {
-    const { need, low } = cartLists(), any = need.length || low.length;
+    const { need, low, added } = cartLists(), any = need.length || low.length || added.length;
     const row = (k, name, sub, qty, unit, cost) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
       <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span>
       <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="0.01" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
     const got = buysRecent();
-    const seg = `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view === 'need'}">Cart</button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought</button><button type="button" data-act="cartview" data-v="stores" aria-pressed="${CART.view === 'stores'}">Stores</button></div>`;
+    const search = `<div class="search" style="margin:0 0 10px">${ICON.search}<input id="cartq" data-keep type="search" placeholder="Search the cart" autocomplete="off" aria-label="Search the cart" value="${esc(CART.q || '')}"></div>`;
+    const seg = search + `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view === 'need'}">Cart</button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought</button><button type="button" data-act="cartview" data-v="stores" aria-pressed="${CART.view === 'stores'}">Stores</button></div>`;
     if (CART.view === 'stores') return sheetHead('Shopping cart') + `<div class="sb">${seg}${storesHTML()}</div>`;
     if (CART.view === 'got') {
       const days = new Map(); got.forEach(g => { if (!days.has(g.on)) days.set(g.on, []); days.get(g.on).push(g); });
@@ -1980,7 +1998,9 @@ function cartSheet() {
     </div>`;
     }
     return sheetHead('Shopping cart') + `<div class="sb">${seg}
-    <p class="hint">Check items off as you buy them.</p>
+    <div class="acts"><span class="hint grow" style="margin:0">Check items off as you buy them.</span><button class="btn p sm" data-act="cartadd">${ICON.plus}Add Item</button></div>
+    ${added.length ? `<div class="box"><h3>Added by hand</h3>
+      <div class="clist">${added.map(a => row('add:' + a.id, a.name, esc([szTxt(a.size), a.note, a.byName ? 'added by ' + firstName(a.byName) : ''].filter(Boolean).join(' · ')) + ` <button type="button" class="link" data-act="cartdel" data-id="${esc(a.id)}">Remove</button>`, a.qty, a.unit, priceOf(a.name, a.size))).join('')}</div></div>` : ''}
     ${need.length ? `<div class="box"><h3>Needed for jobs <span class="hint">${need.length}</span></h3>
       <div class="f" hidden><label for="buyloc">Put these in</label><select id="buyloc" data-keep>${locOptions(need[0].loc)}</select></div>
       <div class="clist">${need.map(n => row('job:' + n.key, n.name, `${n.size ? esc(szTxt(n.size)) + ' · ' : ''}${esc(n.jobs.join(', '))} · have ${n.have} of ${n.qty}`, n.short, n.unit, priceOf(n.name, n.size))).join('')}</div></div>` : ''}
@@ -1988,8 +2008,10 @@ function cartSheet() {
       <div class="clist">${low.map(i => row('low:' + i.id, i.name, esc([szTxt(i.size), whereOf(i), stockText(i)].filter(Boolean).join(' · ')), restockQty(i), i.unit, i.cost)).join('')}</div></div>` : ''}
     ${!any ? '<div class="empty">Nothing to buy. Stock covers every open job and nothing is running low.</div>' : ''}
     ${any ? '<div class="acts"><button class="btn" data-act="copyshop">Copy list</button></div>' : ''}
+    <div class="empty" id="cartnone" hidden>Nothing in the cart matches that search.</div>
   </div>`;
-  }, { live: true });
+  }, { live: true, tag: 'cart' });
+  cartFilter();
 }
 /* Supply houses and stores the crew shops at: name, address, phone, website. Kept in the shared settings so every phone sees them. */
 const stores = () => (Array.isArray(S.cfg.stores) ? S.cfg.stores : []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -4335,7 +4357,9 @@ const A = {
     drop('buys', g.id); refreshSheet(); render(); toast('Undone. It’s back in the Cart.');
   },
   buyneed: el => { const n = toBuy().find(x => x.key === el.dataset.k); if (n) buy($('#buyloc').value, n, n.short); refreshSheet(); },
-  copyshop: () => { const { need, low } = cartLists(); copyText(`${S.cfg.company} shopping list\n` + [...need.map(n => `- ${n.short} ${n.unit} ${n.name}${n.size ? ', ' + n.size : ''} (for jobs)`), ...low.map(i => `- ${restockQty(i)} ${i.unit || 'ea'} ${i.name}${i.size ? ', ' + i.size : ''} (restock ${locName(i.loc)})`)].join('\n'), 'Shopping list copied.'); },
+  cartadd: () => cartAddForm(),
+  cartdel: el => { drop('buys', el.dataset.id); refreshSheet(); cartFilter(); paintCartBadge(); toast('Removed from the cart.'); },
+  copyshop: () => { const { need, low, added } = cartLists(); copyText(`${S.cfg.company} shopping list\n` + [...added.map(a => `- ${a.qty} ${a.unit || 'ea'} ${a.name}${a.size ? ', ' + a.size : ''}${a.note ? ' (' + a.note + ')' : ''}`), ...need.map(n => `- ${n.short} ${n.unit} ${n.name}${n.size ? ', ' + n.size : ''} (for jobs)`), ...low.map(i => `- ${restockQty(i)} ${i.unit || 'ea'} ${i.name}${i.size ? ', ' + i.size : ''} (restock ${locName(i.loc)})`)].join('\n'), 'Shopping list copied.'); },
   move: el => {
     const i = itemById(el.dataset.id), to = $('#moveto').value, q = Math.min(num($('#moveqty').value), num(i ? i.qty : 0));
     if (!i || !locById(to) || q <= 0) { toast('Enter how many to move.'); return; }
@@ -4398,6 +4422,11 @@ const C = {
       extra(S.items.find(x => x.loc === loc && keyOf(x.name, x.size) === n.key));
       if (q > n.short) toast(`Added ${q} to ${locName(loc)}: ${n.short} for the job, ${round(q - n.short)} extra in stock.`);
       logBuy({ name: n.name, size: n.size, unit: n.unit, qty: q, loc }, 'job', n.jobs);
+    } else if (k.startsWith('add:')) {
+      const a = cartAdded().find(x => x.id === k.slice(4)), loc = (sortedLocs()[0] || {}).id; if (!a) return;
+      if (!buy(loc, { name: a.name, size: a.size, unit: a.unit }, q)) { el.checked = false; return; }
+      extra(S.items.find(x => x.loc === loc && keyOf(x.name, x.size) === keyOf(a.name, a.size)));
+      const { want: _w, ...g } = a; put('buys', { ...g, qty: q, loc, on: today(), ts: Date.now(), why: 'manual', by: meId(), byName: me().name });
     } else {
       const i = itemById(k.slice(4)); if (!i) return;
       i.qty = round(num(i.qty) + q); if (trackOf(i) === 'level') i.level = 'full'; extra(i); put('items', i); toast(trackOf(i) === 'level' ? `${i.name} marked Full.` : `Added ${q}${i.unit && i.unit !== 'ea' ? ' ' + i.unit : ''} to ${locName(i.loc)}.`);
@@ -4626,6 +4655,7 @@ document.addEventListener('input', e => {
   else if (el.id === 'jcust') jobCustTyped(el);
   else if (el.id === 'jcq') { const r = $('#jcres'); if (r) r.innerHTML = jcResults(el.value); }
   else if (el.id === 'jstat') el.dataset.touched = '1';
+  else if (el.id === 'cartq') { CART.q = el.value; cartFilter(); }
   else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
   else if (el.id === 'invq') { invQuery = el.value; $('#invlist').innerHTML = invList(); }
   else if (el.id === 'svcq') { svcQuery = el.value; $('#svclist').innerHTML = svcList(); }
@@ -5009,6 +5039,13 @@ Object.assign(C, {
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
 });
 Object.assign(F, {
+  cartaddform: () => {
+    const name = $('#caname').value.trim(), qty = num($('#caqty').value); if (!name) { $('#caname').focus(); return; }
+    if (qty <= 0) { toast('Enter how many.'); $('#caqty').focus(); return; }
+    const c = catalogItem(name);
+    put('buys', { id: uid(), ts: Date.now(), want: true, name, size: $('#casize').value.trim(), unit: $('#caunit').value || (c ? c.u : 'ea'), qty, note: $('#canote').value.trim(), by: meId(), byName: me().name });
+    back(); refreshSheet(); cartFilter(); paintCartBadge(); toast(`${name} added to the cart.`);
+  },
   todoform: f => {
     const title = $('#tdtitle').value.trim(); if (!title) { $('#tdtitle').focus(); return; }
     const id = f.dataset.id, ex = id && todos().find(x => x.id === id);
