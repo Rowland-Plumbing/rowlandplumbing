@@ -1682,17 +1682,29 @@ function invoiceText(v) {
     ...(v.notes ? ['', 'Notes: ' + v.notes] : []), ...(q && m.terms ? ['', 'Terms: ' + m.terms] : []), ...(m.ways.length ? ['', 'Ways to pay:', ...m.ways.map(w => `${w.k}: ${w.v}${w.link ? ' ' + w.link : ''}`)] : []), ...(!q && m.payNote && !m.paidFull ? ['', m.payNote] : []), '', m.foot.join(' | ')].join('\n');
 }
 /* The short note that goes in the text or email beside the PDF. */
+/* Google review link (Settings, Business Info): asked for on completion reports and paid receipts only. */
+const reviewUrl = () => /^https:\/\/\S+$/.test((S.cfg.review || '').trim()) ? S.cfg.review.trim() : '';
+const reviewAsk = () => reviewUrl() ? `\n\nWe’d really appreciate a quick Google review. It helps a small, family business like ours:\n${reviewUrl()}` : '';
+function pdfReview(k) {
+  const url = reviewUrl(); if (!url) return;
+  const { doc, M, R } = k; k.room(64); k.y += 10;
+  doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, k.y, R - M, 50, 8, 8, 'FD');
+  k.font('bold', 11.5, [29, 65, 125]); k.text('How did we do?', M + 14, k.y + 20);
+  k.font('normal', 9.5, [60, 70, 85]); k.text('We’d appreciate a quick Google review. Tap here to leave one.', M + 14, k.y + 36);
+  k.font('bold', 9.5, [29, 65, 125]); k.text('Leave a Review', R - 14, k.y + 28, { align: 'right' });
+  doc.link(M, k.y, R - M, 50, { url }); k.y += 62;
+}
 function invMessage(v, link) {
   const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, n = v.num ? ' ' + numTxt(v.num) : '';
   const work = j.title ? ` for ${j.title}` : '', end = '\n\nThank you!';
   if (link) {   // emailed with a link to the PDF instead of an attachment
     if (m.q) return `${hi}\n\nHere is your estimate${n}${work}:\n${link}\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
-    if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full. Your receipt stamped PAID is here:\n${link}${end}`;
+    if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full. Your receipt stamped PAID is here:\n${link}${reviewAsk()}${end}`;
     const due0 = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
     return `${hi}\n\nHere is invoice${n}${work}:\n${link}\n\n${due0}${m.ways.length ? '\n\nTo pay, use the Ways to Pay section at the bottom of the invoice.' : ''}${end}`;
   }
   if (m.q) return `${hi}\n\nPlease find your estimate${n}${work} attached.\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. All the details are on the estimate.${end}`;
-  if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${end}`;
+  if (m.paidFull) return `${hi}\n\nThank you for your payment. Invoice${n}${work} is paid in full, and your receipt stamped PAID is attached.${reviewAsk()}${end}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
   const pay = m.ways.length ? '\n\nTo pay, use the Ways to Pay section at the bottom of the invoice.' : '';
   return `${hi}\n\nPlease find invoice${n}${work} attached.\n\n${due}${pay}${end}`;
@@ -1700,17 +1712,17 @@ function invMessage(v, link) {
 /* Email without the Shortcut: Mail can't take a PDF from a web page, so the invoice itself goes in the email. */
 function invEmailBody(v) {
   const m = invMessage(v).replace(/\n\nThank you!$/, '')
-    .replace(' is paid in full, and your receipt stamped PAID is attached.', ' is paid in full. Your receipt is below.')
+    .replace(' is paid in full, and your receipt stamped PAID is attached.', ' is paid in full. Your receipt is below.').replace(reviewAsk(), '')
     .replace(/ attached\./, ' below.').replace('use the Ways to Pay section at the bottom of the invoice', 'use the Ways to Pay below')
     .replace('All the details are on the estimate.', 'All the details are below.');
-  return `${m}\n\n--------------------\n${invoiceText(v)}\n--------------------\n\nThank you!`;
+  return `${m}\n\n--------------------\n${invoiceText(v)}\n--------------------${docModel(v).paidFull ? reviewAsk() : ''}\n\nThank you!`;
 }
 /* Text: a text can't carry the PDF, so it carries the key facts and how to pay. */
 function invTextBody(v) {
   const m = docModel(v), { j, t } = m, first = (j.customer || '').trim().split(/\s+/)[0], n = v.num ? ' ' + numTxt(v.num) : '', work = j.title ? ` for ${j.title}` : '';
   const hi = `Hi${first ? ' ' + first : ''}, this is ${S.cfg.company || 'Rowland Plumbing'}.`;
   if (m.q) return `${hi} Your estimate${n}${work} is ${usd(t.total)}, good until ${fmtLong(v.due)}. Reply here with any questions. Thank you!`;
-  if (m.paidFull) return `${hi} Invoice${n}${work} is paid in full (${usd(t.total)}). Thank you for your payment!`;
+  if (m.paidFull) return `${hi} Invoice${n}${work} is paid in full (${usd(t.total)}). Thank you for your payment!${reviewUrl() ? `\n\nIf you have a minute, we’d appreciate a Google review: ${reviewUrl()}` : ''}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
   const pay = m.ways.length ? `\n\nWays to pay:\n${m.ways.map(w => `${w.k}: ${w.v}`).join('\n')}` : '';
   return `${hi} Here is invoice${n}${work}.\n${due}${pay}\n\nThank you!`;
@@ -1750,9 +1762,9 @@ function repDoc(id) {
     line: `Completion report: ${[j.title, j.customer].filter(Boolean).join(', ')}.`, extra: '',
     build: () => reportPDF(jobById(id) || j), file: `Rowland-Plumbing-report-${j.customer || j.title || 'job'}.pdf`.replace(/[^\w.-]+/g, '-'),
     subject: `${co} completion report${j.title ? ', ' + j.title : ''}`,
-    msg: `${hi}\n\nPlease find ${what} attached${n ? ', with before and after photos' : ''}.\n\nThank you!`,
-    emailFull: `${hi}\n\nHere is ${what}.\n\n--------------------\n${reportText(j)}\n--------------------\n\nThank you!`,
-    textFull: `Hi${c.first ? ' ' + c.first : ''}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Thank you!`, ...c,
+    msg: `${hi}\n\nPlease find ${what} attached${n ? ', with before and after photos' : ''}.${reviewAsk()}\n\nThank you!`,
+    emailFull: `${hi}\n\nHere is ${what}.\n\n--------------------\n${reportText(j)}\n--------------------${reviewAsk()}\n\nThank you!`,
+    textFull: `Hi${c.first ? ' ' + c.first : ''}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Thank you!${reviewUrl() ? `\n\nIf you have a minute, we’d appreciate a Google review: ${reviewUrl()}` : ''}`, ...c,
     prep: async () => {}, sent: () => {}, copy: () => copyText(reportText(j), 'Report copied.') };
 }
 const docOf = key => { const [k, id] = String(key || '').split(':'); return k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : null; };
@@ -2313,6 +2325,7 @@ async function invoicePDF(v) {
   if (!side) pdfDefs(k, defs);
   if (q) { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for considering ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' });
   } else if (!side) { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' }); }
+  if (m.paidFull) pdfReview(k);
   pdfFooter(k, m.foot.join('  |  '));
   if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
   return doc.output('blob');
@@ -2883,7 +2896,8 @@ async function reportPDF(j) {
   };
   pics('Before', d.before); pics('After', d.after);
   if (d.warranty) pdfPara(k, 'Warranty', d.warranty);
-  k.room(30); k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company}.`, M, k.y + 4);
+  k.room(30); k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company}.`, M, k.y + 4); k.y += 14;
+  pdfReview(k);
   pdfFooter(k, `${c.company}  |  ${c.owner}, owner  |  ${c.phone}  |  Fully licensed and insured`);
   return doc.output('blob');
 }
@@ -4139,7 +4153,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4250,6 +4264,7 @@ function setBiz() {
       <div class="two stack"><div class="f"><label for="cco">Trade name (DBA)</label><input id="cco" value="${esc(c.company)}" autocomplete="off"><span class="hint">The name customers see.</span></div><div class="f"><label for="cow">Owner</label><input id="cow" value="${esc(c.owner)}"></div></div>
       <div class="two stack"><div class="f"><label for="cph">Phone</label><input id="cph" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}"></div><div class="f"><label for="cwe">Website</label><input id="cwe" type="url" value="${esc(c.web)}"></div></div>
       <div class="f"><label for="cem">Business email, printed on every estimate and invoice</label><input id="cem" type="email" value="${esc(c.email || '')}" placeholder="office@rowlandplumbing.com" autocomplete="off"></div>
+      <div class="f"><label for="crev">Google review link</label><input id="crev" type="url" value="${esc(c.review || '')}" placeholder="https://g.page/r/…/review" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="hint">Printed on completion reports and paid receipts, and added to their email and text, asking for a review. Leave blank to hide it.</span></div>
       <div class="f"><label for="car">Service area</label><input id="car" value="${esc(c.area)}"></div>
       <div class="f"><label for="chome">Home base, for miles to each job</label><input id="chome" value="${esc(c.homeAddr || HOME_DEF)}" autocomplete="off"></div></div>
     <div class="box"><h3>State and federal registration</h3><p class="hint">For your records and paperwork. Only the FL License Number prints on estimates and invoices.</p>
@@ -4931,6 +4946,7 @@ const F = {
     if (!isOwner()) return;
     const web = $('#cwe').value.trim();
     Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), homeAddr: ($('#chome') || {}).value ? $('#chome').value.trim() : (S.cfg.homeAddr || ''), license: $('#cli').value.trim(), fein: $('#cfein').value.trim(), flDoc: $('#cfldoc').value.trim(), ficName: $('#cficname').value.trim(), ficReg: $('#cficreg').value.trim(), rtId: $('#crtid').value.trim() });
+    { const rv = ($('#crev') || {}).value; if (rv != null) S.cfg.review = /^https:\/\/\S+$/.test(rv.trim()) ? rv.trim() : ''; }
     putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
   },
   invcfgform: () => {
