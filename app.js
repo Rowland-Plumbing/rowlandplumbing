@@ -2110,6 +2110,7 @@ function storeForm(id) {
 function paintCartBadge() {
   const b = $('#cartn'); if (!b) return;
   const n = mode === 'loading' ? 0 : cartCount(); b.textContent = n > 99 ? '99+' : n; b.hidden = !n;
+  const b2 = $('#cartn2'); if (b2) { b2.textContent = b.textContent; b2.hidden = !n; }
 }
 
 /* ================= sharing the business, PDFs ================= */
