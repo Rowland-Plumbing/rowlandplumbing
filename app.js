@@ -1753,8 +1753,7 @@ function shareInvoice(id) {
     if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
     const oneTap = isIOS() && useSendSc() && canLink(), phone = isPhone() && canSend();
     const emailHint = oneTap ? `Opens Mail to ${email ? esc(email) : who} with the subject, message and PDF attached.`
-      : phone ? `Pick Mail in the menu. The PDF, subject and message are attached${email ? `; type ${esc(email)} in To` : ''}.${isIOS() && isStaff() ? ' <button class="link" data-act="sendscset">Fill in To automatically</button>' : ''}`
-      : isPhone() ? `Opens Mail${email ? ` to ${esc(email)}` : ''} with the subject filled in and the ${q ? 'estimate' : v.status === 'paid' ? 'paid receipt' : 'invoice'} written into the email.`
+      : isPhone() ? `Opens Mail${email ? ` to ${esc(email)}` : ''} with the subject filled in and the ${q ? 'estimate' : v.status === 'paid' ? 'paid receipt' : 'invoice'} written into the email.${isIOS() && isStaff() ? ' <button class="link" data-act="sendscset">Attach the PDF too</button>' : ''}`
       : canDL() ? `Saves the PDF and opens an email${email ? ` to ${esc(email)}` : ''} with the subject and message. Drag the PDF in from Downloads.` : '';
     const tile = (act, icon, label, on = true, extra = '') => `<button class="qa" data-act="${act}" data-id="${e}"${on ? '' : ' disabled'}${extra}><span class="qi">${icon}</span>${label}</button>`;
     return sheetHead(q ? 'Share Estimate' : v.status === 'paid' ? 'Share Receipt' : 'Share Invoice') + `<div class="sb">
@@ -2504,7 +2503,7 @@ function sendScSheet() {
       <li>Tap <b>Done</b>. Then check the box below.</li>
     </ol>
     <label class="pon scok"><input type="checkbox" data-change="sendscuse"${useSendSc() ? ' checked' : ''}> <span>I added the ${SEND_SC} shortcut on this phone</span></label>
-    <p class="hint">Unchecked, Email opens the share menu with the PDF attached and you pick Mail and type the address.</p>
+    <p class="hint">Unchecked, Email still opens Mail with To and Subject filled, but the invoice is written into the email instead of attached.</p>
   </div>`, { live: true, tag: 'sendsc' });
 }
 const SC_NAME = 'RP Save Contact', useShortcut = () => { try { return localStorage.getItem('rp-shortcut') === '1'; } catch (e) { return false; } };
@@ -4462,7 +4461,6 @@ const A = {
   sendemail: el => {
     const v = invById(el.dataset.id); if (!v) return;
     if (isIOS() && useSendSc() && canLink()) return sendViaShortcut(v.id, el);
-    if (isPhone() && canSend()) return A.sendinv(el);   // PDF attached through the share menu
     if (isPhone() || !canDL()) {   // no way to attach a file here: write the invoice into the email
       const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
       if (isQuote(v) && !v.qSent) v.qSent = today();
@@ -5218,7 +5216,7 @@ Object.assign(C, {
     const row = el.closest('.row'); if (row) row.classList.add('ticking'); el.disabled = true;
     setTimeout(() => { if (!t.done) setTodoDone(t, true, true); }, TICK_MS);
   },
-  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Email now fills in To and attaches the PDF.' : 'Email uses the share menu with the PDF.'); },
+  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Email now attaches the PDF.' : 'Email writes the invoice into the email.'); },
   scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
