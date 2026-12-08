@@ -2144,7 +2144,7 @@ const pdfSafe = s => String(s ?? '').replace(/[‘’]/g, "'").replace(/[“”]
 const NAVY = [29, 65, 125], INK = [20, 26, 43], GREY = [86, 98, 117];
 async function newPdf() {
   const { jsPDF } = await loadJsPDF();
-  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+  const doc = new jsPDF({ unit: 'pt', format: 'letter', compress: true });   // compress: an invoice is about 0.2 MB instead of 7 MB
   const W = 612, M = 48, R = W - M;
   const k = { doc, W, M, R, y: M,
     font(style, size, color = INK) { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); },
