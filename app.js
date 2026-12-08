@@ -1695,6 +1695,16 @@ function invEmailBody(v) {
     .replace('All the details are on the estimate.', 'All the details are below.');
   return `${m}\n\n--------------------\n${invoiceText(v)}\n--------------------\n\nThank you!`;
 }
+/* Text: a text can't carry the PDF, so it carries the key facts and how to pay. */
+function invTextBody(v) {
+  const m = docModel(v), { j, t } = m, first = (j.customer || '').trim().split(/\s+/)[0], n = v.num ? ' ' + numTxt(v.num) : '', work = j.title ? ` for ${j.title}` : '';
+  const hi = `Hi${first ? ' ' + first : ''}, this is ${S.cfg.company || 'Rowland Plumbing'}.`;
+  if (m.q) return `${hi} Your estimate${n}${work} is ${usd(t.total)}, good until ${fmtLong(v.due)}. Reply here with any questions. Thank you!`;
+  if (m.paidFull) return `${hi} Invoice${n}${work} is paid in full (${usd(t.total)}). Thank you for your payment!`;
+  const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
+  const pay = m.ways.length ? `\n\nWays to pay:\n${m.ways.map(w => `${w.k}: ${w.v}`).join('\n')}` : '';
+  return `${hi} Here is invoice${n}${work}.\n${due}${pay}\n\nThank you!`;
+}
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
 const canSend = () => NATIVE_DL && typeof navigator.canShare === 'function';
@@ -1751,13 +1761,14 @@ function shareInvoice(id) {
       <p class="hint">${esc(invSubject(v))}${j.customer ? ' for ' + esc(j.customer) : ''}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
       <div class="qacts shareacts">
         ${tile('sendemail', ICON.mail, 'Email')}
-        ${phone ? tile('sendinv', ICON.chat, 'Text') : tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invMessage(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : tile('sendtext', ICON.chat, 'Text', false)}
+        ${tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invTextBody(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : phone ? tile('sendinv', ICON.chat, 'Text') : tile('sendtext', ICON.chat, 'Text', false)}
         ${tile('pdfinv', ICON.download, 'Download', canDL())}
         ${tile(canSend() ? 'sendinv' : 'copyinv', ICON.more, 'More')}
       </div>
       <ul class="sharehints">
         <li><b>Email:</b> ${emailHint || 'Not available in this view.'}</li>
-        <li><b>Text</b> and <b>More:</b> ${canSend() ? 'open your share menu with the PDF and message attached.' : tel ? 'Text opens Messages with the message. More copies the invoice as text.' : 'More copies the invoice as text.'}</li>
+        <li><b>Text:</b> ${tel ? `opens Messages to ${esc(fmtPhone(j.phone || cust.phone) || tel)} with the ${q ? 'total' : 'amount due and ways to pay'} written. Texts can’t carry the PDF; use More for that.` : phone ? 'no phone number for this customer, so it opens the share menu with the PDF.' : 'add a phone number to this customer to text them.'}</li>
+        <li><b>More:</b> ${canSend() ? 'your share menu with the PDF attached.' : 'copies the invoice as text.'}</li>
         <li><b>Download:</b> saves the PDF to this ${isPhone() ? 'phone' : 'computer'}.</li>
       </ul>
       <p class="hint" id="dlmsg">${!canDL() ? NO_PDF : ''}</p>
