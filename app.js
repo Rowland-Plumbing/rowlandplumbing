@@ -1618,12 +1618,12 @@ function headModel(m, v) {
     job: [j.title || '', ...(svcName && nameKey(svcName) !== nameKey(j.title || '') ? ['Service: ' + svcName] : []),
       ...(jobAddr && nameKey(jobAddr) !== nameKey(custAddr) ? checkAddr(jobAddr) : jobAddr ? ['Same as customer address'] : []),
       ...(dayOf(j.start) ? ['Scheduled: ' + fmtLong(dayOf(j.start))] : []), ...(j.status === 'done' && j.doneOn ? ['Completed: ' + fmtLong(j.doneOn)] : [])].filter(Boolean),
-    custLabel: q ? 'Prepared for' : 'Bill to', meta: m.meta, title: m.title };
+    custLabel: m.custLabel || (q ? 'Prepared for' : 'Bill to'), meta: m.meta, title: m.title };
 }
 function pdfInvHead(k, m, v) {
   const { doc, M, R, W } = k, h = headModel(m, v), st = invHeadStyle(), mid = W / 2 + 6;
   const block = (lines, x, y, size = 10, align) => lines.forEach((s, i) => { k.font(i ? 'normal' : 'bold', i ? size - 0.5 : size + 1.5, i ? INK : NAVY); k.text(s, x, y + i * 12, align ? { align } : undefined); });
-  const metaRight = (y) => { k.font('bold', 20, NAVY); k.text(h.title.toUpperCase(), R, y + 16, { align: 'right' }); k.font('normal', 10); h.meta.forEach((s, i) => k.text(s, R, y + 32 + i * 13, { align: 'right' })); return 32 + h.meta.length * 13; };
+  const metaRight = (y) => { k.font('bold', h.title.length > 12 ? 16 : 20, NAVY); k.text(h.title.toUpperCase(), R, y + 16, { align: 'right' }); k.font('normal', 10); h.meta.forEach((s, i) => k.text(s, R, y + 32 + i * 13, { align: 'right' })); return 32 + h.meta.length * 13; };
   k.y = 36; const top = k.y;
   if (st === 'classic') {
     doc.addImage(LOGO, 'PNG', M, top, 190, 48.7); const mh = metaRight(top);
@@ -1765,7 +1765,7 @@ function repDoc(id) {
     msg: `${hi}\n\nPlease find ${what} attached${n ? ', with before and after photos' : ''}.${reviewAsk()}\n\nThank you!`,
     emailFull: `${hi}\n\nHere is ${what}.\n\n--------------------\n${reportText(j)}\n--------------------${reviewAsk()}\n\nThank you!`,
     textFull: `Hi${c.first ? ' ' + c.first : ''}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Thank you!${reviewUrl() ? `\n\nIf you have a minute, we’d appreciate a Google review: ${reviewUrl()}` : ''}`, ...c,
-    prep: async () => {}, sent: () => {}, copy: () => copyText(reportText(j), 'Report copied.') };
+    prep: async () => { if (!PHOTOS[id]) await loadPhotos(id); }, sent: () => { const x = jobById(id); if (x && x.repSent !== today()) { x.repSent = today(); put('jobs', x); } }, copy: () => copyText(reportText(j), 'Report copied.') };
 }
 const docOf = key => { const [k, id] = String(key || '').split(':'); return k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : null; };
 /* Save the PDF online (Supabase storage, bucket "invoices") under a long random name, so a Shortcut can attach it. */
@@ -2718,9 +2718,10 @@ const thumbs = (jobId, list) => `<div class="thumbs">${list.map(p => `<button da
 function photosBox(j) {
   const id = j.id, before = photosOf(id, 'before'), after = photosOf(id, 'after');
   return `<div class="box"><h3>Photos <span class="hint">${PHOTOS[id] ? `${before.length} before, ${after.length} after` : 'Loading…'}</span></h3>
+    <p class="hint">📷 <b>Turn the phone sideways</b> for photos. After photos print wide on the completion report, 3 to a page. Photos are deleted ${PHOTO_KEEP_DAYS} days after the report is sent.${j.photosGone && !before.length && !after.length ? ` This job’s photos were removed ${esc(fmtLong(j.photosGone))}.` : ''}</p>
     <div><div class="lab">Before</div>${before.length ? thumbs(id, before) : ''}</div>
-    <div><div class="lab">After</div>${after.length ? thumbs(id, after) : ''}</div>
-    <div class="acts">${photoBtn(id, 'before', 'Before', true)}${photoBtn(id, 'after', 'After', true)}<button class="btn sm p" data-act="report" data-id="${esc(id)}">Completion report</button></div></div>`;
+    <div><div class="lab">After (on the report)</div>${after.length ? thumbs(id, after) : ''}</div>
+    <div class="acts">${photoBtn(id, 'before', 'Before', true)}${photoBtn(id, 'after', 'After', true)}<button class="btn sm p" data-act="report" data-id="${esc(id)}">Completion Report</button></div></div>`;
 }
 function photoSheet(jobId, pid) {
   openSheet(() => {
@@ -2755,44 +2756,143 @@ function costsBox(j) {
 }
 
 /* ================= job completion report ================= */
+/* The invoice (or, before there is one, the estimate) the report checks materials against. */
+const repBill = j => { const L = invoicesOf(j.id).filter(v => v.status !== 'void'); return L.filter(v => !isQuote(v)).sort((a, b) => num(b.ts) - num(a.ts))[0] || L.filter(isQuote).sort((a, b) => num(b.ts) - num(a.ts))[0] || null; };
 function reportData(j) {
-  const tasks = j.tasks || [];
-  return { done: j.status === 'done', title: j.status === 'done' ? 'Job completion report' : 'Job progress report', when: j.doneOn || dayOf(j.end || j.start) || today(),
-    finished: tasks.filter(t => t.done), open: tasks.filter(t => !t.done), used: (j.mats || []).filter(m => m.used),
-    before: photosOf(j.id, 'before'), after: photosOf(j.id, 'after'), warranty: (S.cfg.warranty || '').trim() };
+  const tasks = j.tasks || [], bill = repBill(j), t = bill ? invTotals(bill) : null;
+  /* Materials print only when the customer's invoice lists them line by line, and then exactly as billed, so nothing surprises them. */
+  const mats = bill && bill.detail !== 'lump' && !t.adjusted ? (bill.lines || []).filter(l => num(l.qty) > 0).map(l => ({ name: l.name, size: l.size || '', qty: l.qty, unit: l.unit || '' })) : [];
+  const svc = j.svcId && S.flat.find(x => x.id === j.svcId);
+  return { done: j.status === 'done', title: 'Completion Report', when: j.doneOn || dayOf(j.end || j.start) || today(), bill,
+    asked: (j.desc || '').trim() || (svc && svc.name) || j.title || '',
+    finished: tasks.filter(t => t.done), open: tasks.filter(t => !t.done), mats,
+    after: photosOf(j.id, 'after'), warranty: (S.cfg.warranty || '').trim() };
 }
+const repModel = j => { const d = reportData(j); return { j, c: S.cfg, q: false, custLabel: 'Customer', title: 'Completion Report',
+  meta: [d.bill && d.bill.num ? (isQuote(d.bill) ? 'Estimate ' : 'Invoice ') + numTxt(d.bill.num) : '', `Completed: ${fmtLong(d.when)}`].filter(Boolean) }; };
 function reportPaper(j) {
   const d = reportData(j), c = S.cfg;
-  const pics = (label, list) => list.length ? `<div><div class="k">${label}</div><div class="pics">${list.map(p => `<img src="${esc(p.data)}" alt="${label} photo">`).join('')}</div></div>` : '';
   return `<div class="paper">
-    <div class="ph"><div><img src="${LOGO}" alt="Rowland Plumbing"><div>${esc([c.phone, (c.email || '').trim(), webShort(c.web)].filter(Boolean).join(' · '))}</div></div>
-      <div class="r"><div class="big">${d.title}</div><div>${d.done ? 'Completed ' + esc(fmtDay(d.when)) : `${JOB_STATUS[j.status] || ''}, ${progress(j).pct}% done`}</div></div></div>
-    <div class="cols"><div><div class="k">Customer</div><b>${esc(j.customer || '')}</b><div>${esc(j.phone || '')}</div><div>${esc(j.address || '')}</div></div>
-      <div><div class="k">Job</div><b>${esc(j.title)}</b><div>${esc(j.start ? fmtDay(j.start) : '')}</div><div>${(j.crew || []).length ? 'Crew: ' + esc(j.crew.join(', ')) : ''}</div></div></div>
-    ${j.desc ? `<div><div class="k">What we were called for</div>${esc(j.desc)}</div>` : ''}
-    <div><div class="k">Work completed</div>${d.finished.map(t => `<div>✓ ${esc(t.name)}</div>`).join('') || '<div>No tasks checked off yet.</div>'}</div>
-    ${!d.done && d.open.length ? `<div><div class="k">Still to do</div>${d.open.map(t => `<div>○ ${esc(t.name)}</div>`).join('')}</div>` : ''}
-    ${d.used.length ? `<div><div class="k">Parts and materials installed</div><table>${d.used.map(m => `<tr><td>${esc(m.name)}${m.size ? ', ' + esc(szTxt(m.size)) : ''}</td><td class="r">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</table></div>` : ''}
-    ${pics('Before', d.before)}${pics('After', d.after)}
+    ${paperInvHead(repModel(j), d.bill || {})}
+    ${d.asked ? `<div><div class="k">Requested service</div>${esc(d.asked)}</div>` : ''}
+    <div><div class="k">Completed tasks</div>${d.finished.map(t => `<div class="rtask">✓ <s>${esc(t.name)}</s></div>`).join('') || '<div>No tasks listed on this job.</div>'}</div>
+    ${d.mats.length ? `<div><div class="k">Parts and materials installed</div><table>${d.mats.map(m => `<tr><td>${esc(m.name)}${m.size ? ', ' + esc(szTxt(m.size)) : ''}</td><td class="r">${esc(m.qty)} ${esc(m.unit)}</td></tr>`).join('')}</table></div>` : ''}
     ${d.warranty ? `<div><div class="k">Warranty</div>${esc(d.warranty)}</div>` : ''}
     <div class="note">Thank you for choosing ${esc(c.company)}. Questions about this work? Call or text ${esc(c.phone)}.</div>
+    ${d.after.length ? `<div><div class="k">Photos, page 2</div><div class="pics">${d.after.map(p => `<img src="${esc(p.data)}" alt="Job photo">`).join('')}</div></div>` : ''}
   </div>`;
 }
 function reportText(j) {
   const d = reportData(j), c = S.cfg;
-  return [`${c.company}: ${d.title.toLowerCase()}`, `${j.title}${d.done ? ', completed ' + fmtDay(d.when) : ''}`, [j.customer, j.address].filter(Boolean).join(', '), '',
-    'Work completed:', ...(d.finished.length ? d.finished.map(t => '  - ' + t.name) : ['  (nothing checked off yet)']),
-    ...(d.used.length ? ['', 'Parts and materials installed:', ...d.used.map(m => `  - ${m.qty} ${m.unit || ''} ${m.name}${m.size ? ', ' + m.size : ''}`)] : []),
+  return [`${c.company}: completion report`, `${j.title}, completed ${fmtDay(d.when)}`, [j.customer, j.address].filter(Boolean).join(', '), '',
+    ...(d.asked ? ['Requested service: ' + d.asked, ''] : []),
+    'Completed tasks:', ...(d.finished.length ? d.finished.map(t => '  ✓ ' + t.name) : ['  (none listed)']),
+    ...(d.mats.length ? ['', 'Parts and materials installed:', ...d.mats.map(m => `  - ${m.qty} ${m.unit} ${m.name}${m.size ? ', ' + m.size : ''}`)] : []),
     ...(d.warranty ? ['', 'Warranty: ' + d.warranty] : []), '', `Questions about this work? Call or text ${c.phone}.`].join('\n');
 }
+/* A report is only made when every task is checked off. If some aren't, ask first, then check them off. */
+function reportGate(id) {
+  const j = jobById(id); if (!j) return;
+  const open = (j.tasks || []).filter(t => !t.done);
+  if (!open.length) return reportSheet(id);
+  openSheet(() => sheetHead(open.length === 1 ? 'A Task Isn’t Checked Off' : 'Some Tasks Aren’t Checked Off') + `<div class="sb">
+    <p>The completion report lists every task as done. ${open.length === 1 ? 'This one isn’t' : 'These ' + plural(open.length, 'task') + ' aren’t'} checked off yet:</p>
+    <div class="box">${open.map(t => `<div class="task"><span class="tn">○ ${esc(t.name)}</span></div>`).join('')}</div>
+    <p class="hint">Confirm they were finished and the app checks them off and makes the report. If something wasn’t done, go back and remove it or finish it first.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Go Back</button><button type="button" class="btn p" data-act="repconfirm" data-id="${esc(id)}">They’re Done, Make Report</button></div></div>`);
+}
 function reportSheet(id) {
+  if (!PHOTOS[id]) loadPhotos(id);
   openSheet(() => {
     const j = jobById(id); if (!j) return gone('Job');
-    const n = photosOf(id, 'before').length + photosOf(id, 'after').length;
-    return sheetHead('Completion report') + `<div class="sb">${reportPaper(j)}
-    <div class="acts"><button class="btn p" data-act="sharereport" data-id="${esc(id)}">${ICON.share}Share</button><button class="btn" data-act="copyreport" data-id="${esc(id)}">Copy as text</button></div>
-    <p class="hint" id="dlmsg">${canDL() ? `Send the PDF to the customer when the job wraps up. ${n ? `It includes the ${plural(n, 'photo')}.` : 'Add before and after photos on the job and they print here too.'}` : NO_PDF}${(S.cfg.warranty || '').trim() ? '' : ' Add your warranty wording in Settings and it prints on every report.'}</p></div>`;
+    const n = photosOf(id, 'after').length;
+    return sheetHead('Completion Report') + `<div class="sb">${reportPaper(j)}
+    <div class="acts"><button class="btn p" data-act="sharereport" data-id="${esc(id)}">${ICON.share}Share</button><button class="btn" data-act="copyreport" data-id="${esc(id)}">Copy as Text</button></div>
+    <p class="hint" id="dlmsg">${canDL() ? (n ? `The PDF includes ${plural(n, 'after photo')}, 3 to a page.` : 'Add After photos on the job and they print on page 2, 3 to a page.') + ' Photos are deleted from the app 3 days after the report is sent.' : NO_PDF}</p></div>`;
   }, { live: true });
+}
+/* Crop a photo to a wide 16:9 frame so every photo on the report lines up. */
+function cropWide(p) {
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const W0 = img.naturalWidth, H0 = img.naturalHeight, r = 16 / 9;
+      let sw = W0, sh = W0 / r; if (sh > H0) { sh = H0; sw = H0 * r; }
+      const cw = Math.min(1100, Math.round(sw)), ch = Math.round(cw / r), cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+      const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch); cx.drawImage(img, (W0 - sw) / 2, (H0 - sh) / 2, sw, sh, 0, 0, cw, ch);
+      res(cv.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => res('');
+    img.src = p.data;
+  });
+}
+function pdfTasks(k, label, items) {
+  const { doc, M, R } = k;
+  k.room(44); k.label(label, M, k.y); k.y += 16;
+  items.forEach(s => {
+    k.font('normal', 10.5); const lines = k.wrap(s, R - M - 22); k.room(lines.length * 14 + 4);
+    doc.setFillColor(27, 122, 74); doc.circle(M + 6, k.y - 3.8, 6, 'F');
+    doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.5); doc.line(M + 3.2, k.y - 4, M + 5.4, k.y - 1.6); doc.line(M + 5.4, k.y - 1.6, M + 9.2, k.y - 6.6);
+    k.font('normal', 10.5, INK); lines.forEach((ln, i) => { const y = k.y + i * 14; doc.text(ln, M + 20, y); const w = doc.getTextWidth(ln); doc.setDrawColor(...GREY); doc.setLineWidth(0.7); doc.line(M + 20, y - 3.4, M + 20 + w, y - 3.4); });
+    k.y += lines.length * 14 + 5;
+  });
+  k.y += 8;
+}
+async function reportPDF(j) {
+  const k = await newPdf(), { doc, M, R } = k, d = reportData(j), c = S.cfg;
+  pdfInvHead(k, repModel(j), d.bill || {});
+  k.y += 6;
+  if (d.asked) pdfPara(k, 'Requested service', d.asked);
+  if (d.finished.length) pdfTasks(k, 'Completed tasks', d.finished.map(t => t.name));
+  if (d.mats.length) pdfTable(k, [{ t: 'Parts and materials installed' }, { t: 'Size', w: 90 }, { t: 'Qty', w: 70, r: true }], d.mats.map(m => [m.name, szTxt(m.size) || '', `${m.qty} ${m.unit}`.trim()]));
+  if (d.warranty) pdfPara(k, 'Warranty', d.warranty);
+  k.room(30); k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company}.`, M, k.y + 4);
+  k.font('normal', 9.5, GREY); k.text(`Questions about this work? Call or text ${c.phone}.`, M, k.y + 18); k.y += 28;
+  pdfReview(k);
+  /* Photos: their own pages, 3 wide photos to a page, numbered. */
+  const pics = []; for (const p of d.after) { const w = await cropWide(p); if (w) pics.push({ p, w }); }
+  const ph = 200, pw = ph * 16 / 9, gap = 22;
+  pics.forEach((x, i) => {
+    if (i % 3 === 0) {
+      doc.addPage(); k.y = M;
+      k.font('bold', 16, NAVY); k.text('Job Photos', M, k.y + 14);
+      k.font('normal', 9.5, GREY); k.text([j.title, j.customer, `Completed ${fmtLong(d.when)}`].filter(Boolean).join('  |  '), M, k.y + 30);
+      k.y += 40; k.rule(k.y, 1.2); k.y += 18;
+    }
+    const x0 = R - pw;
+    k.font('bold', 22, NAVY); k.text(String(i + 1), M, k.y + 26);
+    k.font('bold', 9, GREY); k.text('PHOTO', M, k.y + 40);
+    try { doc.addImage(x.w, 'JPEG', x0, k.y, pw, ph); } catch (e) { /* skip a photo the PDF can't read */ }
+    doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(x0, k.y, pw, ph, 4, 4, 'S');
+    k.y += ph + gap;
+  });
+  pdfFooter(k, `${c.company}  |  ${c.owner}, owner  |  ${c.phone}  |  Fully licensed and insured`);
+  return doc.output('blob');
+}
+
+/* ================= photo clean-up =================
+   Before and after photos are only kept long enough to go out on the completion report:
+   3 days after the report is shared, or 14 days after the job is completed if it never is. Receipt photos stay. */
+const PHOTO_KEEP_DAYS = 3, PHOTO_DONE_DAYS = 14;
+async function prunePhotos() {
+  if (!(SB.client && mode === 'cloud') || readOnly || !isStaff()) return;
+  try {
+    const rows = []; let from = 0;
+    for (;;) {
+      const { data, error } = await SB.client.from('docs').select('path,kind:data->>kind').like('col', 'jobs/%/photos').range(from, from + 999);
+      if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
+    }
+    const sentCut = addDays(-PHOTO_KEEP_DAYS), doneCut = addDays(-PHOTO_DONE_DAYS), gone = new Set();
+    rows.filter(r => r.kind !== 'receipt').forEach(r => {
+      const jobId = r.path.split('/')[1], j = jobById(jobId);
+      const old = !j || (j.repSent && j.repSent <= sentCut) || (j.status === 'done' && j.doneOn && j.doneOn <= doneCut) || j.status === 'cancelled' && dayOf(j.end || j.start || '') <= doneCut;
+      if (!old) return;
+      write(r.path, null); gone.add(jobId);
+      if (PHOTOS[jobId]) PHOTOS[jobId] = PHOTOS[jobId].filter(p => p.id !== r.path.split('/').pop());
+    });
+    gone.forEach(id => { const j = jobById(id); if (j && !j.photosGone) { j.photosGone = today(); put('jobs', j); } });
+    if (gone.size) console.log('RP removed photos on', gone.size, 'jobs');
+  } catch (e) { console.log('RP photo clean-up:', e); }
 }
 
 /* ================= restock list ================= */
@@ -2864,43 +2964,6 @@ function pdfList(k, label, items, tick) {
 function pdfFooter(k, text) {
   const { doc, M, R } = k, pages = doc.getNumberOfPages();
   for (let p = 1; p <= pages; p++) { doc.setPage(p); k.font('normal', 8.5, GREY); k.text(text, M, 768); if (pages > 1) k.text(`Page ${p} of ${pages}`, R, 768, { align: 'right' }); }
-}
-async function reportPDF(j) {
-  const k = await newPdf(), { doc, M, R, W } = k, d = reportData(j), c = S.cfg, mid = W / 2 + 6;
-  pdfHeader(k, d.title, [d.done ? `Completed ${fmtDay(d.when)}` : `${JOB_STATUS[j.status] || ''}, ${progress(j).pct}% done`]);
-  k.font('normal', 10);
-  pdfParties(k, 'Customer', [j.customer || '', j.phone || '', ...k.wrap(j.address || '', mid - M - 16)], 'Job', [...k.wrap(j.title || '', R - mid), j.start ? fmtDay(j.start) : '', ...((j.crew || []).length ? k.wrap('Crew: ' + j.crew.join(', '), R - mid) : [])]);
-  if (j.desc) pdfPara(k, 'What we were called for', j.desc);
-  if (d.finished.length) pdfList(k, 'Work completed', d.finished.map(t => t.name), true); else pdfPara(k, 'Work completed', 'No tasks checked off yet.');
-  if (!d.done && d.open.length) pdfList(k, 'Still to do', d.open.map(t => t.name));
-  if (d.used.length) {
-    k.room(50); k.label('Parts and materials installed', M, k.y); k.y += 6;
-    d.used.forEach(m => {
-      k.font('normal', 10); const name = k.wrap(m.name + (m.size ? ', ' + m.size : ''), R - M - 110), h = name.length * 12 + 7;
-      k.room(h); doc.text(name, M, k.y + 12); k.text(`${m.qty} ${m.unit || ''}`, R, k.y + 12, { align: 'right' });
-      k.y += h; k.rule(k.y, 0.5, [222, 227, 235]);
-    });
-    k.y += 18;
-  }
-  const pics = (label, list) => {
-    if (!list.length) return;
-    const gap = 14, cw = (R - M - gap) / 2, rows = [];
-    for (let i = 0; i < list.length; i += 2) rows.push(list.slice(i, i + 2).map(p => { const r = num(p.h) / (num(p.w) || 1) || 0.75; let w = cw, h = cw * r; if (h > 240) { h = 240; w = h / r; } return { p, w, h }; }));
-    rows.forEach((row, n) => {
-      const rh = Math.max(...row.map(x => x.h));
-      k.room(rh + (n ? 12 : 30));
-      if (!n) { k.label(label, M, k.y); k.y += 8; }
-      row.forEach((x, col) => { try { doc.addImage(x.p.data, /png/.test(x.p.data.slice(0, 20)) ? 'PNG' : 'JPEG', M + col * (cw + gap), k.y, x.w, x.h); } catch (e) { /* leave out a photo the PDF can't read */ } });
-      k.y += rh + 12;
-    });
-    k.y += 8;
-  };
-  pics('Before', d.before); pics('After', d.after);
-  if (d.warranty) pdfPara(k, 'Warranty', d.warranty);
-  k.room(30); k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company}.`, M, k.y + 4); k.y += 14;
-  pdfReview(k);
-  pdfFooter(k, `${c.company}  |  ${c.owner}, owner  |  ${c.phone}  |  Fully licensed and insured`);
-  return doc.output('blob');
 }
 async function restockPDF() {
   const k = await newPdf(), { doc, M, R } = k, rows = restockRows(), all = restockAll();
@@ -4154,7 +4217,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4556,8 +4619,9 @@ const A = {
   archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `RP-Management-archive-before-${archCutoff()}.zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
   archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
   restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
-  report: el => reportSheet(el.dataset.id),
-  sharereport: el => shareDoc('rep:' + el.dataset.id),
+  report: el => reportGate(el.dataset.id),
+  repconfirm: el => { const j = jobById(el.dataset.id); if (!j) return; (j.tasks || []).forEach(t => { if (!t.done) { t.done = true; t.doneOn = t.doneOn || today(); } }); put('jobs', j); back(); reportSheet(j.id); toast('Tasks checked off.'); },
+  sharereport: el => { const j = jobById(el.dataset.id); if (j && (j.tasks || []).some(t => !t.done)) return reportGate(j.id); shareDoc('rep:' + el.dataset.id); },
   copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j), 'Report copied.'); },
   photo: el => photoSheet(el.dataset.id, el.dataset.p),
   delphoto: el => {
@@ -5579,9 +5643,10 @@ function usageSheet() {
     <div class="box"><h3>File Storage</h3><p class="hint">Sent PDFs: ${USAGE.pdf ? `<b>${plural(USAGE.pdf.n, 'file')}, ${fmtMB(USAGE.pdf.b)}</b> of the Free plan’s 1 GB` : '…'}. They delete themselves a day after sending.</p></div>
     <div class="box"><h3>How Long Data Is Kept</h3><ul class="keep">
       <li><b>Sent PDF copies:</b> deleted after 1 day.</li>
+      <li><b>Before and after photos:</b> deleted 3 days after the completion report is sent, or 14 days after the job is completed.</li>
       <li><b>Shopping cart history:</b> cleared after 90 days.</li>
       <li><b>Finished tasks:</b> cleared 6 months after they’re checked off.</li>
-      <li><b>Finished, paid jobs with their estimates, invoices and photos:</b> archived after 18 months. You download the archive first.</li>
+      <li><b>Finished, paid jobs with their estimates and invoices:</b> archived after 18 months. You download the archive first.</li>
       <li><b>Unpaid invoices, customers, time cards and settings:</b> kept until you delete them.</li>
     </ul><p class="hint">Sizes are estimates from the records on this device. The exact numbers are on the <a href="https://supabase.com/dashboard/project/nocsbsddrpklglxpuqjc/settings/billing/usage" target="_blank" rel="noopener">Supabase usage page</a>.</p></div>
     </div>`; }, { live: true, tag: 'usage' });
@@ -5597,6 +5662,7 @@ function pruneOld() {
   todos().filter(t => t.done && t.doneOn && t.doneOn < todoCut && !/^backup-/.test(t.id || '')).forEach(t => { drop('todos', t.id); n++; });
   todos().filter(t => t.done && t.doneOn && /^backup-/.test(t.id || '') && t.doneOn < addDays(-400)).forEach(t => { drop('todos', t.id); n++; });
   if (n) console.log('RP cleared', n, 'old records');
+  setTimeout(prunePhotos, 3000);
 }
 Object.assign(A, { usage: () => isStaff() && usageSheet() });
 /* ================= material request to a supply house =================
