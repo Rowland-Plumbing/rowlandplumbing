@@ -536,7 +536,9 @@ function render() {
   view.innerHTML = removedMe() ? vRemoved() : previewBar() + (mode === 'loading' ? vLoading() : ({ home: vHome, calendar: vCalTab, jobs: () => workToggle(vJobs()), invoices: () => workToggle(vInvoices()), inventory: vInventory }[UI.tab] || vHome)());
   restoreFocus(focus);
   const dl = $('#dirlbl'); if (dl) dl.textContent = isStaff() ? 'Directory' : 'Inventory';
-  $$('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === (UI.tab === 'invoices' ? 'jobs' : UI.tab) ? 'page' : 'false'));
+  const curDir = (l => l.some(x => x[0] === UI.dir) ? UI.dir : l[0][0])(dirList());
+  /* Phone tabs: Work covers Jobs and Invoices, Directory covers its three lists. Desktop side panel: one button each. */
+  $$('.tabs button').forEach(b => b.setAttribute('aria-current', (b.dataset.dir ? UI.tab === 'inventory' && curDir === b.dataset.dir : 'desk' in b.dataset ? UI.tab === b.dataset.tab : b.dataset.tab === (UI.tab === 'invoices' ? 'jobs' : UI.tab)) ? 'page' : 'false'));
   syncLabel();
 }
 function go(tab) {
@@ -779,7 +781,7 @@ function vJobs() {
 function workToggle(html) {
   if (!isStaff()) return html;
   const sw = `<div class="viewsw worksw" role="group" aria-label="Show"><button data-tab="jobs" aria-pressed="${UI.tab === 'jobs'}">Jobs</button><button data-tab="invoices" aria-pressed="${UI.tab === 'invoices'}">Invoices</button></div>`;
-  html = html.replace(/<h1>(Jobs|Invoices)<\/h1>/, '<h1>Work</h1>');
+  html = html.replace(/<h1>(Jobs|Invoices)<\/h1>/, (_, t) => `<h1><span class="mobonly">Work</span><span class="deskonly">${t}</span></h1>`);
   const i = html.indexOf('</div></div>'); return i < 0 ? sw + html : html.slice(0, i + 12) + sw + html.slice(i + 12);
 }
 function vCalTab() {
@@ -853,7 +855,7 @@ function vInventory() {
     services: isStaff() ? `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>` : '',
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
-  return `${pageHead(DIRS.length > 1 ? 'Directory' : 'Inventory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
+  return `${pageHead(DIRS.length > 1 ? `<span class="mobonly">Directory</span><span class="deskonly">${(DIRS.find(x => x[0] === d) || [, 'Directory'])[1]}</span>` : 'Inventory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
   ${DIRS.length > 1 ? `<div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l}</button>`).join('')}</div>` : ''}
   ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
 }

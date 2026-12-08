@@ -499,7 +499,10 @@ details.more>div{margin-top:8px}
  .paper .cols{grid-template-columns:minmax(0,1fr)}
 }
 /* Laptop and desktop: the tab bar becomes a left sidebar and pages sit in a centered column. Phones keep the bottom tabs. */
+.deskonly{display:none!important}
 @media (min-width:1024px){.crewview .tabs{grid-template-columns:none}
+ .mobonly{display:none!important}.deskonly{display:revert!important}.tabs button.deskonly{display:flex!important}.crewview .tabs [data-owner]{display:none!important}
+ .worksw,.dirtabs{display:none!important}
  .tabs{top:var(--toph,61px);bottom:0;right:auto;width:208px;grid-auto-flow:row;grid-auto-rows:min-content;grid-auto-columns:auto;align-content:start;gap:4px;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
  .tabs button{display:flex;align-items:center;justify-content:flex-start;gap:12px;min-height:46px;padding:10px 14px;font-size:15px;border-radius:10px}
  .tabs button:hover{background:var(--card,rgba(127,127,127,.08))}
@@ -526,16 +529,21 @@ details.more>div{margin-top:8px}
 <nav class="tabs" aria-label="Sections">
   <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
   <button data-tab="calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendar</button>
-  <button data-tab="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-40 12 12)"><path d="M5 3.5h9.5l3 2v3h-3l-1 -.5H5z"/><path d="M10 9v11.5a1.25 1.25 0 0 0 2.5 0V9"/></g></svg>Work</button>
-  <button data-tab="inventory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5z"/><path d="M5 3v18"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16a3.6 3.6 0 0 1 7 0"/><path d="M19 7h2M19 12h2M19 17h2"/></svg><span id="dirlbl">Directory</span></button>
+  <button class="mobonly" data-tab="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-40 12 12)"><path d="M5 3.5h9.5l3 2v3h-3l-1 -.5H5z"/><path d="M10 9v11.5a1.25 1.25 0 0 0 2.5 0V9"/></g></svg>Work</button>
+  <button class="mobonly" data-tab="inventory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5z"/><path d="M5 3v18"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16a3.6 3.6 0 0 1 7 0"/><path d="M19 7h2M19 12h2M19 17h2"/></svg><span id="dirlbl">Directory</span></button>
+  <button class="deskonly" data-tab="jobs" data-desk><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-40 12 12)"><path d="M5 3.5h9.5l3 2v3h-3l-1 -.5H5z"/><path d="M10 9v11.5a1.25 1.25 0 0 0 2.5 0V9"/></g></svg>Jobs</button>
+  <button class="deskonly" data-tab="invoices" data-desk data-owner><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5h9l4 4v15H6z"/><path d="M15 2.5v4h4"/><path d="M12.5 10.5h-2a1.5 1.5 0 0 0 0 3h1a1.5 1.5 0 0 1 0 3h-2.5M11 9.5v1M11 16.5v1"/></svg>Invoices</button>
+  <button class="deskonly" data-tab="inventory" data-dir="customers" data-desk data-owner><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5z"/><path d="M5 3v18"/><circle cx="12" cy="10" r="2.5"/><path d="M8.5 16a3.6 3.6 0 0 1 7 0"/><path d="M19 7h2M19 12h2M19 17h2"/></svg>Customers</button>
+  <button class="deskonly" data-tab="inventory" data-dir="services" data-desk data-owner><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a3.5 3.5 0 0 0-4.6 4.4L4 16.8 7.2 20l5.9-5.9a3.5 3.5 0 0 0 4.4-4.6l-2.1 2.1-2.3-.6-.6-2.3z"/></svg>Services</button>
+  <button class="deskonly" data-tab="inventory" data-dir="inventory" data-desk><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>Inventory</button>
 </nav>
 
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612081430"></script>
-<script src="catalog.js?v=202612081430"></script>
-<script src="content.js?v=202612081430"></script>
-<script src="app.js?v=202612081430"></script>
+<script src="assets.js?v=202612081445"></script>
+<script src="catalog.js?v=202612081445"></script>
+<script src="content.js?v=202612081445"></script>
+<script src="app.js?v=202612081445"></script>
 </body>
 </html>
