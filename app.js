@@ -521,6 +521,7 @@ function render() {
   document.body.classList.toggle('clerk', isClerk());
   if (SQ_BACK) setTimeout(sqReturn, 0);
   if (!PDFL.cleaned && mode === 'cloud' && cloudFresh && canLink()) { PDFL.cleaned = true; setTimeout(cleanPdfs, 4000); }
+  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); }
   if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
@@ -4097,7 +4098,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4155,6 +4156,7 @@ function settings() {
     <div class="list">
       ${setRow('setacct', '👤', 'Account', esc(m.name || 'Your name') + ' · ' + esc(roleOf(m)))}
       ${setRow('setlook', '🎨', 'Appearance', (SIMPLE() ? 'Simple' : 'Detailed') + ' view · ' + (THEMES.find(t => t[0] === themePref()) || THEMES[0])[1] + ' theme')}
+      ${isStaff() && canDL() ? setRow('backupset', '💾', 'Backup', lastBk() ? 'Last backup ' + esc(fmtDay(lastBk())) : 'Download a backup each month') : ''}
       ${setRow('appver', '🔄', 'App Version', esc((appVerId() || 'local') + ' · ' + verLabel(appVerId())) + ' · Update App')}
       ${SB.client && !window.claude ? setRow('pushsheet', '🔔', 'Notifications', pushOnNow() ? 'On for this phone' : 'Off for this phone') : ''}
     </div>
@@ -4301,6 +4303,36 @@ function archTask() {
   const start = `${d.getFullYear()}-${String(qn * 3 + 1).padStart(2, '0')}-01`;
   put('todos', { id, ts: Date.now(), by: meId(), byName: me().name, who: meId(), whoName: me().name, done: false, kind: 'task', title: 'Archive records older than 18 months',
     due: addDaysFrom(start, 14), remind: '', place: '', cart: false, note: 'Settings, then Data, then Archive old records. Download the archive, save it to iCloud Drive, then delete those jobs.' });
+}
+/* Monthly backup: a task for the Admin (the owner if there is no Admin) each month until a backup is downloaded. */
+const BACKUP_FOLDER = 'RP Management Backups';
+const backupWho = () => { const a = team().find(m => roleOf(m) === 'Admin' && m.status !== 'removed'); return a ? { who: a.id, whoName: a.name || 'Admin' } : { who: 'owner', whoName: nameFor('owner') || 'Owner' }; };
+function backupTask() {
+  if (!isStaff() || readOnly) return;
+  const mo = today().slice(0, 7), id = `backup-${mo}`;
+  if (todos().some(t => t.id === id) || lastBk() >= mo + '-01') return;
+  put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), done: false, kind: 'task', title: 'Download the monthly backup',
+    due: [`${mo}-07`, today()].sort().pop(), remind: '', place: '', cart: false,
+    note: `In RP Management: Settings, then Backup, then Download Backup. Save the file to the "${BACKUP_FOLDER}" folder in iCloud Drive (Files app). Checking this off happens on its own once the backup downloads.` });
+}
+const lastBk = () => [S.cfg.lastBackup || '', ...todos().filter(t => /^backup-/.test(t.id) && t.done).map(t => t.doneOn || '')].sort().pop() || '';
+function backupDone() {
+  if (isOwner()) { S.cfg.lastBackup = today(); putCfg(); }
+  const id = `backup-${today().slice(0, 7)}`, t = todos().find(x => x.id === id);
+  const done = { done: true, doneOn: today(), doneBy: meId(), doneByName: me().name };
+  if (t) { if (!t.done) { Object.assign(t, done); put('todos', t); } }
+  else put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), kind: 'task', title: 'Download the monthly backup', due: today(), remind: '', place: '', cart: false, note: '', ...done });
+}
+function backupSheet() {
+  openSheet(() => sheetHead('Backup') + `<div class="sb">
+    <p class="hint">${lastBk() ? `Last backup: <b>${esc(fmtLong(lastBk()))}</b>.` : 'No backup downloaded yet.'} Download one each month. It is one file with every job, invoice, customer and stock item.</p>
+    <div class="acts"><button type="button" class="btn p big wide" data-act="backup">Download Backup</button></div>
+    <div class="box"><h3>Where to save it</h3><ol class="steps">
+      <li>One time: open the <b>Files</b> app, tap <b>iCloud Drive</b>, then the <b>⋯</b> button, then <b>New Folder</b>. Name it <b>${BACKUP_FOLDER}</b>.</li>
+      <li>Each month: tap Download Backup above. When iPhone asks, save it into <b>${BACKUP_FOLDER}</b>. On a computer, move it there from Downloads.</li>
+      <li>Keep every file. Each name has its date, like RP-Management-backup-${today()}.json.</li></ol></div>
+    ${isOwner() ? '<p class="hint">To restore a backup: Settings, then Data.</p>' : ''}
+  </div>`, { live: true, tag: 'backup' });
 }
 const addDaysFrom = (day, n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
 function setAbout() {
@@ -4461,7 +4493,8 @@ const A = {
   },
   imppicker: async () => { try { const got = await navigator.contacts.select(PICK_PROPS, { multiple: true }); impLoad(got.map(g => { const a = (g.address || [])[0] || {}; return { name: (g.name || [])[0] || '', phone: fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0] || '', email: (g.email || [])[0] || '', address: [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '), notes: '' }; }).filter(c => c.name)); } catch (e) { /* closed */ } },
   impgo: () => { if (!isStaff()) return; let n = 0; const had = IMP.list.map(c => !!custDupe(c)), names = new Set(S.customers.map(c => nameKey(c.name))); [...IMP.pick].sort((a, b) => a - b).forEach(i => { const c = IMP.list[i]; if (!c || had[i] || names.has(nameKey(c.name))) return; names.add(nameKey(c.name)); put('customers', { id: uid(), ts: Date.now(), ...c }); n++; }); IMP.list = []; IMP.pick = new Set(); back(); render(); toast(n ? `${plural(n, 'customer')} added.` : 'Those were already customers.'); },
-  backup: el => download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`),
+  backup: async el => { if (await download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`)) { backupDone(); refreshSheet(); toast(`Backup saved. Keep it in the ${BACKUP_FOLDER} folder.`); } },
+  backupset: () => isStaff() && backupSheet(),
   archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `RP-Management-archive-before-${archCutoff()}.zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
   archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
   restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
