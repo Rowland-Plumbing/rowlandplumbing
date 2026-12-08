@@ -1689,19 +1689,21 @@ const NO_PDF = 'PDF download isn’t available in this view. Copy it as text, or
 const invSubject = v => `${S.cfg.company} ${isQuote(v) ? 'estimate' : !isQuote(v) && v.status === 'paid' ? 'paid receipt, invoice' : 'invoice'}${v.num ? ' ' + numTxt(v.num) : ''}`;
 /* Invoice links: the PDF is saved online (Supabase storage, bucket "invoices") under a long random name,
    so an email can carry a link with To and Subject filled in. Re-sending saves the newest PDF under the same link. */
-const PDFL = { url: new Map(), busy: new Set(), err: new Map() };
+const PDFL = { url: new Map(), busy: new Set(), err: new Map(), step: '' };
 const invFileName = v => { const j = jobById(v.jobId) || {}; return `Rowland-Plumbing-${isQuote(v) ? 'estimate' : v.status === 'paid' ? 'PAID-receipt' : 'invoice'}-${numTxt(v.num) || 'draft'}-${j.customer || 'customer'}.pdf`.replace(/[^\w.-]+/g, '-'); };
 const canLink = () => !!(SB.client && SB.session && isStaff() && mode === 'cloud');
 async function makePdfLink(id) {
   const v = invById(id); if (!v || PDFL.busy.has(id) || !canLink()) return;
   PDFL.busy.add(id); PDFL.err.delete(id); refreshSheet();
+  /* Each step has a time limit, so the button never waits forever; the message names the step that failed. */
+  const step = (name, pr, ms) => { PDFL.step = name; return Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error(`${name} took too long`)), ms))]); };
   try {
-    if (sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id)) await Promise.race([makeSqLink(id), new Promise(r => setTimeout(r, 8000))]);
-    await loadJsPDF();
+    if (sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id)) await Promise.race([makeSqLink(id).catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
+    await step('Loading the PDF maker', loadJsPDF(), 15000);
     if (!v.pdfKey) { v.pdfKey = (crypto.randomUUID ? crypto.randomUUID() + crypto.randomUUID() : uid() + uid() + uid()).replace(/-/g, ""); put('invoices', v); }
-    const path = `${v.pdfKey}/${invFileName(v)}`, blob = await invoicePDF(invById(id) || v);
-    const st = SB.client.storage.from('invoices'), up = await st.upload(path, blob, { upsert: true, contentType: 'application/pdf', cacheControl: '60' });
-    if (up.error) throw up.error;
+    const path = `${v.pdfKey}/${invFileName(v)}`, blob = await step('Making the PDF', invoicePDF(invById(id) || v), 20000);
+    const st = SB.client.storage.from('invoices'), up = await step('Saving the PDF online', st.upload(path, blob, { upsert: true, contentType: 'application/pdf', cacheControl: '60' }), 25000);
+    if (up.error) throw new Error('Saving the PDF online: ' + (up.error.message || up.error.error || 'refused'));
     PDFL.url.set(id, st.getPublicUrl(path).data.publicUrl + '?v=' + Date.now().toString(36));
   } catch (e) { PDFL.err.set(id, (e && e.message) || 'upload failed'); console.log('invoice link:', e); }
   PDFL.busy.delete(id); refreshSheet();
@@ -1712,7 +1714,8 @@ function mailBtn(v, email, first) {
   if (url) return `<a class="btn p big wide" data-act="mailinv" data-id="${e}" href="mailto:${esc(email)}?subject=${encodeURIComponent(invSubject(v))}&body=${encodeURIComponent(invMessage(v, url))}">${ICON.share}Email ${esc(email ? first : 'the customer')}</a>
       <p class="hint">Opens Mail with ${email ? esc(email) + ', ' : ''}the subject and the message filled in. The PDF is a link in the message.${email ? '' : ' Add an email to this customer to fill in the To line.'}</p>`;
   if (PDFL.err.has(id)) return `<p class="hint lowdot">Couldn’t make the invoice link (${esc(PDFL.err.get(id))}).${isOwner() ? ' If this is the first time, run invoice-links.sql in Supabase.' : ''} <button class="link" data-act="pdflinkretry" data-id="${e}">Try again</button></p>`;
-  return `<button class="btn p big wide" disabled>Getting the invoice link ready…</button>`;
+  if (!PDFL.busy.has(id)) setTimeout(() => makePdfLink(id), 0);   // not started yet: start it
+  return `<button class="btn p big wide" disabled>Getting the invoice link ready…</button>${PDFL.step && PDFL.busy.has(id) ? `<p class="hint">${esc(PDFL.step)}…</p>` : ''}`;
 }
 function shareInvoice(id, btn) {
   const v = invById(id); if (!v) return;
