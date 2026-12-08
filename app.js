@@ -605,7 +605,7 @@ function vHome() {
     <span class="rt num">${trackOf(i) === 'level' ? `<b class="lowdot">${LEVELS[levelOf(i)]}</b>` : `<b class="lowdot">${esc(i.qty)} ${esc(i.unit || '')}</b><span class="s">alert at ${esc(i.min)}</span>`}</span></button>`;
 
   const banner = `${SB.client && SB.session && (mode === 'local' || readOnly) && !(SB.me && SB.me.status === 'removed') ? `<div class="banner"><span class="grow"><b>Not saving online.</b> Changes stay on this phone only, and pay links won’t work. Reason: ${esc(SYNC_ERR || 'not connected')}. Send this to Solomon.</span><button class="btn sm p" data-act="reloadapp">Try Again</button></div>` : ''}${cloudEmpty && window.RP_TEST_SAMPLE ? `<div class="banner q"><span class="grow"><b>Welcome to RP Management.</b> Test build.</span><span class="rowbtns"><button class="btn sm p" data-act="startfresh">Start Fresh</button><button class="btn sm" data-act="loadsample">Try Sample Data</button></span></div>` : ''}`;
-    const payCard = payrollDayCard();
+    const payCard = payrollDayCard() + nudgeCard();
   /* Simple view (the default): only today's jobs, money owed and what to buy. Detailed view keeps the full dashboard. */
   if (SIMPLE()) {
     const todayList = onToday.slice().sort(byStart), soon = todayList.length ? [] : upcoming.slice(0, 3);
@@ -3734,6 +3734,14 @@ function payFor(p, per) {
   return { hrs: w1 + w2, reg, ot, rate, gross: Math.round((reg * rate + ot * rate * 1.5) * 100) / 100 };
 }
 const fmtPer = per => `${fmtDay(ymd(per.start))} to ${fmtDay(ymd(per.end))}`;
+/* Unpaid invoices a week old (and again each week until paid): remind the owner and office to text the customer. */
+const needsNudge = v => !isQuote(v) && v.status === 'unpaid' && invTotals(v).balance > 0.005 && dayOf(v.sentOn || v.date) <= addDays(-7) && (!v.remindedOn || v.remindedOn <= addDays(-7));
+function nudgeCard() {
+  if (!isStaff()) return '';
+  const list = S.invoices.filter(needsNudge).sort((a, b) => dayOf(a.sentOn || a.date).localeCompare(dayOf(b.sentOn || b.date))); if (!list.length) return '';
+  return `<section class="sec" data-owner><div class="sh"><h2>Send Payment Reminders</h2><span class="hint">a week or more unpaid</span></div><div class="list">${list.slice(0, 5).map(v => { const j = jobById(v.jobId) || {}, tel = telHref(j.phone), age = daysBetween(v.sentOn || v.date, today());
+    return `<div class="row"><button class="grow" data-act="inv" data-id="${esc(v.id)}" style="all:unset;flex:1;cursor:pointer"><span class="t">${esc(j.customer || 'No customer')}</span><span class="s">${esc(numTxt(v.num))} · ${usd(invTotals(v).balance)} · ${plural(age, 'day')} old${v.remindedOn ? ` · last reminded ${esc(fmtDay(v.remindedOn))}` : ''}</span></button>${tel ? `<a class="btn sm p" data-act="remind" data-id="${esc(v.id)}" href="sms:${esc(tel)}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a>` : '<button class="btn sm" data-act="inv" data-id="' + esc(v.id) + '">Open</button>'}</div>`; }).join('')}${list.length > 5 ? `<button class="row" data-tab="invoices"><span class="grow s">And ${list.length - 5} more</span></button>` : ''}</div></section>`;
+}
 /* Payroll day (every other Wednesday): a reminder on Home for the owner and office. Crew is paid that Friday. */
 const isPayrollDay = () => ymd(payPeriod(-1).payday) === today();
 function payrollDayCard() {
@@ -4927,7 +4935,7 @@ function pushSheet() {
         ${box('requests', 'New service requests', 'Right away, when someone fills out the website form', isStaff())}
         ${box('tasks', 'Tasks and reminders', 'When made for you, and at its reminder time')}
         ${box('jobs', 'Today’s jobs', 'Each morning at 7 AM')}
-        ${box('invoices', 'Invoices due', 'Due or overdue, each morning at 7 AM', isStaff())}
+        ${box('invoices', 'Invoices', 'Due, overdue or a week unpaid, each morning at 7 AM', isStaff())}
         ${box('estimates', 'Estimates expiring', 'Expiring today, each morning at 7 AM', isStaff())}
         ${box('payroll', 'Payroll day', 'Every other Wednesday at 7 AM', isStaff())}
         </div>

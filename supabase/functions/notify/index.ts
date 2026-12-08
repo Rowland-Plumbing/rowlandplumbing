@@ -90,6 +90,9 @@ async function daily(db: any) {
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(setRow?.data?.payday || '') ? setRow.data.payday : '2026-12-09';
   const dayN = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5;
   const payrollToday = (((dayN(day) - dayN(anchor)) % 14) + 14) % 14 === 0;
+  // Unpaid invoices sent a week ago or more, not reminded in the last week (the app stamps remindedOn when a reminder is texted).
+  const weekAgo = new Date((dayN(day) - 7) * 864e5).toISOString().slice(0, 10);
+  const nudge = invoices.filter(v => !isQuote(v) && v.status === 'unpaid' && bal(v) > 0.005 && String(v.sentOn || v.date || '9').slice(0, 10) <= weekAgo && (!v.remindedOn || v.remindedOn <= weekAgo));
   const fmtD = (n: number) => new Date(n * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   let sent = 0;
   const byMember = new Map<string, Sub[]>();
@@ -104,6 +107,7 @@ async function daily(db: any) {
     if (!staff.has(mid)) continue;
     for (const v of dueToday.slice(0, 5)) sent += await send(db, list, { title: `Invoice #${v.num || ''} due today`, body: `${custOf(v)} owes ${usd(bal(v))}. Send a reminder?`, tag: 'inv-' + v.id, url: './index.html#invoices' }, 'invoices');
     if (overdue.length) sent += await send(db, list, { title: `${overdue.length} overdue invoice${overdue.length === 1 ? '' : 's'}`, body: `${usd(overdue.reduce((a, v) => a + bal(v), 0))} past due. Oldest: ${custOf(overdue.sort((a, b) => a.due.localeCompare(b.due))[0])}.`, tag: 'overdue-' + day, url: './index.html#invoices' }, 'invoices');
+    if (nudge.length) sent += await send(db, list, { title: `Send payment reminder${nudge.length === 1 ? '' : 's'}`, body: `${nudge.length} unpaid invoice${nudge.length === 1 ? ' is' : 's are'} a week old or more: ${nudge.slice(0, 3).map(custOf).join(', ')}${nudge.length > 3 ? ' and more' : ''}. Tap to send reminders.`, tag: 'nudge-' + day, url: './index.html#home' }, 'invoices');
     if (payrollToday) sent += await send(db, list, { title: 'Run payroll today', body: `Pay period ${fmtD(dayN(day) - 14)} to ${fmtD(dayN(day) - 1)}. Crew gets paid Friday, ${fmtD(dayN(day) + 2)}.`, tag: 'payroll-' + day, url: './index.html#home' }, 'payroll');
     for (const v of quotesEnding.slice(0, 3)) sent += await send(db, list, { title: 'Estimate expires today', body: `${custOf(v)}: estimate ${v.num ? '#' + v.num : ''}. Follow up?`, tag: 'est-' + v.id, url: './index.html#invoices' }, 'estimates');
   }
