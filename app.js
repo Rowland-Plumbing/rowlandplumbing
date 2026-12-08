@@ -2977,22 +2977,37 @@ function incomeRows(by) {
   const now = new Date(); now.setHours(0, 0, 0, 0); const rows = [];
   for (let i = 0; i < 12; i++) {
     let a, b, label;
+    let tag;
     if (by === 'week') { a = new Date(now); a.setDate(a.getDate() - ((a.getDay() + 6) % 7) - 7 * i); b = new Date(a); b.setDate(b.getDate() + 6);
-      label = i === 0 ? 'This Week' : i === 1 ? 'Last Week' : `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to ${b.toLocaleDateString('en-US', a.getMonth() === b.getMonth() ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`; }
+      label = 'Week of ' + a.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }); tag = i === 0 ? 'This week' : i === 1 ? 'Last week' : ''; }
     else { a = new Date(now.getFullYear(), now.getMonth() - i, 1); b = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
-      label = i === 0 ? 'This Month' : a.toLocaleDateString('en-US', { month: 'long', year: a.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); }
+      label = a.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }); tag = i === 0 ? 'This month' : i === 1 ? 'Last month' : ''; }
     const A0 = ymd(a), B0 = ymd(b), hit = pays.filter(p => p.date >= A0 && p.date <= B0);
-    rows.push({ label, range: by === 'week' && i < 2 ? `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to ${b.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '', amt: hit.reduce((s, p) => s + p.amount, 0), n: hit.length });
+    rows.push({ label, tag, range: by === 'week' ? `${a.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to ${b.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '', amt: hit.reduce((s, p) => s + p.amount, 0), n: hit.length });
   }
   return rows;
 }
+/* Year to date: money received since January 1, and a projection for the full year at the same pace. */
+function incomeYtd() {
+  const now = new Date(), y = now.getFullYear(), A0 = `${y}-01-01`, B0 = today(), hit = payList().filter(p => p.date >= A0 && p.date <= B0);
+  const amt = hit.reduce((s, p) => s + p.amount, 0), days = Math.floor((new Date(B0 + 'T12:00:00') - new Date(A0 + 'T12:00:00')) / 864e5) + 1, inYear = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365;
+  return { y, amt, n: hit.length, days, proj: days ? amt / days * inYear : 0, perMonth: days ? amt / days * (inYear / 12) : 0, range: `January 1 to ${new Date(B0 + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}` };
+}
 function incomeSheet() {
   openSheet(() => {
-    const by = INC.by, rows = incomeRows(by), [cur, prev] = rows, tot = rows.reduce((s, r) => s + r.amt, 0), unit = by === 'week' ? 'week' : 'month';
-    return sheetHead('Income') + `<div class="sb">
-    <div class="authseg viewseg" role="group" aria-label="Show income by"><button type="button" data-act="incby" data-v="week" aria-pressed="${by === 'week'}">Weekly</button><button type="button" data-act="incby" data-v="month" aria-pressed="${by === 'month'}">Monthly</button></div>
-    <div class="sum" style="margin:0"><div><b>${usd0(cur.amt)}</b><span>${cur.label}</span></div><div><b>${usd0(prev.amt)}</b><span>${prev.label}</span></div><div><b>${usd0(tot / 12)}</b><span>${by === "week" ? "Weekly" : "Monthly"} average</span></div></div>
-    <div class="list">${rows.map(r => `<div class="row"><span class="grow"><span class="t">${esc(r.label)}</span><span class="s">${r.range ? esc(r.range) + ' · ' : ''}${plural(r.n, 'payment')}</span></span><span class="rt num"><b>${usd(r.amt)}</b></span></div>`).join('')}</div>
+    const by = INC.by === 'ytd' || INC.by === 'month' ? INC.by : 'week', seg = `<div class="authseg viewseg" role="group" aria-label="Show income by">${[['week', 'Weekly'], ['month', 'Monthly'], ['ytd', 'Year to Date']].map(([v, l]) => `<button type="button" data-act="incby" data-v="${v}" aria-pressed="${by === v}">${l}</button>`).join('')}</div>`;
+    if (by === 'ytd') {
+      const t = incomeYtd();
+      return sheetHead('Income') + `<div class="sb">${seg}
+      <div class="sum" style="margin:0"><div><b>${usd0(t.amt)}</b><span>Year to date, ${t.y}</span></div><div><b>${usd0(t.proj)}</b><span>Projected for ${t.y}</span></div></div>
+      <p class="hint">${esc(t.range)} · ${plural(t.n, 'payment')} · about ${usd0(t.perMonth)} a month.</p>
+      <p class="hint">Projected keeps this year’s pace so far through December 31.</p>
+      </div>`;
+    }
+    const rows = incomeRows(by), [cur, prev] = rows, tot = rows.reduce((s, r) => s + r.amt, 0), unit = by === 'week' ? 'week' : 'month';
+    return sheetHead('Income') + `<div class="sb">${seg}
+    <div class="sum" style="margin:0"><div><b>${usd0(cur.amt)}</b><span>${cur.tag}</span></div><div><b>${usd0(prev.amt)}</b><span>${prev.tag}</span></div><div><b>${usd0(tot / 12)}</b><span>${by === 'week' ? 'Weekly' : 'Monthly'} average</span></div></div>
+    <div class="list">${rows.map(r => `<div class="row"><span class="grow"><span class="t">${esc(r.label)}</span><span class="s">${[r.tag, r.range, plural(r.n, 'payment')].filter(Boolean).map(esc).join(' · ')}</span></span><span class="rt num"><b>${usd(r.amt)}</b></span></div>`).join('')}</div>
     <p class="hint">Money received, by the date it came in. Last 12 ${unit}s: ${usd(tot)}.</p>
     </div>`;
   }, { live: true });
@@ -4098,7 +4113,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
