@@ -47,7 +47,11 @@ const ICON = {
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></svg>',
-  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg>'
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5M5 14v6h14v-6"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 7 0 0 1-11.3 6.4L4 20l1.4-3.7A7 7 0 0 1 4 12a8 7 0 0 1 16 0z"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg>'
 };
 
 /* ================= price book ================= */
@@ -1149,7 +1153,7 @@ function jobDoneBtn(j, invs, billed) {
   if (live && paid) return `<button class="btn ok big wide" data-act="completeclose" data-id="${id}">Complete and Close</button>`;
   if (live) return `<button class="btn ok big wide" data-act="completeinv" data-id="${id}">Complete and Invoice</button>`;
   if (invs.some(v => !isQuote(v) && v.status === 'unpaid')) return '';
-  return j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${id}">Create and Send Invoice</button>` : '';
+  return j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${id}">Create and Share Invoice</button>` : '';
 }
 /* ----- service requests from the website form ----- */
 const reqWhen = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
@@ -1252,11 +1256,11 @@ function billBox(j, invs) {
   let first = false; const bar = steps.map(([t, st]) => { const cls = st === 'now' && !first ? (first = true, 'now') : st === 'now' ? '' : st; return `<span class="bstep ${cls}">${st === 'skip' ? '<s>' + t + '</s>' : t}</span>`; }).join('');
   let next = '';
   if (inv) next = paid ? `<p class="hint">Paid in full${inv.paidOn ? ' ' + esc(fmtDay(inv.paidOn)) : ''}. ${done ? 'Nothing left to do.' : 'Tap Complete and Close at the bottom when the work is finished.'}</p>`
-    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(inv.id)}">${ICON.share}Send Invoice</button></div>
+    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(inv.id)}">${ICON.share}Share Invoice</button></div>
       <div class="acts jpay"><label class="hint" for="paymethod">Paid by</label><select id="paymethod" data-keep style="width:auto;flex:1 1 120px">${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select><button class="btn ok" data-act="payfull" data-id="${esc(inv.id)}">Mark Paid</button></div>`;
   else if (est) next = est.qSent || est.approved === true
-    ? `<p class="hint">${est.approved === true ? 'Estimate approved.' : `Estimate sent ${esc(fmtDay(est.qSent))}.`}</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button><button class="btn" data-act="shareinv" data-id="${esc(est.id)}">${est.qSent ? 'Send Estimate Again' : 'Send Estimate'}</button></div>`
-    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(est.id)}">${ICON.share}Send Estimate</button><button class="btn" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`;
+    ? `<p class="hint">${est.approved === true ? 'Estimate approved.' : `Estimate sent ${esc(fmtDay(est.qSent))}.`}</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button><button class="btn" data-act="shareinv" data-id="${esc(est.id)}">${est.qSent ? 'Share Estimate Again' : 'Share Estimate'}</button></div>`
+    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(est.id)}">${ICON.share}Share Estimate</button><button class="btn" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`;
   else next = `<div class="acts"><button class="btn p" data-act="newquote" data-job="${id}">${ICON.plus}Create Estimate</button><button class="btn" data-act="newinv" data-job="${id}">Invoice Without Estimate</button></div>`;
   return `<div class="box billbox"><h3>Estimate and invoice</h3><div class="bsteps">${bar}</div>
     ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : ''}${next}
@@ -1379,9 +1383,9 @@ function invSheet(id) {
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
   return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">${sqStatus(v)}
-    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Send</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
+    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Share</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`}</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
-    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Send paid receipt</button></div>` : ''}
+    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Share Paid Receipt</button></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">Did the customer approve it?</span><span class="qapp" role="group" aria-label="Customer decision"><button class="btn sm${v.approved === true ? ' ok on' : ''}" data-act="qapprove" data-id="${e}" data-v="yes" aria-pressed="${v.approved === true}">Approved</button><button class="btn sm${v.approved === false ? ' d on' : ''}" data-act="qapprove" data-id="${e}" data-v="no" aria-pressed="${v.approved === false}">Not Approved</button></span>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
@@ -1734,13 +1738,13 @@ function shareInvoice(id) {
       : phone ? `Pick Mail in the menu. The PDF and message are attached${email ? `; type ${esc(email)} in To` : ''}.${isIOS() && isStaff() ? ' <button class="link" data-act="sendscset">Fill in To and Subject too</button>' : ''}`
       : canDL() ? `Saves the PDF and opens an email${email ? ` to ${esc(email)}` : ''} with the subject and message. Drag the PDF in from Downloads.` : '';
     const tile = (act, icon, label, on = true, extra = '') => `<button class="qa" data-act="${act}" data-id="${e}"${on ? '' : ' disabled'}${extra}><span class="qi">${icon}</span>${label}</button>`;
-    return sheetHead(q ? 'Send Estimate' : v.status === 'paid' ? 'Send Receipt' : 'Send Invoice') + `<div class="sb">
+    return sheetHead(q ? 'Share Estimate' : v.status === 'paid' ? 'Share Receipt' : 'Share Invoice') + `<div class="sb">
       <p class="hint">${esc(invSubject(v))}${j.customer ? ' for ' + esc(j.customer) : ''}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
       <div class="qacts shareacts">
-        ${tile('sendemail', '✉️', 'Email', !!(oneTap || phone || canDL()))}
-        ${tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invMessage(v))}"><span class="qi">💬</span>Text</a>` : tile('sendtext', '💬', 'Text', false)}
-        ${tile('pdfinv', '⬇️', 'Download', canDL())}
-        ${tile(canSend() ? 'sendinv' : 'copyinv', '⋯', 'More')}
+        ${tile('sendemail', ICON.mail, 'Email', !!(oneTap || phone || canDL()))}
+        ${tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invMessage(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : tile('sendtext', ICON.chat, 'Text', false)}
+        ${tile('pdfinv', ICON.download, 'Download', canDL())}
+        ${tile(canSend() ? 'sendinv' : 'copyinv', ICON.more, 'More')}
       </div>
       <ul class="sharehints">
         <li><b>Email:</b> ${emailHint || 'Not available in this view.'}</li>
@@ -2469,7 +2473,7 @@ async function sendViaShortcut(id, btn) {
 }
 function sendScSheet() {
   openSheet(() => sheetHead('One-Tap Invoice Email') + `<div class="sb">
-    <p class="hint">Set up once on each iPhone, about 2 minutes. After that, Email on the Send page opens Mail with the customer’s email, the subject, the message and the PDF attached.</p>
+    <p class="hint">Set up once on each iPhone, about 2 minutes. After that, Email on the Share page opens Mail with the customer’s email, the subject, the message and the PDF attached.</p>
     <ol class="scsteps">
       <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>${SEND_SC}</b> (exactly).</li>
       <li>Add the action <b>Get Dictionary from Input</b>. Leave it on Shortcut Input.</li>
@@ -5161,7 +5165,7 @@ Object.assign(C, {
     const row = el.closest('.row'); if (row) row.classList.add('ticking'); el.disabled = true;
     setTimeout(() => { if (!t.done) setTodoDone(t, true, true); }, TICK_MS);
   },
-  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Send now uses the RP Send Invoice shortcut.' : 'Send uses the share menu.'); },
+  sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Email now uses the RP Send Invoice shortcut.' : 'Email uses the share menu.'); },
   scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
   pushpref: el => { const p = pushPrefs(); p[el.dataset.k] = el.checked; try { localStorage.setItem('rp-push-prefs', JSON.stringify(p)); } catch (e) { /* ok */ } pushPrefsSync(); }
