@@ -1725,7 +1725,7 @@ function shareInvoice(id, btn) {
   const v = invById(id); if (!v) return;
   if (canDL()) loadJsPDF().catch(() => {});
   const waitSq = sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id);
-  if (btn && canSend() && isPhone() && v.status !== 'void' && !canLink()) {
+  if (btn && canSend() && isPhone() && v.status !== 'void') {   // phones: Send goes straight to the share menu with the PDF attached
     /* Straight to the phone's share menu. If the PDF tools or a card link aren't ready yet, wait a moment for them first. */
     if (window.jspdf && !waitSq) return A.sendinv(btn);
     toast('Getting the PDF ready…');
