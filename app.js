@@ -605,6 +605,7 @@ function vHome() {
     <span class="rt num">${trackOf(i) === 'level' ? `<b class="lowdot">${LEVELS[levelOf(i)]}</b>` : `<b class="lowdot">${esc(i.qty)} ${esc(i.unit || '')}</b><span class="s">alert at ${esc(i.min)}</span>`}</span></button>`;
 
   const banner = `${SB.client && SB.session && (mode === 'local' || readOnly) && !(SB.me && SB.me.status === 'removed') ? `<div class="banner"><span class="grow"><b>Not saving online.</b> Changes stay on this phone only, and pay links won’t work. Reason: ${esc(SYNC_ERR || 'not connected')}. Send this to Solomon.</span><button class="btn sm p" data-act="reloadapp">Try Again</button></div>` : ''}${cloudEmpty && window.RP_TEST_SAMPLE ? `<div class="banner q"><span class="grow"><b>Welcome to RP Management.</b> Test build.</span><span class="rowbtns"><button class="btn sm p" data-act="startfresh">Start Fresh</button><button class="btn sm" data-act="loadsample">Try Sample Data</button></span></div>` : ''}`;
+    const payCard = payrollDayCard();
   /* Simple view (the default): only today's jobs, money owed and what to buy. Detailed view keeps the full dashboard. */
   if (SIMPLE()) {
     const todayList = onToday.slice().sort(byStart), soon = todayList.length ? [] : upcoming.slice(0, 3);
@@ -621,6 +622,7 @@ function vHome() {
       <button class="kpi" data-act="shopping"><b>${need.length}</b><span>To Buy</span></button>
     </div>
   </div></section>
+  ${payCard}
   ${clockCard()}
   ${reqSec(jobRow)}
   <section class="sec"><div class="sh"><h2>${todayList.length ? 'Today’s Jobs' : 'Coming Up'}</h2><button class="link" data-tab="jobs">All Jobs</button></div>
@@ -645,6 +647,7 @@ function vHome() {
     </div>
   </div></section>
   ${quickActs()}
+  ${payCard}
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
   ${reqSec(jobRow)}
@@ -3613,7 +3616,7 @@ function teamBox() {
     ${live.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">${esc([m.empType ? m.empType.replace(/ \(.*\)$/, '') : '', m.pay ? usd(m.pay) + '/hr' : '', phoneOf(m) || emailOf(m)].filter(Boolean).join(' · ') || 'No phone or email')}</span>${missingPapers(m).length ? `<span class="s lowdot">Missing ${esc(missingPapers(m).join(' and '))}</span>` : ''}</span><span class="rt"><span class="pill ${m.status === 'joined' ? 'paid' : 'unpaid'}">${esc(roleOf(m))}</span><span class="s">${openPunch(m.id) ? 'On the clock · ' : ''}${m.status === 'joined' ? fmtHM(cardHrs(m.id).day) + ' today' : 'Invited ' + esc(fmtDay(m.invitedOn))}</span></span></button>`).join('')
       }</div>
     ${gone.length ? `<details class="more" data-k="removedusers"><summary>Removed users (${gone.length})</summary><div class="list">${gone.map(m => `<button type="button" class="row" data-act="person" data-id="${esc(m.id)}"><span class="grow"><span class="t">${esc(m.name)}</span><span class="s">Removed ${esc(fmtDay(m.removedOn || today()))}. Can’t sign in.</span></span><span class="pill void">Removed</span></button>`).join('')}</div></details>` : ''}
-    <div class="f"><label for="cpayday">Next payday</label><input id="cpayday" type="date" value="${esc(ymd(payPeriod(0).payday))}"><span class="hint">Payroll runs every other Wednesday. Each pay period is the two weeks that end the Tuesday before payday.</span></div>
+    <div class="f"><label for="cpayday">Next payroll day</label><input id="cpayday" type="date" value="${esc(ymd(payPeriod(0).payday))}"><span class="hint">Run payroll every other Wednesday. Money reaches the crew that Friday. Each pay period is the two weeks that end the Tuesday before. The owner and Clerk get a reminder at 7 AM on payroll day.</span></div>
     <div class="acts"><button type="button" class="btn p" data-act="invite">${ICON.plus}Add Crew Member</button><button type="button" class="btn" data-act="authpreview">Preview login page</button></div></div>`;
 }
 let INV = null;
@@ -3731,10 +3734,17 @@ function payFor(p, per) {
   return { hrs: w1 + w2, reg, ot, rate, gross: Math.round((reg * rate + ot * rate * 1.5) * 100) / 100 };
 }
 const fmtPer = per => `${fmtDay(ymd(per.start))} to ${fmtDay(ymd(per.end))}`;
+/* Payroll day (every other Wednesday): a reminder on Home for the owner and office. Crew is paid that Friday. */
+const isPayrollDay = () => ymd(payPeriod(-1).payday) === today();
+function payrollDayCard() {
+  if (!isStaff() || !isPayrollDay()) return '';
+  const per = payPeriod(-1);
+  return `<div class="banner q"><span class="grow"><b>Run payroll today.</b> ${esc(fmtPer(per))}. Crew gets paid ${esc(fmtDay(addDays(2)))}.</span><button class="btn sm p" data-act="books" data-k="pay">Open Payroll</button></div>`;
+}
 function payrollBox(offset) {
   const per = payPeriod(offset), crew = crewP(), rows = crew.map(p => ({ p, x: payFor(p, per) }));
   const total = rows.reduce((a, r) => a + r.x.gross, 0), noRate = rows.filter(r => !r.x.rate && r.x.hrs > 0);
-  return `<div class="box payroll"><h3>${offset ? 'Last Pay Period' : 'This Pay Period'} <span class="hint">payday ${esc(fmtDay(ymd(per.payday)))}</span></h3>
+  return `<div class="box payroll"><h3>${offset ? 'Last Pay Period' : 'This Pay Period'} <span class="hint">run ${esc(fmtDay(ymd(per.payday)))}, paid ${esc(fmtDay(addDays(2, ymd(per.payday))))}</span></h3>
     <p class="hint">${esc(fmtPer(per))}${offset ? '' : ', still adding up'}</p>
     <div class="tc"><div class="tch pr"><span>Name</span><span>Hours</span><span>Overtime</span><span>Pay</span></div>
     ${rows.map(({ p, x }) => `<button class="tcr pr" data-act="person" data-id="${esc(p.id)}"><span class="t">${esc(p.name)}<small>${x.rate ? usd(x.rate) + ' an hour' : 'No pay rate set'}</small></span><span class="num">${fmtHM(x.hrs)}</span><span class="num">${x.ot ? fmtHM(x.ot) : '-'}</span><span class="num"><b>${x.rate ? usd(x.gross) : '-'}</b></span></button>`).join('') || '<p class="hint" style="padding:10px 12px">No crew yet.</p>'}
@@ -4896,7 +4906,7 @@ if (PICKER() && navigator.contacts.getProperties) navigator.contacts.getProperti
 const isStandalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 const pushReady = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const pushDismissed = () => { try { return localStorage.getItem('rp-push-later') === today(); } catch (e) { return false; } };
-const PUSH_PREFS_DEF = { jobs: true, tasks: true, invoices: true, estimates: true, requests: true };
+const PUSH_PREFS_DEF = { jobs: true, tasks: true, invoices: true, estimates: true, requests: true, payroll: true };
 const pushPrefs = () => { try { return { ...PUSH_PREFS_DEF, ...JSON.parse(localStorage.getItem('rp-push-prefs') || '{}') }; } catch (e) { return { ...PUSH_PREFS_DEF }; } };
 function pushPrompt() {
   if (!SB.client || !SB.session || window.claude || pushDismissed()) return '';
@@ -4919,6 +4929,7 @@ function pushSheet() {
         ${box('jobs', 'Today’s jobs', 'Each morning at 7 AM')}
         ${box('invoices', 'Invoices due', 'Due or overdue, each morning at 7 AM', isStaff())}
         ${box('estimates', 'Estimates expiring', 'Expiring today, each morning at 7 AM', isStaff())}
+        ${box('payroll', 'Payroll day', 'Every other Wednesday at 7 AM', isStaff())}
         </div>
       </div>
       ${PUSH.state ? `<p class="hint">${esc(PUSH.state)}</p>` : ''}
