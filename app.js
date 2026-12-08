@@ -644,10 +644,13 @@ function vHome() {
       <button class="kpi" data-act="lowlist"><b>${low.length}</b><span>Running low</span><em>at or under alert level</em></button>
     </div>
   </div></section>
+  ${quickActs()}
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
   ${reqSec(jobRow)}
   ${todoCard()}
+  ${monthCard()}
+  ${weekStrip(sched)}
   ${taxDatesCard()}
   <div class="grid2"><div>
     <section class="sec"><div class="sh"><h2>Today and upcoming</h2><button class="link" data-tab="jobs">View All</button></div>
@@ -660,8 +663,56 @@ function vHome() {
     <section class="sec" data-owner><div class="sh"><h2>Invoices</h2><button class="link" data-tab="invoices">View All</button></div>
       <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>Overdue</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
       <div class="list">${openInv.map(v => invRow(v)).join('') || '<div class="empty">No open invoices.</div>'}${quotes.length ? `<button class="row" data-act="quotes"><span class="grow"><span class="t">${plural(quotes.length, 'estimate')} waiting on a yes</span><span class="s">Approve one and it becomes the invoice</span></span><span class="amt num">${usd0(sumTotals(quotes))}</span></button>` : ''}</div></section>
+    ${topCustCard()}
     <section class="sec">${bizCard()}</section>
   </div></div>`;
+}
+/* Detailed Home extras: quick buttons, this month's numbers, the next 7 days, top customers. */
+function quickActs() {
+  return `<div class="qacts"><button class="qa" data-act="newjob">${ICON.plus}<span>New Job</span></button><button class="qa" data-owner data-act="newpick">${ICON.plus}<span>Estimate or Invoice</span></button><button class="qa" data-act="newtodo">${ICON.plus}<span>New Task</span></button><button class="qa" data-act="shopping"><span class="qn">${toBuy().length}</span><span>Cart</span></button></div>`;
+}
+const daysBetween = (a, b) => Math.round((parseDate(dayOf(b)) - parseDate(dayOf(a))) / 864e5);
+function monthCard() {
+  if (!isStaff()) return '';
+  const t = today(), m0 = t.slice(0, 8) + '01', lm0 = addDays(-1, m0).slice(0, 8) + '01', lmTo = (() => { const d = parseDate(lm0); d.setDate(Math.min(+t.slice(8), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); })();
+  const pays = payList(), sumP = (a, b) => pays.filter(p => p.date >= a && p.date <= b).reduce((x, p) => x + p.amount, 0);
+  const got = sumP(m0, t), gotLast = sumP(lm0, lmTo), diff = gotLast ? Math.round((got - gotLast) / gotLast * 100) : null;
+  const bills = S.invoices.filter(v => !isQuote(v) && v.status !== 'void');
+  const billedM = sumTotals(bills.filter(v => dayOf(v.date) >= m0));
+  const doneM = S.jobs.filter(j => j.status === 'done' && (j.doneOn || '') >= m0).length;
+  const recent = bills.filter(v => dayOf(v.date) >= addDays(-90) && invTotals(v).total > 0), avg = recent.length ? sumTotals(recent) / recent.length : 0;
+  const paidR = bills.filter(v => v.status === 'paid' && v.paidOn && v.date && dayOf(v.paidOn) >= addDays(-90)), dtp = paidR.length ? Math.round(paidR.reduce((a, v) => a + Math.max(0, daysBetween(v.date, v.paidOn)), 0) / paidR.length) : null;
+  const won = S.invoices.filter(v => v.approvedOn && v.approvedOn >= addDays(-365)).length, lost = S.invoices.filter(v => isQuote(v) && v.approved === false).length, win = won + lost ? Math.round(won / (won + lost) * 100) : null;
+  const rows = incomeRows('month').slice(0, 6).reverse(), top = Math.max(1, ...rows.map(r => r.amt));
+  const tile = (val, label, sub, cls = '') => `<div class="mt"><b class="${cls}">${val}</b><span>${label}</span>${sub ? `<em>${sub}</em>` : ''}</div>`;
+  return `<section class="sec" data-owner><div class="sh"><h2>This Month</h2><button class="link" data-act="income">Income Report</button></div>
+    <div class="mtiles">
+      ${tile(usd0(got), 'Collected', diff === null ? '' : `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)}%</span> vs last month`)}
+      ${tile(usd0(billedM), 'Invoiced', '')}
+      ${tile(doneM, 'Jobs completed', '')}
+      ${tile(avg ? usd0(avg) : '—', 'Average job', 'last 90 days')}
+      ${tile(dtp === null ? '—' : plural(dtp, 'day'), 'To get paid', 'average, last 90 days')}
+      ${tile(win === null ? '—' : win + '%', 'Estimates won', won + lost ? `${won} of ${won + lost}` : 'none decided yet')}
+    </div>
+    <div class="mbars" role="group" aria-label="Money collected, last 6 months">${rows.map((r, i) => `<button class="mb${i === rows.length - 1 ? ' cur' : ''}" data-act="income" title="${esc(r.label)}: ${esc(usd0(r.amt))}"><span class="mv">${i === rows.length - 1 || r.amt === top ? esc(usd0(r.amt)) : ''}</span><span class="mbar"><i style="height:${r.amt ? Math.max(3, Math.round(r.amt / top * 100)) : 0}%"></i></span><span class="ml">${esc(r.label === 'This Month' ? 'Now' : r.label.slice(0, 3))}</span></button>`).join('')}</div>
+    <p class="hint">Money collected each month. Tap a bar for the full report.</p></section>`;
+}
+function weekStrip(sched) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(i)), max = Math.max(1, ...days.map(d => sched.filter(j => dayOf(j.start) <= d && dayOf(j.end || j.start) >= d).length));
+  return `<section class="sec"><div class="sh"><h2>Next 7 Days</h2><button class="link" data-tab="calendar">Calendar</button></div>
+    <div class="wk">${days.map((d, i) => { const n = sched.filter(j => dayOf(j.start) <= d && dayOf(j.end || j.start) >= d).length, dt = parseDate(d);
+      return `<button class="wd${i === 0 ? ' now' : ''}${n ? ' has' : ''}" data-act="gocalday" data-day="${d}" aria-label="${esc(fmtLong(d))}, ${plural(n, 'job')}"><span class="wn">${i === 0 ? 'Today' : dt.toLocaleDateString('en-US', { weekday: 'short' })}</span><b>${dt.getDate()}</b><span class="wc" style="--f:${n / max}">${n || '–'}</span></button>`; }).join('')}</div></section>`;
+}
+function topCustCard() {
+  if (!isStaff()) return '';
+  const from = addDays(-365), by = {};
+  S.invoices.filter(v => !isQuote(v) && v.status !== 'void' && dayOf(v.date) >= from).forEach(v => {
+    const j = jobById(v.jobId); if (!j || !j.customer) return; const k = j.customer.trim().toLowerCase();
+    const c = by[k] || (by[k] = { name: j.customer, id: custIdOf(j), total: 0, n: 0 }); c.total += invTotals(v).total; c.n++;
+  });
+  const list = Object.values(by).sort((a, b) => b.total - a.total).slice(0, 5); if (!list.length) return '';
+  return `<section class="sec" data-owner><div class="sh"><h2>Top Customers</h2><span class="hint">last 12 months</span></div>
+    <div class="list">${list.map(c => `<button class="row"${c.id && !String(c.id).startsWith('v:') ? ` data-act="cust" data-id="${esc(c.id)}"` : ''}><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${plural(c.n, 'invoice')}</span></span><span class="amt num">${usd0(c.total)}</span></button>`).join('')}</div></section>`;
 }
 
 function nextCard(j) {
@@ -2709,12 +2760,16 @@ function taxSheet() {
 }
 /* Income: money that came in, week by week or month by month. */
 const INC = { by: 'week' };
-function incomeRows(by) {
+function payList() {
   const pays = [];
   S.invoices.filter(v => !isQuote(v) && v.status !== 'void').forEach(v => {
     (v.payments || []).forEach(p => p.date && pays.push({ date: dayOf(p.date), amount: num(p.amount) }));
     if (v.status === 'paid' && !(v.payments || []).length && (v.paidOn || v.date)) pays.push({ date: dayOf(v.paidOn || v.date), amount: invTotals(v).total });
   });
+  return pays;
+}
+function incomeRows(by) {
+  const pays = payList();
   const now = new Date(); now.setHours(0, 0, 0, 0); const rows = [];
   for (let i = 0; i < 12; i++) {
     let a, b, label;
@@ -4091,6 +4146,7 @@ const A = {
   delsvc: el => { if (!sure(el, 'Tap again to delete')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
   calmonth: el => { const d = num(el.dataset.d); UI.calMonth = d ? UI.calMonth + d : 0; UI.calDay = d ? '' : today(); render(); },
   jobview: el => { UI.jobView = el.dataset.k; saveUI(); render(); },
+  gocalday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); go('calendar'); },
   calday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); render(); },
   shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); if (UI.jobView === 'calendar') UI.calDay = dayOf(j.start); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
   omw: el => omwSheet(el.dataset.id),
