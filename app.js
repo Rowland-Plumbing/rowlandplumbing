@@ -1760,13 +1760,13 @@ function shareInvoice(id) {
       <p class="hint">${esc(invSubject(v))}${j.customer ? ' for ' + esc(j.customer) : ''}, ${esc(usd(invTotals(v).total))}.</p>${sqStatus(v)}
       <div class="qacts shareacts">
         ${tile('sendemail', ICON.mail, 'Email')}
-        ${tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invTextBody(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : phone ? tile('sendinv', ICON.chat, 'Text') : tile('sendtext', ICON.chat, 'Text', false)}
+        ${tel && isIOS() && useTextSc() && canLink() ? tile('sendtextsc', ICON.chat, 'Text') : tel ? `<a class="qa" data-act="sendtext" data-id="${e}" href="sms:${esc(tel)}${isIOS() ? '&' : '?'}body=${encodeURIComponent(invTextBody(v))}"><span class="qi">${ICON.chat}</span>Text</a>` : phone ? tile('sendinv', ICON.chat, 'Text') : tile('sendtext', ICON.chat, 'Text', false)}
         ${tile('pdfinv', ICON.download, 'Download', canDL())}
         ${tile(canSend() ? 'sendinv' : 'copyinv', ICON.more, 'More')}
       </div>
       <ul class="sharehints">
         <li><b>Email:</b> ${emailHint || 'Not available in this view.'}</li>
-        <li><b>Text:</b> ${tel ? `opens Messages to ${esc(fmtPhone(j.phone || cust.phone) || tel)} with the ${q ? 'total' : 'amount due and ways to pay'} written. Texts can’t carry the PDF; use More for that.` : phone ? 'no phone number for this customer, so it opens the share menu with the PDF.' : 'add a phone number to this customer to text them.'}</li>
+        <li><b>Text:</b> ${tel && isIOS() && useTextSc() && canLink() ? `opens Messages to ${esc(fmtPhone(j.phone || cust.phone) || tel)} with the message and PDF attached.` : tel ? `opens Messages to ${esc(fmtPhone(j.phone || cust.phone) || tel)} with the ${q ? 'total' : 'amount due and ways to pay'} written. Texts can’t carry the PDF; use More for that.${isIOS() && isStaff() ? ' <button class="link" data-act="sendscset">Attach the PDF too</button>' : ''}` : phone ? 'no phone number for this customer, so it opens the share menu with the PDF.' : 'add a phone number to this customer to text them.'}</li>
         <li><b>More:</b> ${canSend() ? 'your share menu with the PDF attached.' : 'copies the invoice as text.'}</li>
         <li><b>Download:</b> saves the PDF to this ${isPhone() ? 'phone' : 'computer'}.</li>
       </ul>
@@ -2473,12 +2473,13 @@ document.addEventListener('change', async e => {
 /* iPhone one-tap invoice email: the "RP Send Invoice" Shortcut gets the customer's email, subject, message and the PDF's
    web address, downloads the PDF and opens Mail with all of it filled in and the PDF attached. Turned on per phone. */
 const SEND_SC = 'RP Send Invoice', useSendSc = () => { try { return localStorage.getItem('rp-sendsc') === '1'; } catch (e) { return false; } };
-function sendScUrl(v, pdf) {
-  const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {};
-  const d = { to: cust.email || j.email || '', subject: invSubject(v), body: invMessage(v), pdf };
-  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(SEND_SC) + '&input=text&text=' + encodeURIComponent(JSON.stringify(d));
+const TEXT_SC = 'RP Text Invoice', useTextSc = () => { try { return localStorage.getItem('rp-textsc') === '1'; } catch (e) { return false; } };
+function sendScUrl(v, pdf, text) {
+  const j = jobById(v.jobId) || {}, cust = (j.customerId && realCust(j.customerId)) || {}, ph = phoneDigits(j.phone || cust.phone);
+  const d = text ? { to: ph ? '+1' + ph : '', body: invMessage(v), pdf } : { to: cust.email || j.email || '', subject: invSubject(v), body: invMessage(v), pdf };
+  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(text ? TEXT_SC : SEND_SC) + '&input=text&text=' + encodeURIComponent(JSON.stringify(d));
 }
-async function sendViaShortcut(id, btn) {
+async function sendViaShortcut(id, btn, text) {
   const v = invById(id); if (!v) return;
   if (isQuote(v) && !v.qSent) { v.qSent = today(); logInv(v, 'Estimate sent'); put('invoices', v); }
   if (btn) btn.disabled = true; toast('Getting the PDF ready…');
@@ -2486,24 +2487,33 @@ async function sendViaShortcut(id, btn) {
   await makePdfLink(id);
   if (btn && btn.isConnected) btn.disabled = false;
   const url = PDFL.url.get(id);
-  if (!url) return toast('Couldn’t get the PDF ready' + (PDFL.err.get(id) ? ` (${PDFL.err.get(id)})` : '') + '. Try again, or turn off One-Tap Invoice Email in Settings to use the share menu.');
-  logInv(invById(id) || v, `${isQuote(v) ? 'Estimate' : 'Invoice'} sent by email`); put('invoices', invById(id) || v);
-  location.href = sendScUrl(invById(id) || v, url);
+  if (!url) return toast('Couldn’t get the PDF ready' + (PDFL.err.get(id) ? ` (${PDFL.err.get(id)})` : '') + '. Try again.');
+  logInv(invById(id) || v, `${isQuote(v) ? 'Estimate' : 'Invoice'} ${text ? 'texted' : 'sent by email'}`); put('invoices', invById(id) || v);
+  location.href = sendScUrl(invById(id) || v, url, text);
 }
 function sendScSheet() {
-  openSheet(() => sheetHead('One-Tap Invoice Email') + `<div class="sb">
-    <p class="hint">Set up once on each iPhone, about 2 minutes. After that, Email on the Share page opens Mail with the customer’s email, the subject, the message and the PDF attached.</p>
-    <ol class="scsteps">
+  openSheet(() => sheetHead('One-Tap PDF') + `<div class="sb">
+    <p class="hint">iPhone only lets an app attach a PDF through a Shortcut. Set these up once on each iPhone, about 2 minutes each. After that, Email and Text on the Share page open Mail or Messages to the customer with the message and the PDF attached.</p>
+    <div class="box"><h3>Email: ${SEND_SC}</h3><ol class="scsteps">
       <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>${SEND_SC}</b> (exactly).</li>
       <li>Add the action <b>Get Dictionary from Input</b>. Leave it on Shortcut Input.</li>
       <li>Add <b>Get Dictionary Value</b>: Get <b>Value</b> for key <b>pdf</b>.</li>
       <li>Add <b>Get Contents of URL</b>. It fills in the Dictionary Value from step 3.</li>
       <li>Add <b>Get Dictionary Value</b> three more times, from the <b>Dictionary</b> of step 2, for the keys <b>to</b>, <b>subject</b> and <b>body</b>.</li>
-      <li>Add <b>Send Email</b>. Tap <b>Recipients</b> and pick the <b>to</b> value, <b>Subject</b> and pick the <b>subject</b> value, and in <b>Message</b> pick the <b>body</b> value, then also add <b>Contents of URL</b> (that attaches the PDF). Keep <b>Show Compose Sheet</b> on.</li>
-      <li>Tap <b>Done</b>. Then check the box below.</li>
+      <li>Add <b>Send Email</b>. Set <b>Recipients</b> to the <b>to</b> value, <b>Subject</b> to the <b>subject</b> value, and <b>Message</b> to the <b>body</b> value plus <b>Contents of URL</b> (that attaches the PDF). Keep <b>Show Compose Sheet</b> on.</li>
+      <li>Tap <b>Done</b>, then check the box.</li>
     </ol>
-    <label class="pon scok"><input type="checkbox" data-change="sendscuse"${useSendSc() ? ' checked' : ''}> <span>I added the ${SEND_SC} shortcut on this phone</span></label>
-    <p class="hint">Unchecked, Email still opens Mail with To and Subject filled, but the invoice is written into the email instead of attached.</p>
+    <label class="pon scok"><input type="checkbox" data-change="sendscuse"${useSendSc() ? ' checked' : ''}> <span>I added ${SEND_SC}</span></label></div>
+    <div class="box"><h3>Text: ${TEXT_SC}</h3><ol class="scsteps">
+      <li>In <b>Shortcuts</b>, tap <b>+</b> and name it <b>${TEXT_SC}</b> (exactly).</li>
+      <li>Add <b>Get Dictionary from Input</b>.</li>
+      <li>Add <b>Get Dictionary Value</b> for key <b>pdf</b>, then <b>Get Contents of URL</b>.</li>
+      <li>Add <b>Get Dictionary Value</b> two more times, from the <b>Dictionary</b> of step 2, for the keys <b>to</b> and <b>body</b>.</li>
+      <li>Add <b>Send Message</b>. Set <b>Recipients</b> to the <b>to</b> value, and <b>Message</b> to the <b>body</b> value plus <b>Contents of URL</b>. Keep <b>Show When Run</b> on.</li>
+      <li>Tap <b>Done</b>, then check the box.</li>
+    </ol>
+    <label class="pon scok"><input type="checkbox" data-change="textscuse"${useTextSc() ? ' checked' : ''}> <span>I added ${TEXT_SC}</span></label></div>
+    <p class="hint">Unchecked, Email writes the invoice into the email and Text sends the amount due and ways to pay, without the PDF.</p>
   </div>`, { live: true, tag: 'sendsc' });
 }
 const SC_NAME = 'RP Save Contact', useShortcut = () => { try { return localStorage.getItem('rp-shortcut') === '1'; } catch (e) { return false; } };
@@ -4049,7 +4059,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-08', ['Share page: Email, Text, Download and More', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
+  ['2026-12-08', ['One-Tap PDF: Email and Text attach the PDF on iPhone', 'Share page: Email, Text, Download and More', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
 const appVerId = () => { const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : ''; return (v.split('v=')[1] || '').slice(0, 12); };
@@ -4113,7 +4123,7 @@ function settings() {
     ${owner ? `<h3 class="subh">Business</h3><div class="list">
       ${setRow('setbiz', '🏢', 'Business Info', 'Name, phone, email, website, license')}
       ${setRow('setinv', '🧾', 'Invoices and Estimates', 'Labor rate, tax, numbers, terms')}
-      ${isIOS() && isStaff() ? setRow('sendscset', '✉️', 'One-Tap Invoice Email', useSendSc() ? 'On for this iPhone' : 'Off for this iPhone') : ''}
+      ${isIOS() && isStaff() ? setRow('sendscset', '📎', 'One-Tap PDF', `Email ${useSendSc() ? 'on' : 'off'} · Text ${useTextSc() ? 'on' : 'off'} for this iPhone`) : ''}
       ${setRow('ways', '💳', 'Ways to Pay', 'Card, Zelle, Venmo, check and cash')}
       ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
     </div>
@@ -4498,6 +4508,7 @@ const A = {
     }
     return A.emailpdf(el);
   },
+  sendtextsc: el => sendViaShortcut(el.dataset.id, el, true),
   sendtext: el => { const v = invById(el.dataset.id); if (v) { if (isQuote(v) && !v.qSent) v.qSent = today(); logInv(v, `${isQuote(v) ? 'Estimate' : 'Invoice'} texted`); put('invoices', v); } location.href = el.href; },
   pdflinkretry: el => { PDFL.err.delete(el.dataset.id); makePdfLink(el.dataset.id); },
   emailpdf: el => {
@@ -5244,6 +5255,7 @@ Object.assign(C, {
     const row = el.closest('.row'); if (row) row.classList.add('ticking'); el.disabled = true;
     setTimeout(() => { if (!t.done) setTodoDone(t, true, true); }, TICK_MS);
   },
+  textscuse: el => { try { localStorage.setItem('rp-textsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Text now attaches the PDF.' : 'Text sends the message without the PDF.'); },
   sendscuse: el => { try { localStorage.setItem('rp-sendsc', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } toast(el.checked ? 'Email now attaches the PDF.' : 'Email writes the invoice into the email.'); },
   scuse: el => { try { localStorage.setItem('rp-shortcut', el.checked ? '1' : '0'); } catch (e) { /* private mode */ } refreshSheet(); },
   tdron: el => { const b = $('#tdrbox'); if (b) b.hidden = !el.checked; if (el.checked && !$('#tdrdate').value) $('#tdrdate').value = $('#tddate').value; },
