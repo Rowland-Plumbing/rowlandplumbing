@@ -1915,8 +1915,8 @@ function cartSheet() {
     const row = (k, name, sub, qty, unit, cost) => `<div class="crow"><label><input type="checkbox" data-change="cartcheck" data-k="${esc(k)}"><span class="grow"><span class="t">${esc(name)}</span><span class="s">${sub}</span></span></label>
       <span class="cq"><input id="${cartId(k)}" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(qty)}" aria-label="How many of ${esc(name)}"><small>${esc(unit || 'ea')}</small></span>
       <details class="cmore"><summary>Cost, length, notes</summary><div class="three"><div class="f"><label for="${cartId(k)}-c">Cost each, $</label><input id="${cartId(k)}-c" data-keep type="number" inputmode="decimal" min="0" step="0.01" placeholder="${esc(cost || '')}"></div><div class="f"><label for="${cartId(k)}-l">Length, ft each</label><input id="${cartId(k)}-l" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="${cartId(k)}-b">Bin or shelf</label><input id="${cartId(k)}-b" data-keep autocomplete="off"></div></div></details></div>`;
-    const got = buysRecent(), nNeed = need.length + low.length;
-    const seg = `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view === 'need'}">To Buy <span class="c">${nNeed}</span></button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought <span class="c">${got.length}</span></button><button type="button" data-act="cartview" data-v="stores" aria-pressed="${CART.view === 'stores'}">Stores <span class="c">${stores().length}</span></button></div>`;
+    const got = buysRecent();
+    const seg = `<div class="authseg viewseg cartseg" role="group" aria-label="Shopping cart view"><button type="button" data-act="cartview" data-v="need" aria-pressed="${CART.view === 'need'}">Cart</button><button type="button" data-act="cartview" data-v="got" aria-pressed="${CART.view === 'got'}">Bought</button><button type="button" data-act="cartview" data-v="stores" aria-pressed="${CART.view === 'stores'}">Stores</button></div>`;
     if (CART.view === 'stores') return sheetHead('Shopping cart') + `<div class="sb">${seg}${storesHTML()}</div>`;
     if (CART.view === 'got') {
       const days = new Map(); got.forEach(g => { if (!days.has(g.on)) days.set(g.on, []); days.get(g.on).push(g); });
@@ -4258,7 +4258,7 @@ const A = {
     const g = buysRecent().find(x => x.id === el.dataset.id); if (!g) return;
     const row = S.items.find(x => x.loc === g.loc && keyOf(x.name, x.size) === keyOf(g.name, g.size));
     if (row) { row.qty = round(Math.max(0, num(row.qty) - g.qty)); put('items', row); }
-    drop('buys', g.id); refreshSheet(); render(); toast('Undone. It’s back on the To Buy list.');
+    drop('buys', g.id); refreshSheet(); render(); toast('Undone. It’s back in the Cart.');
   },
   buyneed: el => { const n = toBuy().find(x => x.key === el.dataset.k); if (n) buy($('#buyloc').value, n, n.short); refreshSheet(); },
   copyshop: () => { const { need, low } = cartLists(); copyText(`${S.cfg.company} shopping list\n` + [...need.map(n => `- ${n.short} ${n.unit} ${n.name}${n.size ? ', ' + n.size : ''} (for jobs)`), ...low.map(i => `- ${restockQty(i)} ${i.unit || 'ea'} ${i.name}${i.size ? ', ' + i.size : ''} (restock ${locName(i.loc)})`)].join('\n'), 'Shopping list copied.'); },
