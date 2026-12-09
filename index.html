@@ -323,6 +323,12 @@ button.row:hover{background:var(--panel2)}
 .pbtype span{font-weight:600;letter-spacing:0}
 .pbrow .rt b small{font-size:11px;font-weight:500;color:var(--mute)}
 .paper .rtask{color:#1b7a4a}.paper .rtask s{color:var(--ink);text-decoration-color:var(--mute)}
+input[type=search]::-webkit-search-cancel-button,input[type=search]::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+.sxw{position:relative;display:block}
+.search input,.sxw input{padding-right:44px}
+.sclear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:50%;background:var(--panel2);color:var(--ink);display:none;align-items:center;justify-content:center;cursor:pointer;padding:0;z-index:1}
+.sclear svg{width:16px;height:16px;position:static;color:currentColor}
+input[type=search]:not(:placeholder-shown)+.sclear{display:flex}
 .pbtag{font-weight:600;color:var(--ok,#15803d)}
 .sync.off{color:var(--red);font-weight:700}.sync.off i{background:var(--red)}
 @media (max-width:430px){.sync.off{font-size:12px;gap:5px}}
@@ -576,9 +582,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612090700"></script>
-<script src="catalog.js?v=202612090700"></script>
-<script src="content.js?v=202612090700"></script>
-<script src="app.js?v=202612090700"></script>
+<script src="assets.js?v=202612090715"></script>
+<script src="catalog.js?v=202612090715"></script>
+<script src="content.js?v=202612090715"></script>
+<script src="app.js?v=202612090715"></script>
 </body>
 </html>

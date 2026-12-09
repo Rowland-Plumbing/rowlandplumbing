@@ -4217,6 +4217,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
+  ['2026-12-09', ['Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -5723,6 +5724,27 @@ Object.assign(A, {
     if (canSend()) sendFile(el, orderPDF, file, msg, `${c.company} material request`); else download(el, orderPDF, file);
   }
 });
+/* ================= clear (X) button on every search box =================
+   iPhone Safari shows no clear button on search fields, so each one gets its own X on the right. */
+const CLR_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+function addClears(root) {
+  (root || document).querySelectorAll('input[type=search]:not([data-x])').forEach(inp => {
+    inp.dataset.x = '1';
+    let host = inp.parentElement;
+    if (!host.classList.contains('search') && !host.classList.contains('sxw')) { const w = document.createElement('span'); w.className = 'sxw'; host.insertBefore(w, inp); w.appendChild(inp); host = w; }
+    if (!inp.placeholder) inp.placeholder = ' ';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sclear'; b.setAttribute('aria-label', 'Clear search'); b.innerHTML = CLR_SVG;
+    inp.insertAdjacentElement('afterend', b);
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.sclear'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const inp = b.previousElementSibling; if (!inp) return;
+  inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('search', { bubbles: true })); inp.focus();
+}, true);
+new MutationObserver(() => addClears()).observe(document.body, { childList: true, subtree: true });
+addClears();
 start();
 setTimeout(() => { if (canDL()) loadJsPDF().catch(() => {}); }, 2500);   // ready before the first Send tap
 }
