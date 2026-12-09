@@ -2728,7 +2728,7 @@ const thumbs = (jobId, list) => `<div class="thumbs">${list.map(p => `<button da
 function photosBox(j) {
   const id = j.id, before = photosOf(id, 'before'), after = photosOf(id, 'after');
   return `<div class="box"><h3>Photos <span class="hint">${PHOTOS[id] ? `${before.length} before, ${after.length} after` : 'Loading…'}</span></h3>
-    <p class="hint">📷 <b>Turn the phone sideways</b> for photos. After photos print wide on the completion report, 3 to a page. Photos are deleted ${PHOTO_KEEP_DAYS} days after the report is sent.${j.photosGone && !before.length && !after.length ? ` This job’s photos were removed ${esc(fmtLong(j.photosGone))}.` : ''}</p>
+    <p class="hint">📷 <b>Turn the phone sideways</b> for photos. After photos print wide on the completion report, 3 to a page. Photos are deleted after midnight on the day the report is sent.${j.photosGone && !before.length && !after.length ? ` This job’s photos were removed ${esc(fmtLong(j.photosGone))}.` : ''}</p>
     <div><div class="lab">Before</div>${before.length ? thumbs(id, before) : ''}</div>
     <div><div class="lab">After (on the report)</div>${after.length ? thumbs(id, after) : ''}</div>
     <div class="acts">${photoBtn(id, 'before', 'Before', true)}${photoBtn(id, 'after', 'After', true)}<button class="btn sm p" data-act="report" data-id="${esc(id)}">Completion Report</button></div></div>`;
@@ -2818,7 +2818,7 @@ function reportSheet(id) {
     const n = photosOf(id, 'after').length;
     return sheetHead('Completion Report') + `<div class="sb">${reportPaper(j)}
     <div class="acts"><button class="btn p" data-act="sharereport" data-id="${esc(id)}">${ICON.share}Share</button><button class="btn" data-act="copyreport" data-id="${esc(id)}">Copy as Text</button></div>
-    <p class="hint" id="dlmsg">${canDL() ? (n ? `The PDF includes ${plural(n, 'after photo')}, 3 to a page.` : 'Add After photos on the job and they print on page 2, 3 to a page.') + ' Photos are deleted from the app 3 days after the report is sent.' : NO_PDF}</p></div>`;
+    <p class="hint" id="dlmsg">${canDL() ? (n ? `The PDF includes ${plural(n, 'after photo')}, 3 to a page.` : 'Add After photos on the job and they print on page 2, 3 to a page.') + ' Photos are deleted from the app after midnight on the day the report is sent.' : NO_PDF}</p></div>`;
   }, { live: true });
 }
 /* Crop a photo to a wide 16:9 frame so every photo on the report lines up. */
@@ -2882,8 +2882,8 @@ async function reportPDF(j) {
 
 /* ================= photo clean-up =================
    Before and after photos are only kept long enough to go out on the completion report:
-   3 days after the report is shared, or 14 days after the job is completed if it never is. Receipt photos stay. */
-const PHOTO_KEEP_DAYS = 3, PHOTO_DONE_DAYS = 14;
+   after midnight on the day the report is shared, or 14 days after the job is completed if it never is. Receipt photos stay. */
+const PHOTO_KEEP_DAYS = 1, PHOTO_DONE_DAYS = 14;   // 1: gone the first time the app opens after midnight
 async function prunePhotos() {
   if (!(SB.client && mode === 'cloud') || readOnly || !isStaff()) return;
   try {
@@ -4227,7 +4227,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Job photos now delete after midnight on the day the completion report is sent', 'Daily storage check: the owner gets a warning at 70% of the free plan', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -5668,7 +5668,7 @@ function usageSheet() {
     <div class="box"><h3>File Storage</h3><p class="hint">Sent PDFs: ${USAGE.pdf ? `<b>${plural(USAGE.pdf.n, 'file')}, ${fmtMB(USAGE.pdf.b)}</b> of the Free plan’s 1 GB` : '…'}. They delete themselves a day after sending.</p></div>
     <div class="box"><h3>How Long Data Is Kept</h3><ul class="keep">
       <li><b>Sent PDF copies:</b> deleted after 1 day.</li>
-      <li><b>Before and after photos:</b> deleted 3 days after the completion report is sent, or 14 days after the job is completed.</li>
+      <li><b>Before and after photos:</b> deleted after midnight on the day the completion report is sent, or 14 days after the job is completed.</li>
       <li><b>Shopping cart history:</b> cleared after 90 days.</li>
       <li><b>Finished tasks:</b> cleared 6 months after they’re checked off.</li>
       <li><b>Finished, paid jobs with their estimates and invoices:</b> archived after 18 months. You download the archive first.</li>
@@ -5688,6 +5688,9 @@ function pruneOld() {
   todos().filter(t => t.done && t.doneOn && /^backup-/.test(t.id || '') && t.doneOn < addDays(-400)).forEach(t => { drop('todos', t.id); n++; });
   if (n) console.log('RP cleared', n, 'old records');
   setTimeout(prunePhotos, 3000);
+  if (isOwner()) setTimeout(async () => {   // once a day: warn the owner well before the free 500 MB fills
+    try { await usageLoad(); const pct = usageRows().total / FREE_DB * 100; if (pct >= 70) toast(`Storage is ${Math.round(pct)}% full on the free plan. Open Settings, Data Usage, and tell Solomon.`); } catch (e) { /* fine */ }
+  }, 8000);
 }
 Object.assign(A, { usage: () => isStaff() && usageSheet() });
 /* ================= material request to a supply house =================
