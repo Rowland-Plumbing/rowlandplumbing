@@ -2280,7 +2280,7 @@ async function newPdf() {
     font(style, size, color = INK) { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); },
     text(s, x, y, opts) { doc.text(pdfSafe(s), x, y, opts); },
     wrap(s, width) { return doc.splitTextToSize(pdfSafe(s), width); },
-    label(s, x, y) { k.font('bold', 9, GREY); k.text(titleCase(s), x, y); k.font('normal', 10); },
+    label(s, x, y) { k.font('bold', 9, k.labelColor || GREY); k.text(titleCase(s), x, y); k.font('normal', 10); },
     room(h) { if (k.y + h > (k.lim || 740)) { doc.addPage(); k.y = M; } },
     rule(y, weight = 2, color = NAVY) { doc.setDrawColor(...color); doc.setLineWidth(weight); doc.line(M, y, R, y); } };
   return k;
@@ -2861,14 +2861,16 @@ function pdfTasks(k, label, items) {
 }
 async function reportPDF(j) {
   const k = await newPdf(), { doc, M, R } = k, d = reportData(j), c = S.cfg;
+  k.labelColor = NAVY; k.navyHead = true;   // the report carries a little more of the logo's navy than an invoice
   pdfInvHead(k, repModel(j), d.bill || {});
   k.y += 6;
   if (d.asked) pdfPara(k, 'Requested service', d.asked);
   if (d.finished.length) pdfTasks(k, 'Completed tasks', d.finished.map(t => t.name));
   if (d.mats.length) pdfTable(k, [{ t: 'Parts and materials installed' }, { t: 'Size', w: 90 }, { t: 'Qty', w: 70, r: true }], d.mats.map(m => [m.name, szTxt(m.size) || '', `${m.qty} ${m.unit}`.trim()]));
   if (d.warranty) pdfPara(k, 'Warranty', d.warranty);
-  k.room(30); k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company}.`, M, k.y + 4);
-  k.font('normal', 9.5, GREY); k.text(`Questions about this work? Call or text ${c.phone}.`, M, k.y + 18); k.y += 28;
+  k.room(34); doc.setFillColor(...NAVY); doc.roundedRect(M, k.y - 4, R - M, 28, 6, 6, 'F');
+  k.font('bold', 10.5, [255, 255, 255]); k.text(`Thank you for choosing ${c.company}.`, M + 14, k.y + 14);
+  k.font('normal', 9, [214, 224, 240]); k.text(`Questions? Call or text ${c.phone}`, R - 14, k.y + 14, { align: 'right' }); k.y += 26;
   pdfReview(k);
   /* Photos: their own pages, 3 wide photos to a page, numbered. */
   const pics = []; for (const p of d.after) { const w = await cropWide(p); if (w) pics.push({ p, w }); }
@@ -2876,15 +2878,17 @@ async function reportPDF(j) {
   pics.forEach((x, i) => {
     if (i % 3 === 0) {
       doc.addPage(); k.y = M;
-      k.font('bold', 16, NAVY); k.text('Job Photos', M, k.y + 14);
-      k.font('normal', 9.5, GREY); k.text([j.title, j.customer, `Completed ${fmtLong(d.when)}`].filter(Boolean).join('  |  '), M, k.y + 30);
-      k.y += 40; k.rule(k.y, 1.2); k.y += 18;
+      doc.setFillColor(...NAVY); doc.roundedRect(M, k.y, R - M, 40, 6, 6, 'F');
+      k.font('bold', 15, [255, 255, 255]); k.text('Job Photos', M + 14, k.y + 25);
+      k.font('normal', 9, [214, 224, 240]); k.text([j.title, j.customer, `Completed ${fmtLong(d.when)}`].filter(Boolean).join('  |  '), R - 14, k.y + 24.5, { align: 'right' });
+      k.y += 58;
     }
     const x0 = R - pw;
-    k.font('bold', 14, NAVY); k.text(`Photo ${i + 1}`, M, k.y + 14);
-    k.font('normal', 9, GREY); k.text('After the work', M, k.y + 28);
+    /* A navy tab with the photo's number, and a thin navy frame around the photo. */
+    doc.setFillColor(...NAVY); doc.roundedRect(M, k.y, 76, 24, 5, 5, 'F');
+    k.font('bold', 11, [255, 255, 255]); k.text(`Photo ${i + 1}`, M + 38, k.y + 16, { align: 'center' });
     try { doc.addImage(x.w, 'JPEG', x0, k.y, pw, ph); } catch (e) { /* skip a photo the PDF can't read */ }
-    doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(x0, k.y, pw, ph, 4, 4, 'S');
+    doc.setDrawColor(...NAVY); doc.setLineWidth(1.4); doc.rect(x0, k.y, pw, ph, 'S');
     k.y += ph + gap;
   });
   pdfFooter(k, `${c.company}  |  ${c.owner}, owner  |  ${c.phone}  |  Fully licensed and insured`);
@@ -3324,7 +3328,7 @@ function xlsxBlob(sheets) {
 function pdfTable(k, cols, rows, lastBold) {
   const { doc, M, R } = k, fixed = cols.slice(1).reduce((a, c) => a + c.w, 0), w0 = R - M - fixed;
   const xs = []; let x = M; cols.forEach((c, i) => { const w = i ? c.w : w0; xs.push(c.r ? x + w - 5 : x + 5); x += w; });
-  const head = () => { doc.setFillColor(236, 240, 247); doc.rect(M, k.y, R - M, 17, 'F'); k.font('bold', 8.5, GREY); cols.forEach((c, i) => k.text(c.t, xs[i], k.y + 11.5, c.r ? { align: 'right' } : undefined)); k.y += 17; };
+  const head = () => { doc.setFillColor(...(k.navyHead ? NAVY : [236, 240, 247])); doc.rect(M, k.y, R - M, 17, 'F'); k.font('bold', 8.5, k.navyHead ? [255, 255, 255] : GREY); cols.forEach((c, i) => k.text(c.t, xs[i], k.y + 11.5, c.r ? { align: 'right' } : undefined)); k.y += 17; };
   k.room(40); head();
   rows.forEach((row, n) => {
     const bold = lastBold && n === rows.length - 1; k.font(bold ? 'bold' : 'normal', 9);
@@ -4238,7 +4242,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
