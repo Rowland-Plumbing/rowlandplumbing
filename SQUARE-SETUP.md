@@ -24,9 +24,9 @@ Never send anyone the Square login, the access token or the signature key. They 
    - `SQUARE_WEBHOOK_SIGNATURE_KEY` = the key from step 5
 7. Open https://supabase.com/dashboard/project/nocsbsddrpklglxpuqjc/functions and click **Deploy a new function**, then **Via Editor**.
    - Name it exactly `square-link`.
-   - Delete the sample code and paste everything from https://raw.githubusercontent.com/SolomonRowland/rowlandplumbing/main/supabase/functions/square-link/index.ts
+   - Delete the sample code and paste everything from https://raw.githubusercontent.com/Rowland-Plumbing/rowlandplumbing/main/supabase/functions/square-link/index.ts
    - Click **Deploy function**.
-8. Do the same again with the name exactly `square-webhook` and the code from https://raw.githubusercontent.com/SolomonRowland/rowlandplumbing/main/supabase/functions/square-webhook/index.ts
+8. Do the same again with the name exactly `square-webhook` and the code from https://raw.githubusercontent.com/Rowland-Plumbing/rowlandplumbing/main/supabase/functions/square-webhook/index.ts
 9. For each of the two functions, open it, go to its **Details** (settings) and turn **Verify JWT** (Enforce JWT verification) **off**, then save. Square can't sign in, and `square-link` checks the person itself.
 
 ## Part C: The app (Mike, on the website)
