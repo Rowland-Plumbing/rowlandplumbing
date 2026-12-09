@@ -1697,12 +1697,23 @@ const reviewUrl = () => /^https:\/\/\S+$/.test((S.cfg.review || '').trim()) ? S.
 const reviewAsk = () => reviewUrl() ? `\n\nWe’d really appreciate a quick Google review. It helps a small, family business like ours:\n${reviewUrl()}` : '';
 function pdfReview(k) {
   const url = reviewUrl(); if (!url) return;
-  const { doc, M, R } = k; k.room(64); k.y += 10;
-  doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, k.y, R - M, 50, 8, 8, 'FD');
-  k.font('bold', 11.5, [29, 65, 125]); k.text('How did we do?', M + 14, k.y + 20);
-  k.font('normal', 9.5, [60, 70, 85]); k.text('We’d appreciate a quick Google review. Tap here to leave one.', M + 14, k.y + 36);
-  k.font('bold', 9.5, [29, 65, 125]); k.text('Leave a Review', R - 14, k.y + 28, { align: 'right' });
-  doc.link(M, k.y, R - M, 50, { url }); k.y += 62;
+  const { doc, M, R } = k, left = (k.lim || 740) - k.y;
+  /* Full tile when there's room. A one-line tile when the page is nearly full. Never a page of its own:
+     the message that goes with the PDF asks for the review too. */
+  const tall = left >= 62, h = tall ? 50 : 30;
+  if (!tall && 752 - k.y < 40) return;
+  k.y += tall ? 10 : 8;
+  doc.setFillColor(244, 246, 250); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(M, k.y, R - M, h, 8, 8, 'FD');
+  if (tall) {
+    k.font('bold', 11.5, [29, 65, 125]); k.text('How did we do?', M + 14, k.y + 20);
+    k.font('normal', 9.5, [60, 70, 85]); k.text('We’d appreciate a quick Google review. Tap here to leave one.', M + 14, k.y + 36);
+    k.font('bold', 9.5, [29, 65, 125]); k.text('Leave a Review', R - 14, k.y + 28, { align: 'right' });
+  } else {
+    k.font('bold', 10.5, [29, 65, 125]); k.text('How did we do?', M + 14, k.y + 19);
+    k.font('normal', 9.5, [60, 70, 85]); k.text('Tap here to leave a quick Google review.', M + 104, k.y + 19);
+    k.font('bold', 9.5, [29, 65, 125]); k.text('Leave a Review', R - 14, k.y + 19, { align: 'right' });
+  }
+  doc.link(M, k.y, R - M, h, { url }); k.y += h + 12;
 }
 function invMessage(v, link) {
   const m = docModel(v), { j, t, c } = m, first = (j.customer || '').trim().split(/\s+/)[0], hi = `Hello${first ? ' ' + first : ''},`, n = v.num ? ' ' + numTxt(v.num) : '';
@@ -2300,7 +2311,7 @@ async function invoicePDF(v) {
   /* On an invoice the notes sit in the empty space left of the totals, so the page stays short. A paid stamp needs that space, so it keeps them below. */
   const sideW = tx - M - 24, side = !q && !m.opts.length && !m.stamp ? defs.map(([a, b]) => { k.font('normal', 8.5); return [a, k.wrap(b, sideW)]; }) : null;
   const sideH = side ? side.reduce((h, [, ls]) => h + 11 + ls.length * 10.5 + 6, 0) + 16 : 0;
-  k.room(Math.max(sums.length * 15 + 50, m.stamp ? 110 : 0, sideH)); const sumTop = k.y, sumPage = doc.getNumberOfPages();
+  k.room(Math.max(sums.length * 15 + 50, m.stamp ? 132 : 0, sideH)); const sumTop = k.y, sumPage = doc.getNumberOfPages();
   if (side) { let y = sumTop; side.forEach(([a, ls]) => { k.font('bold', 8.5, GREY); k.text(a, M, y); y += 11; k.font('normal', 8.5, INK); ls.forEach(ln => { k.doc.text(ln, M, y); y += 10.5; }); y += 6; }); k.font('bold', 9.5, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, M, y + 4); }
   sums.forEach(([a, b]) => { k.font(a === 'Total' ? 'bold' : 'normal', 10); k.text(a, tx, k.y); k.text(b, R, k.y, { align: 'right' }); k.y += 15; });
   if (m.opts.length) {
@@ -2312,7 +2323,7 @@ async function invoicePDF(v) {
     k.font('bold', 13, [255, 255, 255]); k.text(m.balLabel, tx, k.y + 15.5); k.text(m.balValue, R - 10, k.y + 15.5, { align: 'right' }); k.y += 42;
   }
   if (side) k.y = Math.max(k.y, sumTop + sideH + 4);
-  if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 112);
+  if (m.stamp && doc.getNumberOfPages() === sumPage) k.y = Math.max(k.y, sumTop + 132);
   if (m.ways.length) {
     const pad = 12, gap = 8, cols = 3, tw = (R - M - pad * 2 - gap * (cols - 1)) / cols;
     const tiles = m.tiles.map(w => { k.font('normal', 8.5); const lines = k.wrap(w.v, tw - 16); const link = w.link ? k.wrap(pdfSafe(w.label || w.link.replace(/^https:\/\//, '')), tw - 16) : []; return { w, lines, link, h: 26 + lines.length * 11 + link.length * 11 }; });
@@ -2338,7 +2349,7 @@ async function invoicePDF(v) {
   } else if (!side) { k.room(30); k.y += 6; k.font('bold', 11, NAVY); k.text(`Thank you for choosing ${c.company || 'Rowland Plumbing'}.`, (M + R) / 2, k.y, { align: 'center' }); }
   if (m.paidFull) pdfReview(k);
   pdfFooter(k, m.foot.join('  |  '));
-  if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 34, m.stamp); }
+  if (m.stamp) { doc.setPage(sumPage); pdfStamp(doc, (M + tx - 10) / 2, sumTop + 64, m.stamp); }
   return doc.output('blob');
 }
 async function businessPDF() {
@@ -2870,8 +2881,8 @@ async function reportPDF(j) {
       k.y += 40; k.rule(k.y, 1.2); k.y += 18;
     }
     const x0 = R - pw;
-    k.font('bold', 22, NAVY); k.text(String(i + 1), M, k.y + 26);
-    k.font('bold', 9, GREY); k.text('PHOTO', M, k.y + 40);
+    k.font('bold', 14, NAVY); k.text(`Photo ${i + 1}`, M, k.y + 14);
+    k.font('normal', 9, GREY); k.text('After the work', M, k.y + 28);
     try { doc.addImage(x.w, 'JPEG', x0, k.y, pw, ph); } catch (e) { /* skip a photo the PDF can't read */ }
     doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.8); doc.roundedRect(x0, k.y, pw, ph, 4, 4, 'S');
     k.y += ph + gap;
@@ -4227,7 +4238,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Daily storage check: the owner gets a warning at 70% of the free plan', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Daily storage check: the owner gets a warning at 70% of the free plan', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
