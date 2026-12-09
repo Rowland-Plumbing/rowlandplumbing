@@ -527,7 +527,7 @@ function render() {
   if (SQ_BACK) setTimeout(sqReturn, 0);
   if (!PDFL.cleaned && mode === 'cloud' && cloudFresh && canLink()) { PDFL.cleaned = true; setTimeout(cleanPdfs, 4000); }
   if (!ARCH.pruned && isStaff() && !readOnly && mode === 'cloud' && cloudFresh) { ARCH.pruned = true; setTimeout(pruneOld, 6000); }
-  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); }
+  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); setTimeout(checkinTasks, 2000); }
   if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
@@ -642,7 +642,7 @@ function vHome() {
   </div></section>
   ${payCard}
   ${clockCard()}
-  ${reqSec(jobRow)}
+  ${reqSec(jobRow)}${tomSec()}
   <section class="sec"><div class="sh"><h2>${todayList.length ? 'Today’s Jobs' : 'Coming Up'}</h2><button class="link" data-tab="jobs">All Jobs</button></div>
     <div class="list">${(todayList.length ? todayList : soon).map(jobRow).join('') || '<div class="empty">No jobs scheduled.</div>'}</div></section>
   ${myTasks.length ? `<section class="sec"><div class="sh"><h2>Tasks Due</h2><button class="link" data-act="newtodo">+ New Task</button></div><div class="list">${myTasks.map(todoRow).join('')}</div></section>` : ''}
@@ -668,7 +668,7 @@ function vHome() {
   ${payCard}
   ${nextCard(onToday.slice().sort(byStart)[0] || upcoming[0])}
   ${clockCard()}
-  ${reqSec(jobRow)}
+  ${reqSec(jobRow)}${tomSec()}
   ${todoCard()}
   ${monthCard()}
   ${weekStrip(sched)}
@@ -1180,6 +1180,34 @@ function reqSec(row) {
   const reqs = S.jobs.filter(j => j.status === 'request').sort((a, b) => num(b.ts) - num(a.ts));
   if (!reqs.length) return '';
   return `<section class="sec"><div class="sh"><h2>New Requests</h2><button class="link" data-act="jobfilter" data-k="request">All Requests</button></div><div class="list">${reqs.slice(0, 5).map(row).join('')}</div></section>`;
+}
+/* ----- day-before reminders: tomorrow's customers, each with a ready-made confirming text ----- */
+function tomMsg(j) {
+  const first = (j.customer || '').trim().split(/\s+/)[0], t = fmtTime(j.start);
+  return `Hi${first ? ' ' + first : ''}, this is ${S.cfg.company} confirming your appointment tomorrow, ${fmtLong(dayOf(j.start))}${t ? ', around ' + t : ''}${j.title ? ', for ' + j.title : ''}. Reply here or call ${S.cfg.phone} if anything changes. Thank you!`;
+}
+function tomSec() {
+  if (!isStaff()) return '';
+  const tom = addDays(1), list = S.jobs.filter(j => j.status === 'scheduled' && dayOf(j.start) === tom && telHref(j.phone)).sort(byStart);
+  if (!list.length) return '';
+  return `<section class="sec"><div class="sh"><h2>Remind Tomorrow’s Customers</h2></div><div class="list">${list.map(j => { const sent = j.tomSent === today();
+    return `<div class="row" style="padding:0 8px 0 0"><button class="row" style="border:0" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="t">${esc(j.customer || j.title)}</span><span class="s">${esc([fmtTime(j.start), j.title].filter(Boolean).join(' · '))}</span></span></button>${sent ? '<span class="pill paid">Reminded</span>' : `<button class="btn sm p" data-act="tomtext" data-id="${esc(j.id)}">Remind</button>`}</div>`; }).join('')}</div></section>`;
+}
+/* ----- 30-day check-in: a month after a job is completed, a task with a ready-made text to ask how it's holding up ----- */
+function checkinMsg(j) {
+  const first = (j.customer || '').trim().split(/\s+/)[0], who = (S.cfg.owner || '').split(/\s+/)[0];
+  return `Hi${first ? ' ' + first : ''}, this is ${who ? who + ' with ' : ''}${S.cfg.company}. It’s been about a month since we finished your job${j.title ? ' (' + j.title + ')' : ''}, and I wanted to make sure everything is still working well. If anything isn’t right, reply here or call ${S.cfg.phone}.`;
+}
+function checkinTasks() {
+  if (!isStaff() || readOnly) return;
+  const from = addDays(-45), to = addDays(-30);
+  S.jobs.filter(j => j.status === 'done' && j.doneOn && j.doneOn >= from && j.doneOn <= to && !j.checkin && telHref(j.phone)).forEach(j => {
+    const id = 'checkin-' + j.id; j.checkin = today(); put('jobs', j);
+    if (todos().some(t => t.id === id)) return;
+    put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), who: 'owner', whoName: nameFor('owner') || 'Owner', done: false, kind: 'task', title: `Check in with ${j.customer || 'the customer'}`,
+      due: today(), remind: '', place: '', cart: false, jobId: j.id,
+      note: `${j.title || 'Their job'} was completed ${fmtLong(j.doneOn)}. Tap Text Check-In to send a quick note asking if everything is still working well, then mark this done.` });
+  });
 }
 /* ----- miles from home: each address is looked up once (OpenStreetMap) and remembered on this phone ----- */
 const HOME_DEF = '234 Cambridge Dr, Longwood, FL';
@@ -4300,7 +4328,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -4665,6 +4693,8 @@ const A = {
   calday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); render(); },
   shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); if (UI.jobView === 'calendar') UI.calDay = dayOf(j.start); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
   omw: el => omwSheet(el.dataset.id),
+  tomtext: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; if (!readOnly) { j.tomSent = today(); put('jobs', j); } location.href = `sms:${tel}?&body=${encodeURIComponent(tomMsg(j))}`; },
+  checkintext: el => { const t = todos().find(x => x.id === el.dataset.id), j = t && jobById(t.jobId), tel = j && telHref(j.phone); if (!tel) return; location.href = `sms:${tel}?&body=${encodeURIComponent(checkinMsg(j))}`; },
   omwpick: el => { OMW.mins = num(el.dataset.n); OMW.gps = false; OMW.busy = false; refreshSheet(); },
   omwgo: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; OMW.go = j.address || ''; OMW.goAt = Date.now(); location.href = `sms:${tel}?&body=${encodeURIComponent(omwMsg(j))}`; },
   clock: el => {
@@ -5399,6 +5429,7 @@ function todoSheet(id) {
       <h2 class="tdh">${esc(t.title)}</h2>
       <dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
       ${t.cart ? '<div class="acts"><button class="btn" data-act="shopping">Open the Shopping Cart</button></div>' : ''}
+      ${(() => { const cj = t.jobId && /^checkin-/.test(t.id) && jobById(t.jobId), tel = cj && telHref(cj.phone); return tel ? `<div class="box"><p>${esc(checkinMsg(cj))}</p></div><div class="acts"><button class="btn p" data-act="checkintext" data-id="${esc(id)}">Text Check-In</button><button class="btn" data-act="job" data-id="${esc(cj.id)}">Open Job</button></div>` : ''; })()}
       <div class="acts">${todoCanEdit(t) ? `<button class="btn" data-act="edittodo" data-id="${esc(id)}">Edit</button>` : ''}
       ${todoCanTick(t) && !isRem(t) ? `<button class="btn ${t.done ? '' : 'ok'}" data-act="ticktodo" data-id="${esc(id)}">${t.done ? 'Not Done Yet' : 'Mark Done'}</button>` : ''}</div>
       ${todoCanEdit(t) ? `<div class="acts end"><button class="btn d" data-act="deltodo" data-id="${esc(id)}">Delete ${isRem(t) ? 'Reminder' : 'Task'}</button></div>` : ''}
