@@ -1934,7 +1934,7 @@ function catEditSheet(name) {
         <p class="hint">${esc(KINDS[catKind(c)])}. ${plural(n.book, 'price book item')}${n.items ? `, ${n.items} in stock` : ''}. Renaming updates them all.</p></div>
       <div class="box"><h3>Types <span class="hint">${c[2].length}</span></h3>
         <div class="addrow" style="grid-template-columns:1fr auto"><input id="ntname" data-keep placeholder="Add a type, like: Black iron" autocomplete="off" aria-label="New type"><button class="btn" data-act="typeadd">${ICON.plus}Add</button></div>
-        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"><small>${plural(tn.book, 'item')}${tn.items ? ', ' + tn.items + ' in stock' : ''}</small></span><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
+        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"></span><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
         ${hiddenT.length ? `<p class="hint">Hidden: ${hiddenT.map(t => `${esc(e.renT[orig + '|' + t[0]] || t[0])} <button class="link" data-act="typeunhide" data-t="${esc(t[0])}">show</button>`).join(', ')}</p>` : ''}
         <p class="hint">Edit any name right in its box. × hides a type from the menus. Items already in stock keep it.</p></div>
       <button class="btn p big wide" data-act="catsave">Save and Close</button>
