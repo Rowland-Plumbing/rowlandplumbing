@@ -309,7 +309,8 @@ const normNum = (n, quote) => { const t = String(n || '').trim(); if (!t) return
 const numDigits = n => String(n || '').replace(/\D/g, '');
 function nextNum(quote) {
   const digits = x => parseInt(String(x || '').replace(/\D/g, ''), 10);
-  const nums = S.invoices.map(v => quote ? digits(isQuote(v) ? v.num : v.quoteNum) : isQuote(v) ? NaN : digits(v.num)).filter(Number.isFinite);
+  const nums = S.invoices.map(v => quote ? digits(isQuote(v) ? v.num : v.quoteNum) : isQuote(v) ? NaN : digits(v.num)).filter(Number.isFinite)
+  if (!quote && num(S.cfg.invUsed)) nums.push(num(S.cfg.invUsed));
   const n = Math.max(Math.max(NUM_MIN, Math.round(num(quote ? S.cfg.estStart : S.cfg.invStart)) || (quote ? EST_START : INV_START)) - 1, ...nums) + 1;
   return (quote ? 'EST-' : 'INV-') + n;
 }
@@ -812,7 +813,7 @@ function invRow(v, withShare) {
     ${j ? `<span class="s ijob">${esc(j.title)}</span>` : ''}</span>
     <span class="amt num">${usd(invTotals(v).total)}</span>`;
   if (!withShare) return `<button class="row" data-act="inv" data-id="${esc(v.id)}">${main}</button>`;
-  return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button><button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button></div>`;
+  return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button>${v.status === 'void' ? '' : `<button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button>`}</div>`;
 }
 let invQuery = '';
 function invList() {
@@ -956,8 +957,9 @@ let SHEET_TOUCHED = false;
 function tidySheet(el) {
   setTimeout(cartFilter, 0);   // keep the cart search applied after any repaint
   const sb = el && el.querySelector(':scope > .sb'); if (!sb) return;
-  const sc = sb.querySelector(':scope > [data-act=saveclose]');
+  const sc = sb.querySelector(':scope > [data-act=saveclose], :scope > [data-act=catsave]');
   if (sc) { const bar = document.createElement('div'); bar.className = 'recbar'; sb.appendChild(bar); bar.appendChild(sc); return; }
+  const pin = sb.querySelector(':scope > .acts.pin'); if (pin) { pin.className = 'recbar'; sb.appendChild(pin); return; }
   if (sb.tagName !== 'FORM') return;
   const bar = [...sb.children].reverse().find(c => c.matches('.acts') && c.querySelector('button[type=submit], button:not([type])'));
   if (!bar) return; const sub = bar.querySelector('button[type=submit], button:not([type])');
@@ -1422,7 +1424,7 @@ function invSheet(id) {
     </div>
     ${isVoid ? '' : `<details class="more" data-k="prev:${e}"${isOpen('prev:' + id, false) ? ' open' : ''}><summary>Preview what the customer sees</summary>${invoicePaper(v)}</details>`}
     ${(v.log || []).length ? `<details class="more" data-k="log:${e}"${isOpen('log:' + id, false) ? ' open' : ''}><summary>History</summary><div>${[...v.log].reverse().map(l => `<div class="hint">${esc(fmtLong(ymd(new Date(l.at))))} · ${esc(l.what)}</div>`).join('')}</div></details>` : ''}
-    <div class="acts end">${q ? `<button class="btn d" data-act="delinv" data-id="${e}">Delete Estimate</button>` : isVoid ? '<span class="hint">Voided. The number stays in your records and can’t be used again.</span>' : `<button class="btn d" data-act="voidinv" data-id="${e}">Void Invoice</button>`}</div>
+    <div class="acts end">${q ? `<button class="btn d" data-act="delinv" data-id="${e}">Delete Estimate</button>` : isVoid ? `<span class="hint grow">Voided. The number stays used so it can’t repeat.</span><button class="btn d" data-act="delinv" data-id="${e}">Delete Invoice</button>` : `${(v.payments || []).length ? '' : `<button class="btn d" data-act="delinv" data-id="${e}">Delete Invoice</button>`}<button class="btn d" data-act="voidinv" data-id="${e}">Void Invoice</button>`}</div>
     
     <button class="btn p big wide" data-act="saveclose" data-inv="${e}">Save and Close</button>
   </div>`;
@@ -2482,7 +2484,7 @@ function custSheet(id) {
   };
   return sheetHead('<span data-no-tc>' + esc(c.name) + '</span>') + `<div class="sb">
     ${c.no ? `<p class="hint">Customer No. <b>${esc(c.no)}</b></p>` : ''}
-    <div class="acts"><span class="pill big ${s.unpaid ? 'unpaid' : 'paid'}">${s.unpaid ? 'Owes ' + usd0(s.unpaid) : s.jobs.length ? 'All Paid' : 'New Customer'}</span><span class="grow"></span><button class="btn" data-act="editcust" data-id="${esc(c.id)}">Edit</button></div>
+    <div class="acts"><span class="pill big ${s.unpaid ? 'unpaid' : 'paid'}">${s.unpaid ? 'Owes ' + usd0(s.unpaid) : s.billed ? 'All Paid' : 'New Customer'}</span><span class="grow"></span><button class="btn" data-act="editcust" data-id="${esc(c.id)}">Edit</button></div>
     <div class="box ctile">
       <div><b style="font-size:17px">${esc(c.name)}</b>${c.phone ? `<div class="hint">${esc(fmtPhone(c.phone) || c.phone)}</div>` : ''}${c.email ? `<div class="hint">${esc(c.email)}</div>` : ''}${!c.phone && !c.email ? '<div class="hint">No phone or email yet</div>' : ''}${c.address ? `<div class="hint">${esc(c.address)}</div>` : ''}</div>
       <div class="acts">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : ''}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''}${c.address ? `<a class="btn sm" href="${esc(dirHref(c.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>
@@ -4225,7 +4227,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -4327,6 +4329,7 @@ function setLook() {
     <div class="box"><h3>Theme</h3>
       <div class="authseg viewseg seg3" role="group" aria-label="Theme">${THEMES.map(([k, l]) => `<button type="button" data-act="themepick" data-v="${k}" aria-pressed="${themePref() === k}">${l}</button>`).join('')}</div>
       <p class="hint">Light is the standard white and blue. Dark is the same app in darker colors, easier at night. Auto follows your phone, so if your iPhone switches to dark at night, the app does too.</p></div>
+  <button class="btn p big wide" data-act="saveclose">Save and Close</button>
   </div>`, { live: true, tag: 'look' });
 }
 function setBiz() {
@@ -4701,7 +4704,13 @@ const A = {
     v.lines.forEach(l => { const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); if (m && m.used) return; const short = round(num(l.qty) - onHand(l.name, l.size).qty); if (short > 0) { addStock(loc, l, short); n++; } });
     refreshSheet(); toast(`Added ${plural(n, 'item')} to ${locName(loc)}.`);
   },
-  delinv: el => { const v = invById(el.dataset.id); if (!v || !isQuote(v)) return; if (!sure(el, 'Tap again to delete')) return; drop('invoices', el.dataset.id); closeSheet(); toast('Deleted.'); },
+  delinv: el => {
+    const v = invById(el.dataset.id); if (!v) return;
+    if (!isQuote(v) && v.status !== 'void' && (v.payments || []).length) { toast('This invoice has payments. Void it instead, so the record stays.'); return; }
+    if (!sure(el, 'Tap again to delete')) return;
+    if (!isQuote(v) && num(numDigits(v.num)) >= num(S.cfg.invUsed || 0)) { S.cfg.invUsed = num(numDigits(v.num)); putCfg(); }   // never hand out a deleted invoice's number again
+    drop('invoices', el.dataset.id); closeSheet(); toast(isQuote(v) ? 'Estimate deleted.' : 'Invoice deleted.');
+  },
   docemail: el => {
     const d = docOf(el.dataset.doc); if (!d) return;
     if (scOn(false)) return docViaShortcut(d, el, false);
@@ -5176,7 +5185,7 @@ function supaDB(sb) {
 async function startSupabase() {
   render();
   try { if (!window.supabase) await loadScript('supabase.umd.js'); }
-  catch (e) { SYNC_ERR = 'sign-in service: ' + (e && e.message || e); toast('Couldn’t reach the sign-in service. Using this device only for now.'); return startLocal(); }
+  catch (e) { SYNC_ERR = 'sign-in service: ' + (e && e.message || (e && e.type ? 'couldn’t load' : String(e))); toast('Couldn’t reach the sign-in service. Using this device only for now.'); return startLocal(); }
   const sb = SB.client = window.supabase.createClient(SUPA.url, SUPA.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   if (AUTH.invite) try { localStorage.setItem(INVITE_KEY, JSON.stringify(AUTH.invite)); } catch (e) { /* ok */ }
   sb.auth.onAuthStateChange((ev, session) => {
@@ -5712,7 +5721,7 @@ function orderSheet() {
     <div class="two"><div class="f"><label for="ordby">Needed by</label><input id="ordby" data-keep type="date" value="${esc(ORD.by)}"></div><div></div></div>
     <div class="f"><label for="ordnote">Note to the store</label><textarea id="ordnote" data-keep rows="2" placeholder="Like: Will pick up Thursday morning. Please call if anything is out of stock.">${esc(ORD.note)}</textarea></div>
     <p class="hint" id="dlmsg"></p>
-    <div class="acts end"><button type="button" class="btn" data-act="ordcopy">Copy as Text</button><button type="button" class="btn p" data-act="ordsend">${canSend() ? 'Share PDF' : 'Download PDF'}</button></div>
+    <div class="acts end pin"><button type="button" class="btn" data-act="ordcopy">Copy as Text</button><button type="button" class="btn p" data-act="ordsend">${canSend() ? 'Share PDF' : 'Download PDF'}</button></div>
     </div>`; }, { live: true, tag: 'order' });
 }
 async function orderPDF() {
