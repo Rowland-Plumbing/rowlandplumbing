@@ -4238,7 +4238,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Daily storage check: the owner gets a warning at 70% of the free plan', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -5668,6 +5668,7 @@ function usageSheet() {
     return sheetHead('Data Usage') + `<div class="sb">
     <div class="usehero"><div><b>${fmtMB(u.total)}</b><span>stored in the database, estimated</span></div><div><b>${pct < 1 ? '<1' : Math.round(pct)}%</b><span>of the Free plan’s 500 MB</span></div></div>
     <div class="usebar" role="img" aria-label="${Math.round(pct)} percent used"><i style="width:${Math.min(100, pct).toFixed(1)}%"></i></div>
+    <p class="hint">${pct >= STORAGE_WARN ? '<b>Storage is nearly full.</b> Download a backup and tell Solomon.' : `The owner and Admin get a task and a phone alert if this ever reaches ${STORAGE_WARN}%.`}</p>
     ${loading ? '<p class="hint">Counting photos…</p>' : ''}
     <div class="box"><h3>Added Over Time</h3>
       <table class="usetab"><thead><tr><th>Period</th><th>Records</th><th>Photos</th><th>Size</th></tr></thead><tbody>
@@ -5699,9 +5700,22 @@ function pruneOld() {
   todos().filter(t => t.done && t.doneOn && /^backup-/.test(t.id || '') && t.doneOn < addDays(-400)).forEach(t => { drop('todos', t.id); n++; });
   if (n) console.log('RP cleared', n, 'old records');
   setTimeout(prunePhotos, 3000);
-  if (isOwner()) setTimeout(async () => {   // once a day: warn the owner well before the free 500 MB fills
-    try { await usageLoad(); const pct = usageRows().total / FREE_DB * 100; if (pct >= 70) toast(`Storage is ${Math.round(pct)}% full on the free plan. Open Settings, Data Usage, and tell Solomon.`); } catch (e) { /* fine */ }
-  }, 8000);
+  setTimeout(storageCheck, 8000);
+}
+/* Once a day: when storage reaches 85% of the free plan, the owner and every Admin get a task on Home and a phone alert (once a month). */
+const STORAGE_WARN = 85;
+async function storageCheck() {
+  try {
+    await usageLoad(); const pct = usageRows().total / FREE_DB * 100; if (pct < STORAGE_WARN) return;
+    toast(`Storage is ${Math.round(pct)}% full on the free plan. Open Settings, then Data Usage.`);
+    const mo = today().slice(0, 7), admins = team().filter(m => roleOf(m) === 'Admin' && m.status !== 'removed').map(m => ({ who: m.id, whoName: m.name || 'Admin' }));
+    [{ who: 'owner', whoName: nameFor('owner') || 'Owner' }, ...admins].forEach(w => {
+      const id = `storage-${mo}-${w.who}`; if (todos().some(t => t.id === id)) return;
+      put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', ...w, done: false, kind: 'task', title: `Storage is ${Math.round(pct)}% full`, due: today(), remind: '', place: '', cart: false,
+        note: `The app is using ${Math.round(pct)}% of the free 500 MB. Nothing is lost and it still works. Open Settings, then Data Usage, to see what takes the space, download a backup, and tell Solomon so old records can be archived before it fills.` });
+      if (w.who !== meId()) notifyPush({ kind: 'task', id });
+    });
+  } catch (e) { /* try again tomorrow */ }
 }
 Object.assign(A, { usage: () => isStaff() && usageSheet() });
 /* ================= material request to a supply house =================
