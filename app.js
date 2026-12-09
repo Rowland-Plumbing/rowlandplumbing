@@ -741,7 +741,7 @@ function nextCard(j) {
   const id = esc(j.id), tel = telHref(j.phone), isToday = dayOf(j.start) === today();
   return `<section class="next card"><div class="nh"><span class="pill ${isToday ? 'scheduled' : 'open'}">${isToday ? 'Next up today' : 'Next job'}</span><span class="hint">${esc(fmtTime(j.start) || 'Any time')} · ${esc(shortDay(j.start))}</span></div>
     <button class="nt" data-act="job" data-id="${id}"><b>${esc(j.title)}</b><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span>${esc(j.address)}</span>` : ''}</button>
-    <div class="nbtns">${j.address ? `<a class="btn big" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
+    <div class="nbtns">${j.address ? tel ? `<button class="btn big" data-act="omw" data-id="${id}">Directions</button>` : `<a class="btn big" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
 }
 
 function bizCard() {
@@ -1227,7 +1227,7 @@ function jobSheet(id) {
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit</button></div>
     <div class="box">
       <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([fmtPhone(j.phone) || j.phone, j.address || (j.zip ? 'ZIP ' + j.zip : '')].filter(Boolean).join(' · '))}${milesTag(j)}</div></div>
-      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On my way</button>` : ''}${j.address ? `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
+      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On My Way</button>` : ''}${j.address ? tel ? `<button class="btn sm" data-act="omw" data-id="${esc(id)}">Directions</button>` : `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
       <div><b>${esc(jobSpan(j))}</b>${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
@@ -1775,20 +1775,25 @@ function invDoc(id) {
     sent: how => { const x = invById(id) || v; if (q && !x.qSent) x.qSent = today(); logInv(x, `${q ? 'Estimate' : 'Invoice'} ${how}`); put('invoices', x); },
     copy: () => copyText(invoiceText(v), q ? 'Estimate copied.' : 'Invoice summary copied.') };
 }
-function repDoc(id) {
+function repDoc(id, prog) {
   const j = jobById(id); if (!j) return null;
-  const c = custOfJob(j), co = S.cfg.company || 'Rowland Plumbing', hi = `Hello${c.first ? ' ' + c.first : ''},`;
-  const n = photosOf(id, 'before').length + photosOf(id, 'after').length, what = `the completion report for ${j.title || 'your job'}${j.address ? ' at ' + j.address : ''}`;
-  return { key: 'rep:' + id, obj: j, col: 'jobs', kind: 'Report', title: 'Share Completion Report', what: 'completion report',
-    line: `Completion report: ${[j.title, j.customer].filter(Boolean).join(', ')}.`, extra: '',
-    build: () => reportPDF(jobById(id) || j), file: `Rowland-Plumbing-report-${j.customer || j.title || 'job'}.pdf`.replace(/[^\w.-]+/g, '-'),
-    subject: `${co} completion report${j.title ? ', ' + j.title : ''}`,
-    msg: `${hi}\n\nPlease find ${what} attached${n ? ', with before and after photos' : ''}.${reviewAsk()}\n\nThank you!`,
-    emailFull: `${hi}\n\nHere is ${what}.\n\n--------------------\n${reportText(j)}\n--------------------${reviewAsk()}\n\nThank you!`,
-    textFull: `Hi${c.first ? ' ' + c.first : ''}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Thank you!${reviewUrl() ? `\n\nIf you have a minute, we’d appreciate a Google review: ${reviewUrl()}` : ''}`, ...c,
-    prep: async () => { if (!PHOTOS[id]) await loadPhotos(id); }, sent: () => { const x = jobById(id); if (x && x.repSent !== today()) { x.repSent = today(); put('jobs', x); } }, copy: () => copyText(reportText(j), 'Report copied.') };
+  const c = custOfJob(j), co = S.cfg.company || 'Rowland Plumbing', hi = `Hello${c.first ? ' ' + c.first : ''},`, pr = progress(j);
+  const n = photosOf(id, 'after').length, name = prog ? 'progress report' : 'completion report', what = `the ${name} for ${j.title || 'your job'}${j.address ? ' at ' + j.address : ''}`;
+  const sofar = `${pr.doneCount} of ${plural(pr.count, 'task')} done so far (${pr.pct}%)`;
+  return { key: (prog ? 'prog:' : 'rep:') + id, obj: j, col: 'jobs', kind: 'Report', title: prog ? 'Share Progress Report' : 'Share Completion Report', what: name,
+    line: `${prog ? 'Progress' : 'Completion'} report: ${[j.title, j.customer].filter(Boolean).join(', ')}.`, extra: '',
+    build: () => reportPDF(jobById(id) || j, prog), file: `Rowland-Plumbing-${prog ? 'progress-' : ''}report-${j.customer || j.title || 'job'}.pdf`.replace(/[^\w.-]+/g, '-'),
+    subject: `${co} ${name}${j.title ? ', ' + j.title : ''}`,
+    msg: prog ? `${hi}\n\nPlease find ${what} attached. ${sofar[0].toUpperCase() + sofar.slice(1)}. We’ll be back to finish the rest.\n\nThank you!`
+      : `${hi}\n\nPlease find ${what} attached${n ? ', with photos of the finished work' : ''}.${reviewAsk()}\n\nThank you!`,
+    emailFull: `${hi}\n\nHere is ${what}.\n\n--------------------\n${reportText(j, prog)}\n--------------------${prog ? '' : reviewAsk()}\n\nThank you!`,
+    textFull: prog ? `Hi${c.first ? ' ' + c.first : ''}, this is ${co}. Progress update${j.title ? ' on ' + j.title : ''}: ${sofar}. We’ll be back to finish the rest. Thank you!`
+      : `Hi${c.first ? ' ' + c.first : ''}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Thank you!${reviewUrl() ? `\n\nIf you have a minute, we’d appreciate a Google review: ${reviewUrl()}` : ''}`, ...c,
+    prep: async () => { if (!PHOTOS[id]) await loadPhotos(id); },
+    /* Only the completion report starts the photo clean-up clock. A progress report leaves the photos for the final one. */
+    sent: () => { const x = jobById(id), k = prog ? 'progSent' : 'repSent'; if (x && x[k] !== today()) { x[k] = today(); put('jobs', x); } }, copy: () => copyText(reportText(j, prog), 'Report copied.') };
 }
-const docOf = key => { const [k, id] = String(key || '').split(':'); return k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : null; };
+const docOf = key => { const [k, id] = String(key || '').split(':'); return k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : k === 'prog' ? repDoc(id, true) : null; };
 /* Save the PDF online (Supabase storage, bucket "invoices") under a long random name, so a Shortcut can attach it. */
 async function docLink(d) {
   const id = d.key; if (PDFL.busy.has(id) || !canLink()) return;
@@ -2742,7 +2747,8 @@ function photosBox(j) {
     <p class="hint">📷 <b>Turn the phone sideways</b> for photos. After photos print wide on the completion report, 3 to a page. Photos are deleted after midnight on the day the report is sent.${j.photosGone && !before.length && !after.length ? ` This job’s photos were removed ${esc(fmtLong(j.photosGone))}.` : ''}</p>
     <div><div class="lab">Before</div>${before.length ? thumbs(id, before) : ''}</div>
     <div><div class="lab">After (on the report)</div>${after.length ? thumbs(id, after) : ''}</div>
-    <div class="acts">${photoBtn(id, 'before', 'Before', true)}${photoBtn(id, 'after', 'After', true)}<button class="btn sm p" data-act="report" data-id="${esc(id)}">Completion Report</button></div></div>`;
+    <div class="acts">${photoBtn(id, 'before', 'Before', true)}${photoBtn(id, 'after', 'After', true)}</div>
+    <div class="acts">${(j.tasks || []).some(t => !t.done) && j.status !== 'done' ? `<button class="btn sm" data-act="progreport" data-id="${esc(id)}">Progress Report</button>` : ''}<button class="btn sm p" data-act="report" data-id="${esc(id)}">Completion Report</button></div></div>`;
 }
 function photoSheet(jobId, pid) {
   openSheet(() => {
@@ -2779,39 +2785,44 @@ function costsBox(j) {
 /* ================= job completion report ================= */
 /* The invoice (or, before there is one, the estimate) the report checks materials against. */
 const repBill = j => { const L = invoicesOf(j.id).filter(v => v.status !== 'void'); return L.filter(v => !isQuote(v)).sort((a, b) => num(b.ts) - num(a.ts))[0] || L.filter(isQuote).sort((a, b) => num(b.ts) - num(a.ts))[0] || null; };
-function reportData(j) {
-  const tasks = j.tasks || [], bill = repBill(j), t = bill ? invTotals(bill) : null;
-  /* Materials print only when the customer's invoice lists them line by line, and then exactly as billed, so nothing surprises them. */
-  const mats = bill && bill.detail !== 'lump' && !t.adjusted ? (bill.lines || []).filter(l => num(l.qty) > 0).map(l => ({ name: l.name, size: l.size || '', qty: l.qty, unit: l.unit || '' })) : [];
+function reportData(j, prog) {
+  const tasks = j.tasks || [], bill = repBill(j), t = bill ? invTotals(bill) : null, pr = progress(j);
+  /* Materials print only when the customer's invoice lists them line by line, and then exactly as billed, so nothing surprises them.
+     A progress report leaves them off: not everything is installed yet. */
+  const mats = !prog && bill && bill.detail !== 'lump' && !t.adjusted ? (bill.lines || []).filter(l => num(l.qty) > 0).map(l => ({ name: l.name, size: l.size || '', qty: l.qty, unit: l.unit || '' })) : [];
   const svc = j.svcId && S.flat.find(x => x.id === j.svcId);
-  return { done: j.status === 'done', title: 'Completion Report', when: j.doneOn || dayOf(j.end || j.start) || today(), bill,
-    asked: (j.desc || '').trim() || (svc && svc.name) || j.title || '',
+  return { prog: !!prog, done: j.status === 'done', title: prog ? 'Progress Report' : 'Completion Report', when: prog ? today() : j.doneOn || dayOf(j.end || j.start) || today(), bill,
+    asked: (j.desc || '').trim() || (svc && svc.name) || j.title || '', pct: pr.pct, count: pr.count, doneCount: pr.doneCount,
     finished: tasks.filter(t => t.done), open: tasks.filter(t => !t.done), mats,
-    after: photosOf(j.id, 'after'), warranty: (S.cfg.warranty || '').trim() };
+    after: photosOf(j.id, 'after'), warranty: prog ? '' : (S.cfg.warranty || '').trim() };
 }
-const repModel = j => { const d = reportData(j); return { j, c: S.cfg, q: false, custLabel: 'Customer', title: 'Completion Report',
-  meta: [d.bill && d.bill.num ? (isQuote(d.bill) ? 'Estimate ' : 'Invoice ') + numTxt(d.bill.num) : '', `Completed: ${fmtLong(d.when)}`].filter(Boolean) }; };
-function reportPaper(j) {
-  const d = reportData(j), c = S.cfg;
+const repModel = (j, prog) => { const d = reportData(j, prog); return { j, c: S.cfg, q: false, custLabel: 'Customer', title: d.title,
+  meta: [d.bill && d.bill.num ? (isQuote(d.bill) ? 'Estimate ' : 'Invoice ') + numTxt(d.bill.num) : '', `${prog ? 'As of' : 'Completed'}: ${fmtLong(d.when)}`].filter(Boolean) }; };
+const progLine = d => `${d.pct}% complete, ${d.doneCount} of ${plural(d.count, 'task')} done`;
+function reportPaper(j, prog) {
+  const d = reportData(j, prog), c = S.cfg;
   return `<div class="paper">
-    ${paperInvHead(repModel(j), d.bill || {})}
+    ${paperInvHead(repModel(j, prog), d.bill || {})}
     ${d.asked ? `<div><div class="k">Requested service</div>${esc(d.asked)}</div>` : ''}
-    <div><div class="k">Completed tasks</div>${d.finished.map(t => `<div class="rtask">✓ <s>${esc(t.name)}</s></div>`).join('') || '<div>No tasks listed on this job.</div>'}</div>
+    ${prog ? `<div><div class="k">Progress</div><b>${esc(progLine(d))}</b><div class="usebar" role="img" aria-label="${d.pct} percent complete" style="margin-top:6px"><i style="width:${d.pct}%"></i></div></div>` : ''}
+    <div><div class="k">${prog ? 'Completed so far' : 'Completed tasks'}</div>${d.finished.map(t => `<div class="rtask">✓ <s>${esc(t.name)}</s></div>`).join('') || `<div>${prog ? 'Nothing checked off yet.' : 'No tasks listed on this job.'}</div>`}</div>
+    ${prog && d.open.length ? `<div><div class="k">Still to do</div>${d.open.map(t => `<div>○ ${esc(t.name)}</div>`).join('')}</div>` : ''}
     ${d.mats.length ? `<div><div class="k">Parts and materials installed</div><table>${d.mats.map(m => `<tr><td>${esc(m.name)}${m.size ? ', ' + esc(szTxt(m.size)) : ''}</td><td class="r">${esc(m.qty)} ${esc(m.unit)}</td></tr>`).join('')}</table></div>` : ''}
     ${d.warranty ? `<div><div class="k">Warranty</div>${esc(d.warranty)}</div>` : ''}
-    <div class="note">Thank you for choosing ${esc(c.company)}. Questions about this work? Call or text ${esc(c.phone)}.</div>
-    ${d.after.length ? `<div><div class="k">Photos, page 2</div><div class="pics">${d.after.map(p => `<img src="${esc(p.data)}" alt="Job photo">`).join('')}</div></div>` : ''}
+    <div class="note">${prog ? 'We’ll be back to finish the remaining work.' : `Thank you for choosing ${esc(c.company)}.`} Questions about this work? Call or text ${esc(c.phone)}.</div>
+    ${d.after.length ? `<div><div class="k">Photos, next page</div><div class="pics">${d.after.map(p => `<img src="${esc(p.data)}" alt="Job photo">`).join('')}</div></div>` : ''}
   </div>`;
 }
-function reportText(j) {
-  const d = reportData(j), c = S.cfg;
-  return [`${c.company}: completion report`, `${j.title}, completed ${fmtDay(d.when)}`, [j.customer, j.address].filter(Boolean).join(', '), '',
+function reportText(j, prog) {
+  const d = reportData(j, prog), c = S.cfg;
+  return [`${c.company}: ${prog ? 'progress' : 'completion'} report`, prog ? `${j.title}, as of ${fmtDay(d.when)}: ${progLine(d)}` : `${j.title}, completed ${fmtDay(d.when)}`, [j.customer, j.address].filter(Boolean).join(', '), '',
     ...(d.asked ? ['Requested service: ' + d.asked, ''] : []),
-    'Completed tasks:', ...(d.finished.length ? d.finished.map(t => '  ✓ ' + t.name) : ['  (none listed)']),
+    prog ? 'Completed so far:' : 'Completed tasks:', ...(d.finished.length ? d.finished.map(t => '  ✓ ' + t.name) : ['  (none yet)']),
+    ...(prog && d.open.length ? ['', 'Still to do:', ...d.open.map(t => '  ○ ' + t.name)] : []),
     ...(d.mats.length ? ['', 'Parts and materials installed:', ...d.mats.map(m => `  - ${m.qty} ${m.unit} ${m.name}${m.size ? ', ' + m.size : ''}`)] : []),
-    ...(d.warranty ? ['', 'Warranty: ' + d.warranty] : []), '', `Questions about this work? Call or text ${c.phone}.`].join('\n');
+    ...(d.warranty ? ['', 'Warranty: ' + d.warranty] : []), '', `${prog ? 'We’ll be back to finish the remaining work. ' : ''}Questions about this work? Call or text ${c.phone}.`].join('\n');
 }
-/* A report is only made when every task is checked off. If some aren't, ask first, then check them off. */
+/* A completion report is only made when every task is checked off. If some aren't, ask first: check them off, or send a progress report. */
 function reportGate(id) {
   const j = jobById(id); if (!j) return;
   const open = (j.tasks || []).filter(t => !t.done);
@@ -2819,17 +2830,17 @@ function reportGate(id) {
   openSheet(() => sheetHead(open.length === 1 ? 'A Task Isn’t Checked Off' : 'Some Tasks Aren’t Checked Off') + `<div class="sb">
     <p>The completion report lists every task as done. ${open.length === 1 ? 'This one isn’t' : 'These ' + plural(open.length, 'task') + ' aren’t'} checked off yet:</p>
     <div class="box">${open.map(t => `<div class="task"><span class="tn">○ ${esc(t.name)}</span></div>`).join('')}</div>
-    <p class="hint">Confirm they were finished and the app checks them off and makes the report. If something wasn’t done, go back and remove it or finish it first.</p>
-    <div class="acts end"><button type="button" class="btn" data-act="back">Go Back</button><button type="button" class="btn p" data-act="repconfirm" data-id="${esc(id)}">They’re Done, Make Report</button></div></div>`);
+    <p class="hint"><b>All finished?</b> Confirm and the app checks them off and makes the completion report.<br><b>Coming back to finish?</b> Send a progress report: it shows what’s done and what’s left.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="progreport" data-id="${esc(id)}" data-swap="1">Progress Report</button><button type="button" class="btn p" data-act="repconfirm" data-id="${esc(id)}">They’re Done, Make Report</button></div></div>`);
 }
-function reportSheet(id) {
+function reportSheet(id, prog) {
   if (!PHOTOS[id]) loadPhotos(id);
   openSheet(() => {
     const j = jobById(id); if (!j) return gone('Job');
-    const n = photosOf(id, 'after').length;
-    return sheetHead('Completion Report') + `<div class="sb">${reportPaper(j)}
-    <div class="acts"><button class="btn p" data-act="sharereport" data-id="${esc(id)}">${ICON.share}Share</button><button class="btn" data-act="copyreport" data-id="${esc(id)}">Copy as Text</button></div>
-    <p class="hint" id="dlmsg">${canDL() ? (n ? `The PDF includes ${plural(n, 'after photo')}, 3 to a page.` : 'Add After photos on the job and they print on page 2, 3 to a page.') + ' Photos are deleted from the app after midnight on the day the report is sent.' : NO_PDF}</p></div>`;
+    const n = photosOf(id, 'after').length, p = prog ? ' data-prog="1"' : '';
+    return sheetHead(prog ? 'Progress Report' : 'Completion Report') + `<div class="sb">${reportPaper(j, prog)}
+    <div class="acts"><button class="btn p" data-act="sharereport" data-id="${esc(id)}"${p}>${ICON.share}Share</button><button class="btn" data-act="copyreport" data-id="${esc(id)}"${p}>Copy as Text</button></div>
+    <p class="hint" id="dlmsg">${canDL() ? (n ? `The PDF includes ${plural(n, 'photo')}, 3 to a page.` : 'Add After photos on the job and they print on their own page, 3 to a page.') + (prog ? ' Photos stay on the job until the completion report goes out.' : ' Photos are deleted from the app after midnight on the day the report is sent.') : NO_PDF}</p></div>`;
   }, { live: true });
 }
 /* Crop a photo to a wide 16:9 frame so every photo on the report lines up. */
@@ -2847,31 +2858,41 @@ function cropWide(p) {
     img.src = p.data;
   });
 }
-function pdfTasks(k, label, items) {
+function pdfTasks(k, label, items, open) {
   const { doc, M, R } = k;
   k.room(44); k.label(label, M, k.y); k.y += 16;
   items.forEach(s => {
     k.font('normal', 10.5); const lines = k.wrap(s, R - M - 22); k.room(lines.length * 14 + 4);
-    doc.setFillColor(27, 122, 74); doc.circle(M + 6, k.y - 3.8, 6, 'F');
-    doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.5); doc.line(M + 3.2, k.y - 4, M + 5.4, k.y - 1.6); doc.line(M + 5.4, k.y - 1.6, M + 9.2, k.y - 6.6);
-    k.font('normal', 10.5, INK); lines.forEach((ln, i) => { const y = k.y + i * 14; doc.text(ln, M + 20, y); const w = doc.getTextWidth(ln); doc.setDrawColor(...GREY); doc.setLineWidth(0.7); doc.line(M + 20, y - 3.4, M + 20 + w, y - 3.4); });
+    if (open) { doc.setDrawColor(...GREY); doc.setLineWidth(1.2); doc.circle(M + 6, k.y - 3.8, 5.4, 'S'); }
+    else { doc.setFillColor(27, 122, 74); doc.circle(M + 6, k.y - 3.8, 6, 'F');
+      doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.5); doc.line(M + 3.2, k.y - 4, M + 5.4, k.y - 1.6); doc.line(M + 5.4, k.y - 1.6, M + 9.2, k.y - 6.6); }
+    k.font('normal', 10.5, INK); lines.forEach((ln, i) => { const y = k.y + i * 14; doc.text(ln, M + 20, y); if (open) return; const w = doc.getTextWidth(ln); doc.setDrawColor(...GREY); doc.setLineWidth(0.7); doc.line(M + 20, y - 3.4, M + 20 + w, y - 3.4); });
     k.y += lines.length * 14 + 5;
   });
   k.y += 8;
 }
-async function reportPDF(j) {
-  const k = await newPdf(), { doc, M, R } = k, d = reportData(j), c = S.cfg;
+async function reportPDF(j, prog) {
+  const k = await newPdf(), { doc, M, R } = k, d = reportData(j, prog), c = S.cfg;
   k.labelColor = NAVY; k.navyHead = true;   // the report carries a little more of the logo's navy than an invoice
-  pdfInvHead(k, repModel(j), d.bill || {});
+  pdfInvHead(k, repModel(j, prog), d.bill || {});
   k.y += 6;
   if (d.asked) pdfPara(k, 'Requested service', d.asked);
-  if (d.finished.length) pdfTasks(k, 'Completed tasks', d.finished.map(t => t.name));
+  if (prog) {   // how far along the job is: a navy bar and the count
+    k.room(46); k.label('Progress', M, k.y);
+    k.font('bold', 13, NAVY); k.text(`${d.pct}% complete`, M, k.y + 19);
+    k.font('normal', 9.5, GREY); k.text(`${d.doneCount} of ${plural(d.count, 'task')} done`, R, k.y + 19, { align: 'right' });
+    doc.setFillColor(228, 233, 243); doc.roundedRect(M, k.y + 26, R - M, 9, 4.5, 4.5, 'F');
+    if (d.pct > 0) { doc.setFillColor(...NAVY); doc.roundedRect(M, k.y + 26, Math.max(9, (R - M) * d.pct / 100), 9, 4.5, 4.5, 'F'); }
+    k.y += 54;
+  }
+  if (d.finished.length) pdfTasks(k, prog ? 'Completed so far' : 'Completed tasks', d.finished.map(t => t.name));
+  if (prog && d.open.length) pdfTasks(k, 'Still to do', d.open.map(t => t.name), true);
   if (d.mats.length) pdfTable(k, [{ t: 'Parts and materials installed' }, { t: 'Size', w: 90 }, { t: 'Qty', w: 70, r: true }], d.mats.map(m => [m.name, szTxt(m.size) || '', `${m.qty} ${m.unit}`.trim()]));
   if (d.warranty) pdfPara(k, 'Warranty', d.warranty);
   k.room(34); doc.setFillColor(...NAVY); doc.roundedRect(M, k.y - 4, R - M, 28, 6, 6, 'F');
-  k.font('bold', 10.5, [255, 255, 255]); k.text(`Thank you for choosing ${c.company}.`, M + 14, k.y + 14);
+  k.font('bold', 10.5, [255, 255, 255]); k.text(prog ? 'We’ll be back to finish the remaining work.' : `Thank you for choosing ${c.company}.`, M + 14, k.y + 14);
   k.font('normal', 9, [214, 224, 240]); k.text(`Questions? Call or text ${c.phone}`, R - 14, k.y + 14, { align: 'right' }); k.y += 26;
-  pdfReview(k);
+  if (!prog) pdfReview(k);
   /* Photos: their own pages, 3 wide photos to a page, numbered. */
   const pics = []; for (const p of d.after) { const w = await cropWide(p); if (w) pics.push({ p, w }); }
   const ph = 200, pw = ph * 16 / 9, gap = 22;
@@ -2880,7 +2901,7 @@ async function reportPDF(j) {
       doc.addPage(); k.y = M;
       doc.setFillColor(...NAVY); doc.roundedRect(M, k.y, R - M, 40, 6, 6, 'F');
       k.font('bold', 15, [255, 255, 255]); k.text('Job Photos', M + 14, k.y + 25);
-      k.font('normal', 9, [214, 224, 240]); k.text([j.title, j.customer, `Completed ${fmtLong(d.when)}`].filter(Boolean).join('  |  '), R - 14, k.y + 24.5, { align: 'right' });
+      k.font('normal', 9, [214, 224, 240]); k.text([j.title, j.customer, `${prog ? 'As of' : 'Completed'} ${fmtLong(d.when)}`].filter(Boolean).join('  |  '), R - 14, k.y + 24.5, { align: 'right' });
       k.y += 58;
     }
     const x0 = R - pw;
@@ -3822,20 +3843,57 @@ function vCalendar() {
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
 
 /* ================= on my way ================= */
-const OMW = { who: '' };
+const OMW = { who: '', id: '', mins: 0, gps: false, busy: false, go: '', goAt: 0 };
+const omwArrive = mins => { const d = new Date(Date.now() + mins * 60000); d.setMinutes(Math.round(d.getMinutes() / 5) * 5, 0, 0); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+/* Drive time from where the phone is to the job. Uses the phone's location and a free road-routing service;
+   if routing can't be reached it falls back to distance. Nothing is stored. */
+function omwEta(id) {
+  const j = jobById(id); if (!j || !j.address || !navigator.geolocation || window.RP_NO_GEO) return;
+  OMW.busy = true;
+  const fail = () => { if (OMW.id === id) { OMW.busy = false; refreshSheet(); } };
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      let to = geoLook(j.address); for (let i = 0; i < 12 && to === undefined; i++) { await new Promise(r => setTimeout(r, 500)); to = geoLook(j.address); }
+      if (!Array.isArray(to)) return fail();
+      const la = pos.coords.latitude, lo = pos.coords.longitude; let secs = 0;
+      try {
+        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 5000);
+        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${lo},${la};${to[1]},${to[0]}?overview=false`, { signal: ac.signal }); clearTimeout(tm);
+        if (res.ok) { const d = await res.json(); secs = num(d && d.routes && d.routes[0] && d.routes[0].duration); }
+      } catch (e) { /* fall back to distance */ }
+      if (!secs) { const R = 3958.8, r = x => x * Math.PI / 180, a = Math.sin(r(to[0] - la) / 2) ** 2 + Math.cos(r(la)) * Math.cos(r(to[0])) * Math.sin(r(to[1] - lo) / 2) ** 2; secs = 2 * R * Math.asin(Math.sqrt(a)) * 1.3 / 30 * 3600; }
+      if (OMW.id !== id) return;
+      OMW.mins = Math.min(180, Math.max(5, Math.ceil((secs / 60 + 2) / 5) * 5)); OMW.gps = true; OMW.busy = false; refreshSheet();
+    } catch (e) { fail(); }
+  }, fail, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+}
+function omwMsg(j) {
+  const first = (j.customer || '').trim().split(/\s+/)[0], n = OMW.mins || 30;
+  return `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I’m on my way${j.title ? ' for your appointment (' + j.title + ')' : ''} and should arrive around ${omwArrive(n)}, in about ${n === 60 ? 'an hour' : n + ' minutes'}.`;
+}
 function omwSheet(id) {
-  const j0 = jobById(id); OMW.who = (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '';
+  const j0 = jobById(id); Object.assign(OMW, { who: (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '', id, mins: 0, gps: false, busy: false });
   openSheet(() => {
     const j = jobById(id); if (!j) return gone('Job');
-    const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...crewNames()])], first = (j.customer || '').trim().split(/\s+/)[0];
-    const msg = n => `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I'm on my way and should be there in about ${n} minutes.`;
-    return sheetHead('On my way') + `<div class="sb">
-      <div class="f"><label for="omwwho">Who’s heading over</label><select id="omwwho" data-change="omwwho">${options(names.map(n => [n, n]), OMW.who)}</select></div>
-      <p class="hint">Pick the arrival time. Your phone opens a text to ${esc(j.customer || 'the customer')} with the message filled in.</p>
-      <div class="acts">${[15, 30, 45, 60].map(n => `<a class="btn" href="sms:${esc(tel)}?&body=${encodeURIComponent(msg(n))}">${n === 60 ? 'About an hour' : `About ${n} min`}</a>`).join('')}</div>
-      <div class="box"><p>${esc(msg(30))}</p></div></div>`;
+    const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...crewNames()])], n = OMW.mins || 30;
+    return sheetHead('On My Way') + `<div class="sb">
+      ${names.length > 1 ? `<div class="f"><label for="omwwho">Who’s heading over</label><select id="omwwho" data-change="omwwho">${options(names.map(x => [x, x]), OMW.who)}</select></div>` : ''}
+      <div class="box"><h3>Arrival</h3>
+        <p>${OMW.busy ? 'Checking how far away you are…' : OMW.gps ? `<b>About ${n === 60 ? 'an hour' : n + ' min'} away.</b> Arriving around ${esc(omwArrive(n))}, from your phone’s location.` : `<b>Arriving around ${esc(omwArrive(n))}.</b> ${j.address ? 'Allow location for a drive-time estimate, or pick a time.' : 'Pick a time.'}`}</p>
+        <div class="acts">${[15, 30, 45, 60].map(m => `<button type="button" class="chip" data-act="omwpick" data-n="${m}" aria-pressed="${n === m}">${m === 60 ? '1 hour' : m + ' min'}</button>`).join('')}</div></div>
+      ${tel ? `<div class="box"><h3>Text to ${esc(j.customer || 'the customer')}</h3><p>${esc(omwMsg(j))}</p></div>
+      <button type="button" class="btn p big wide" data-act="omwgo" data-id="${esc(id)}">${j.address ? 'Text Customer, Then Directions' : 'Text Customer'}</button>
+      <p class="hint">Messages opens with the text filled in. Tap Send${j.address ? ', come back here, and directions open on their own' : ''}.</p>` : ''}
+      ${j.address ? `<a class="btn big wide" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions Only</a>` : ''}</div>`;
   }, { live: true });
+  omwEta(id);
 }
+/* After the text is sent and the person comes back to the app, open directions to the job. */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !OMW.go) return;
+  const a = OMW.go, fresh = Date.now() - OMW.goAt < 10 * 60000; OMW.go = '';
+  if (fresh) { toast('Opening directions…'); setTimeout(() => { location.href = dirHref(a); }, 400); }
+});
 
 /* ================= flat-rate price list ================= */
 const sortedFlat = () => [...S.flat].sort((a, b) => a.name.localeCompare(b.name));
@@ -4242,7 +4300,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -4607,6 +4665,8 @@ const A = {
   calday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); render(); },
   shiftjob: el => { const j = jobById(el.dataset.id), n = num(el.dataset.d); if (!j || !j.start) return; const mv = s => s ? addDays(n, s) + s.slice(10) : s; j.start = mv(j.start); j.end = mv(j.end); put('jobs', j); render(); if (UI.jobView === 'calendar') UI.calDay = dayOf(j.start); render(); toast(`Moved to ${fmtDay(j.start)}.`); },
   omw: el => omwSheet(el.dataset.id),
+  omwpick: el => { OMW.mins = num(el.dataset.n); OMW.gps = false; OMW.busy = false; refreshSheet(); },
+  omwgo: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; OMW.go = j.address || ''; OMW.goAt = Date.now(); location.href = `sms:${tel}?&body=${encodeURIComponent(omwMsg(j))}`; },
   clock: el => {
     const j = jobById(el.dataset.id), who = el.dataset.who; if (!j) return;
     j.time = j.time || []; const open = j.time.find(t => t.who === who && !t.out);
@@ -4654,8 +4714,9 @@ const A = {
   restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportGate(el.dataset.id),
   repconfirm: el => { const j = jobById(el.dataset.id); if (!j) return; (j.tasks || []).forEach(t => { if (!t.done) { t.done = true; t.doneOn = t.doneOn || today(); } }); put('jobs', j); back(); reportSheet(j.id); toast('Tasks checked off.'); },
-  sharereport: el => { const j = jobById(el.dataset.id); if (j && (j.tasks || []).some(t => !t.done)) return reportGate(j.id); shareDoc('rep:' + el.dataset.id); },
-  copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j), 'Report copied.'); },
+  progreport: el => { if (el.dataset.swap) STACK.pop(); reportSheet(el.dataset.id, true); },
+  sharereport: el => { const j = jobById(el.dataset.id), prog = !!el.dataset.prog; if (j && !prog && (j.tasks || []).some(t => !t.done)) return reportGate(j.id); shareDoc((prog ? 'prog:' : 'rep:') + el.dataset.id); },
+  copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j, !!el.dataset.prog), 'Report copied.'); },
   photo: el => photoSheet(el.dataset.id, el.dataset.p),
   delphoto: el => {
     if (!sure(el, 'Tap again to delete')) return;
