@@ -1302,6 +1302,14 @@ function applyTemplate(j, id) {
   (f.mats || []).forEach(m => addJobMat(j, { name: m.name, size: m.size, qty: m.qty, unit: m.unit || (catalogItem(m.name) || {}).u }));
   return f;
 }
+/* A job title the app wrote itself (from a service, a website request or a plain service call), so picking a service may replace it. */
+const jobTitleAuto = j => { const t = String(j.title || '').trim(), f = j.svcId && S.flat.find(x => x.id === j.svcId); return !t || /^(free quote request|service call\b)/i.test(t) || !!(f && f.name === t); };
+/* Change a saved job's service: drop the open tasks and unused materials, then load the new service's. */
+function swapService(j, id) {
+  if (!id || id === j.svcId) return;
+  j.tasks = (j.tasks || []).filter(t => t.done); j.mats = (j.mats || []).filter(m => m.used);
+  j.svcId = id; applyTemplate(j, id);
+}
 const svcOptions = () => sortedFlat().map(f => [f.id, f.name]);
 /* Quick job: customer, service, when. Everything else is under More details. */
 const plusHrs = (start, hrs) => { const d = new Date(start); if (isNaN(d)) return ''; d.setMinutes(d.getMinutes() + Math.round(num(hrs) * 60)); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
@@ -1310,13 +1318,13 @@ function jobForm(id, custId, day) {
   const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
-    ${ex || !isStaff() ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate"><option value="">Something else</option>${options(svcOptions(), '')}</select></div>`}
+    ${!isStaff() ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate" data-was="${esc(ex ? j.svcId || '' : '')}"><option value="">${ex && !j.svcId ? 'Not chosen yet' : 'Something else'}</option>${options(svcOptions(), ex ? j.svcId || '' : '')}</select>${ex ? `<span class="hint">${(j.tasks || []).length ? 'Changing it swaps in the new service’s tasks and materials. Checked-off tasks and used materials stay.' : 'Pick one to load its tasks and materials onto this job.'}</span>` : ''}</div>`}
     ${jobCustHTML(j, ex, pre)}
     <div class="f"><label for="jaddr">Job Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"><span class="hint">Change it if the job is somewhere else.</span></div>
     <div class="f"><label for="jstart">Job Date</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave blank if it’s not scheduled yet.</span></div>
     <label class="pon"><input type="checkbox" id="jurgent"${j.urgent ? ' checked' : ''}> Urgent</label>
     <details class="more" data-k="jobmore"${ex ? ' open' : ''}><summary>More details</summary><div>
-      <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"></div>
+      <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"${ex && jobTitleAuto(j) ? ' data-auto="1"' : ''}></div>
       <div class="f"><label for="jdesc">What’s going on</label><textarea id="jdesc" placeholder="What’s wrong and what are we doing about it?">${esc(j.desc)}</textarea></div>
       <div class="two"><div class="f"><label for="jstat">Status</label><select id="jstat">${options(Object.entries(JOB_STATUS), jobAuto({ ...j }).status)}</select></div><div class="f"><label for="jend">Ends</label><input id="jend" type="datetime-local" value="${esc(j.end)}"></div></div>
       <input type="hidden" id="jloc" value="${esc(j.loc || (sortedLocs()[0] || {}).id || '')}">
@@ -2486,7 +2494,7 @@ function custSheet(id) {
       <ol class="scsteps"><li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name it <b>${SC_NAME}</b>.</li><li>Add the action <b>Get Dictionary from Input</b>.</li><li>Add the action <b>Add New Contact</b> and turn off <b>Show Compose Sheet</b>.</li><li>Fill First Name, Last Name, Phone Number and Email from <b>Dictionary</b> with the keys <b>first</b>, <b>last</b>, <b>phone</b> and <b>email</b>.</li><li>Tap Done.</li></ol>
       <label class="pon scok"><input type="checkbox" data-change="scuse"${useShortcut() ? ' checked' : ''}> <span>I added the ${SC_NAME} shortcut on this phone</span></label></div>` : ''}
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
-    ${!c.virtual && isStaff() ? `<div class="acts end"><button class="btn d" data-act="delcust" data-id="${esc(c.id)}">Delete Customer</button></div>` : ''}
+    ${isStaff() ? `<div class="acts end"><button class="btn d" data-act="delcust" data-id="${esc(c.id)}">Delete Customer</button></div>` : ''}
     <button class="btn p big wide" data-act="saveclose">Save and Close</button>
   </div>`;
 }
@@ -2627,7 +2635,7 @@ function custForm(id) {
     <div class="two stack"><div class="f"><label for="cphone">Phone</label><input id="cphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}" autocomplete="off"></div><div class="f"><label for="cemail">Email</label><input id="cemail" type="email" value="${esc(c.email)}" autocomplete="off"></div></div>
     <div class="f"><label for="caddr">Main address</label><input id="caddr" value="${esc(c.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
     <div class="f"><label for="cnotes">Notes</label><textarea id="cnotes" placeholder="Gate code, pets, where the shutoff is, how they like to be reached">${esc(c.notes)}</textarea></div>
-    <div class="acts end">${saved ? `<button type="button" class="btn d" data-act="delcust" data-id="${esc(c.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save customer</button></div>
+    <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delcust" data-id="${esc(c.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save customer</button></div>
     
   </form>`, { form: true });
 }
@@ -4217,7 +4225,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-09', ['Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
+  ['2026-12-09', ['Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
 ];
@@ -4477,7 +4485,13 @@ const A = {
   pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: () => isStaff() && priceBook(), sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
   customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
-  delcust: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.jobs.filter(j => j.customerId === id).forEach(j => { delete j.customerId; put('jobs', j); }); drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
+  delcust: el => {
+    const id = el.dataset.id, c = custById(id); if (!c) return;
+    const jobs = custJobs(c), billed = jobs.filter(j => invoicesOf(j.id).some(v => !isQuote(v) && v.status !== 'void'));
+    if (billed.length) { toast(`${c.name} has ${plural(billed.length, 'job')} with invoices, so the customer stays. Void or delete those invoices first.`); return; }
+    if (!sure(el, jobs.length ? `Tap again: deletes ${plural(jobs.length, 'job')} too` : 'Tap again to delete')) return;
+    jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); });
+    if (!c.virtual) drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
   quotes: () => { UI.invFilter = 'quote'; saveUI(); go('invoices'); },
   newpick: () => isStaff() && openSheet(() => sheetHead('New Estimate or Invoice') + `<div class="sb">
     <p class="hint">Pick one to start.</p>
@@ -4949,13 +4963,14 @@ const F = {
   },
   jobform: f => {
     const ex = jobById(f.dataset.id), j = ex || { id: f.dataset.id, ts: Date.now(), tasks: [], mats: [] }, hadStart = ex ? ex.start : '';
-    const svc = !ex && $('#jt') && S.flat.find(x => x.id === $('#jt').value), cust = $('#jcust').value.trim();
-    const title = $('#jtitle').value.trim() || (svc ? svc.name : ex ? ex.title : cust ? `Service call, ${cust}` : 'Service call');
+    const svc = $('#jt') && $('#jt').value !== ($('#jt').dataset.was || '') && S.flat.find(x => x.id === $('#jt').value), cust = $('#jcust').value.trim();
+    const title = (svc && $('#jtitle').dataset.auto ? svc.name : $('#jtitle').value.trim()) || (svc ? svc.name : ex ? ex.title : cust ? `Service call, ${cust}` : 'Service call');
     let start = $('#jstart').value, end = $('#jend').value; if (start && end && end < start) end = start;
     if (start && !end) end = plusHrs(start, (svc && num(svc.hrs)) || 2);
     if ($('#jstat').value === 'scheduled' && !start && $('#jstat').dataset.touched) { toast('Add a start date to schedule this job.'); $('#jstart').focus(); return; }
     Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, urgent: $('#jurgent').checked, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
     if (!ex && $('#jt') && $('#jt').value) applyTemplate(j, $('#jt').value);
+    if (ex && $('#jt') && $('#jt').value && $('#jt').value !== ($('#jt').dataset.was || '')) swapService(j, $('#jt').value);
     if (!$('#jstat').dataset.touched && j.status === 'request' && start && start !== hadStart) j.status = 'scheduled';   // adding a date schedules a request, unless the status was picked
     if (!start && j.status === 'scheduled') j.status = 'request';   // no date, not scheduled (date cleared, status not picked)
     if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
