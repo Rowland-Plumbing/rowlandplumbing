@@ -4445,7 +4445,7 @@ function backupTask() {
   if (todos().some(t => t.id === id) || lastBk() >= mo + '-01') return;
   put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), done: false, kind: 'task', title: 'Download the monthly backup',
     due: [`${mo}-07`, today()].sort().pop(), remind: '', place: '', cart: false,
-    note: `In RP Management: Settings, then Backup, then Download Backup. Save the file to the "${BACKUP_FOLDER}" folder in iCloud Drive (Files app). Checking this off happens on its own once the backup downloads.` });
+    note: `In RP Management: Settings, then Backup, then Download Backup. Save the file to the "${BACKUP_FOLDER}" folder in iCloud Drive (Files app), or on a computer move it from Downloads into a "${BACKUP_FOLDER}" folder. Checking this off happens on its own once the backup downloads.` });
 }
 const lastBk = () => [S.cfg.lastBackup || '', ...todos().filter(t => /^backup-/.test(t.id) && t.done).map(t => t.doneOn || '')].sort().pop() || '';
 function backupDone() {
