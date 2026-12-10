@@ -112,11 +112,6 @@ function reach() {
   const subj = encodeURIComponent(`${P.title || 'My job'} with ${b.name || 'Rowland Plumbing'}`);
   return `<div><h2>Questions?</h2><div class="two"><a class="btn sec" href="sms:${esc(t)}">${ICON.chat}Text ${first}</a>${b.email ? `<a class="btn sec" href="mailto:${esc(encodeURIComponent(b.email).replace(/%40/g, '@'))}?subject=${subj}">${ICON.mail}Email ${first}</a>` : `<a class="btn sec" href="tel:${esc(t)}">Call ${first}</a>`}</div></div>`;
 }
-function notifyLine() {   // optional, and out of the way
-  if (isDone() && paidUp()) return '';
-  if (!X.notify) return `<div class="opt"><span>Want a text for big updates? It’s optional.</span><span><button class="link" data-a="notify" data-v="yes">Yes, Text Me</button><button class="link mut" data-a="notify" data-v="no">No Thanks</button></span></div>`;
-  return `<div class="opt"><span>Update texts are ${X.notify === 'yes' ? 'on' : 'off'}.</span><button class="link" data-a="notify" data-v="${X.notify === 'yes' ? 'no' : 'yes'}">Turn ${X.notify === 'yes' ? 'Off' : 'On'}</button></div>`;
-}
 function moneyCard() {
   const bs = bills(); if (!bs.length) return '';
   const b = balance(), d = dueBill(), pend = pending();
@@ -163,7 +158,7 @@ function footer() {
 
 /* ---------- screens ---------- */
 function home() {
-  return top() + stage() + `<div class="pad"><h1>Hello${P.name ? ', ' + esc(P.name) : ''}</h1>${moneyCard()}${jobCard()}${paperwork()}${reach()}${notifyLine()}${footer()}</div>`;
+  return top() + stage() + `<div class="pad"><h1>Hello${P.name ? ', ' + esc(P.name) : ''}</h1>${moneyCard()}${jobCard()}${paperwork()}${reach()}${footer()}</div>`;
 }
 function docView() {
   const d = (P.docs || []).find(x => x.id === docId); if (!d) { view = 'home'; return home(); }
@@ -315,11 +310,6 @@ document.addEventListener('click', async e => {
   else if (a === 'retry') { err = ''; $('#app').innerHTML = top() + '<div class="msg"><div class="sub">Loading your job…</div></div>'; load(); }
   else if (a === 'pdf') pdf(el.dataset.k);
   else if (a === 'copy') { const t = el.dataset.t; try { await navigator.clipboard.writeText(t); toast('Copied ' + t); } catch (x) { toast('Press and hold the name to copy it.'); } }
-  else if (a === 'notify') {
-    const v = el.dataset.v; el.disabled = true;
-    try { const r = await call('customer_say', { p: { notify: v } }); if (!r || !r.ok) throw 0; X = { ...X, notify: v }; draw(true); toast(v === 'yes' ? 'You’re set. We’ll text you for big updates.' : 'No problem. No update texts.'); }
-    catch (x) { el.disabled = false; toast('Couldn’t save that just now. Please try again.'); }
-  }
   else if (a === 'sent') {
     const amount = num(($('#amt') || {}).value.replace(/[^0-9.]/g, '')), how = el.dataset.k;
     if (!(amount > 0)) { toast('Enter the amount you sent.'); return; }

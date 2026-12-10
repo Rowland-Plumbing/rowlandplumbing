@@ -27,7 +27,7 @@ No keys or passwords are needed, and no Edge Function changes.
 
 - Each link holds a 43-character random key. A wrong, turned-off or expired key gets the same "not active" answer.
 - The page cannot read the database. It can only ask three database functions for the customer-safe copy of that one job, and that copy never contains the address, phone, email, notes, costs or other customers.
-- The page cannot change a job or an invoice. A customer can only choose update texts and tap "I Sent My Payment", which a person then confirms.
+- The page cannot change a job or an invoice. A customer can only tap "I Sent My Payment", which a person then confirms.
 - Wrong keys are counted. Eight from one connection in ten minutes locks that connection out for a while, and the owner gets a task if attempts spike.
 - A link closes by itself 24 hours after the job is completed and every invoice on it is paid, or 90 days after completion if an invoice is never paid.
 - Card numbers are typed only on Square's checkout page.
