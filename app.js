@@ -39,6 +39,8 @@ const fmtLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('
 const shortDay = s => { const d = parseDate(s); return nearDay(s) || (d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''); };
 
 const ICON = {
+  portal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
   truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h11v10H2zM13 9h4l4 4v3h-8z"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
   garage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/></svg>',
   storage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>',
@@ -1287,12 +1289,12 @@ function jobSheet(id) {
     <div class="box">
       <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([fmtPhone(j.phone) || j.phone, j.address || (j.zip ? 'ZIP ' + j.zip : '')].filter(Boolean).join(' · '))}${milesTag(j)}</div></div>
       ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On My Way</button>` : ''}${j.address ? tel ? `<button class="btn sm" data-act="omw" data-id="${esc(id)}">Directions</button>` : `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
-      <div><b>${esc(jobSpan(j))}</b>${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
+      <div><b>${esc(jobSpan(j))}</b>${j.arrivedAt ? `<div class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress</div>` : ''}${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
     </div>
     ${j.source === 'web' ? reqBox(j, cid) : ''}
-    ${portalBox(j)}
+    ${shareBox(j, !isStaff() ? null : invs.find(v => !isQuote(v) && v.status !== 'void') || invs.find(v => isQuote(v) && v.status !== 'void'))}
     ${isStaff() ? billBox(j, invs) : (v => v ? `<div class="box"><h3>Invoice <span class="num">${esc(numTxt(v.num))}</span></h3></div>` : '')(invs.find(x => !isQuote(x) && x.status !== 'void' && x.num))}
     <div class="box">
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
@@ -1325,12 +1327,11 @@ function billBox(j, invs) {
   const steps = [['Estimate', est || (inv && inv.quoteNum) ? 'ok' : inv ? 'skip' : 'now'], ['Work', done ? 'ok' : est || inv ? 'now' : ''], ['Invoice', inv ? 'ok' : done || est ? 'now' : ''], ['Paid', paid ? 'ok' : inv ? 'now' : '']];
   let first = false; const bar = steps.map(([t, st]) => { const cls = st === 'now' && !first ? (first = true, 'now') : st === 'now' ? '' : st; return `<span class="bstep ${cls}">${st === 'skip' ? '<s>' + t + '</s>' : t}</span>`; }).join('');
   let next = '';
-  if (inv) next = paid ? `<p class="hint">Paid in full${inv.paidOn ? ' ' + esc(fmtDay(inv.paidOn)) : ''}. ${done ? 'Nothing left to do.' : 'Tap Complete and Close at the bottom when the work is finished.'}</p>`
-    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(inv.id)}">${ICON.share}Share Invoice</button></div>
-      <div class="acts jpay"><label class="hint" for="paymethod">Paid by</label><select id="paymethod" data-keep style="width:auto;flex:1 1 120px">${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select><button class="btn ok" data-act="payfull" data-id="${esc(inv.id)}">Mark Paid</button></div>`;
+  if (inv) next = paid ? `<p class="hint">Paid in full${inv.paidOn ? ' ' + esc(fmtDay(inv.paidOn)) : ''}. ${done ? 'Nothing left to do.' : 'Tap Complete Job at the bottom when the work is finished.'}</p>`
+    : `<div class="acts jpay"><label class="hint" for="paymethod">Paid by</label><select id="paymethod" data-keep style="width:auto;flex:1 1 120px">${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select><button class="btn ok" data-act="payfull" data-id="${esc(inv.id)}">Mark Paid</button></div>`;
   else if (est) next = est.qSent || est.approved === true
-    ? `<p class="hint">${est.approved === true ? 'Estimate approved.' : `Estimate sent ${esc(fmtDay(est.qSent))}.`}</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button><button class="btn" data-act="shareinv" data-id="${esc(est.id)}">${est.qSent ? 'Share Estimate Again' : 'Share Estimate'}</button></div>`
-    : `<div class="acts"><button class="btn p" data-act="shareinv" data-id="${esc(est.id)}">${ICON.share}Share Estimate</button><button class="btn" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`;
+    ? `<p class="hint">${est.approved === true ? 'Estimate approved.' : `Estimate sent ${esc(fmtDay(est.qSent))}.`}</p><div class="acts"><button class="btn${done ? ' p' : ''}" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`
+    : `<p class="hint">Not sent yet. Share it from the box above.</p><div class="acts"><button class="btn" data-act="convertquote" data-id="${esc(est.id)}">Convert to Invoice</button></div>`;
   else next = `<div class="acts"><button class="btn p" data-act="newquote" data-job="${id}">${ICON.plus}Create Estimate</button><button class="btn" data-act="newinv" data-job="${id}">Invoice Without Estimate</button></div>`;
   return `<div class="box billbox"><h3>Estimate and invoice</h3><div class="bsteps">${bar}</div>
     ${invs.length ? `<div class="list">${invs.map(v => invRow(v)).join('')}</div>` : ''}${next}
@@ -1450,7 +1451,7 @@ function invSheet(id) {
   const v = invById(id); if (!v) return gone('Invoice');
   const j = jobById(v.jobId), t = invTotals(v), s = invState(v), lines = v.lines || [], q = isQuote(v), isVoid = v.status === 'void', pays = v.payments || [], e = esc(id);
   const anyShort = !q && !isVoid && lines.some(l => { const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); return !(m && m.used) && onHand(l.name, l.size).qty < num(l.qty); });
-  const payBox = q || isVoid ? '' : `<div class="box"><h3>Payments <span class="hint">${v.status === 'paid' ? 'Paid in full' : `${usd(t.balance)} still due`}</span></h3>
+  const payBox = q || isVoid ? '' : `<div class="box"><h3>Payments <span class="hint">${v.status === 'paid' ? 'Paid in full' : `${usd(t.balance)} still due`}</span></h3>${sqStatus(v)}
       <div>${pays.map(p => `<div class="mline"><div class="tx"><div class="t">${esc(p.method || 'Payment')}</div><div class="s">${esc(fmtDay(p.date))}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="mact"><b class="num">${usd(p.amount)}</b><button class="x" data-act="delpay" data-id="${e}" data-p="${esc(p.id)}" aria-label="Remove payment">×</button></div></div>`).join('')
         || (v.status === 'paid' ? `<p class="hint">Marked paid ${esc(fmtDay(v.paidOn || v.date))}. <button class="link" data-act="invstatus" data-id="${e}" data-s="unpaid">Undo</button></p>` : '<p class="hint">No payments yet.</p>')}</div>
       ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="any" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
@@ -1460,10 +1461,10 @@ function invSheet(id) {
 ` : ''}
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
-  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">${sqStatus(v)}
-    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn p" data-act="shareinv" data-id="${e}">${ICON.share}Share</button><button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
+  return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">
+    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`}</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
-    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span><button class="btn sm ok" data-act="shareinv" data-id="${e}">${ICON.share}Share Paid Receipt</button></div>` : ''}
+    ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">Did the customer approve it?</span><span class="qapp" role="group" aria-label="Customer decision"><button class="btn sm${v.approved === true ? ' ok on' : ''}" data-act="qapprove" data-id="${e}" data-v="yes" aria-pressed="${v.approved === true}">Approved</button><button class="btn sm${v.approved === false ? ' d on' : ''}" data-act="qapprove" data-id="${e}" data-v="no" aria-pressed="${v.approved === false}">Not Approved</button></span>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
     <div class="box">
       <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
@@ -1473,12 +1474,13 @@ function invSheet(id) {
       ${!q && !isVoid && t.balance > 0 ? `<p class="hint">${(ws => ws.length > 1 ? `Ways to pay on this invoice: ${esc(ws.map(w => w.k).join(', '))}.` : 'Add Zelle, Venmo or Cash App in Settings and they print on every invoice.')(payWays({ ...S.cfg, payLink: sqLinkFor(v) || (SB.client ? 'https://square.link' : '') }))}</p>` : ''}
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
-    ${v.status === 'paid' || isVoid ? '' : (t => `<div class="box matedit"><label for="mattot"><b>Materials total</b></label>
-      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="any" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
-      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Change the materials amount if needed.`}</p></div>`)(invTotals(v))}
+    ${isVoid ? '' : shareBox(j, v)}
     ${payBox}
     <div class="box">
       <h3>${q ? 'Materials quoted' : 'Materials and shopping'}</h3>
+      ${v.status === 'paid' || isVoid ? '' : (t => `<div class="matedit"><label for="mattot"><b>Materials total</b></label>
+      <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="any" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
+      <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Change the materials amount if needed.`}</p></div>`)(invTotals(v))}
       <div>${lines.map(l => lineRow(v, j, l)).join('') || `<p class="hint">No materials on this ${q ? 'quote' : 'invoice'}.</p>`}</div>
       ${anyShort ? `<div class="two" style="align-items:end"><div class="f" hidden><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${e}">Bought everything</button></div>` : ''}
     </div>
@@ -1492,6 +1494,10 @@ function invSheet(id) {
 const openInv = id => openSheet(() => invSheet(id), { live: true });
 
 let DRAFT = null;
+/* Payment terms on an invoice: the due date counted from the invoice date. The picked one stays lit, and moves the due date with the invoice date. */
+const TERMS = [['On Receipt', 0], ['Net 15', 15], ['Net 30', 30]];
+const termsOf = (date, due) => { const d = Math.round((parseDate(due) - parseDate(date)) / 864e5); return TERMS.some(t => t[1] === d) ? d : -1; };
+function paintTerms() { const n = $('#vdate') && $('#vdue') && termsOf($('#vdate').value, $('#vdue').value); $$('#vterms [data-act=terms]').forEach(b => b.setAttribute('aria-pressed', String(num(b.dataset.n) === n))); }
 function invForm(id, jobId, kind) {
   if (!S.jobs.length) { toast('Create a job first. Every estimate and invoice belongs to a job.'); return; }
   const ex = id && invById(id), q = ex ? isQuote(ex) : kind === 'quote';
@@ -1508,8 +1514,8 @@ function invForm(id, jobId, kind) {
     <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, j.customer ? `${j.customer}: ${j.title}` : j.title]), DRAFT.jobId)}</select></div>
     ${q ? `<div class="f"><label for="vnum">Estimate #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Auto: ${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
       : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : 'Auto: ' + esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status === 'draft' ? 'unpaid' : DRAFT.status)}</select></div></div>`}
-    <div class="two"><div class="f"><label for="vdate">${q ? 'Estimate date' : 'Invoice date'}</label><input id="vdate" type="date" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" value="${esc(DRAFT.due)}"></div></div>
-    ${q ? '' : `<div class="acts"><span class="lab">Terms</span>${[['On receipt', 0], ['Net 15', 15], ['Net 30', 30]].map(([l, n]) => `<button type="button" class="chip" data-act="terms" data-n="${n}">${l}</button>`).join('')}</div>`}
+    <div class="two"><div class="f"><label for="vdate">${q ? 'Estimate date' : 'Invoice date'}</label><input id="vdate" type="date" data-change="invdate" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" data-change="invdue" value="${esc(DRAFT.due)}"></div></div>
+    ${q ? '' : `<div class="f"><span class="lab">Payment terms</span><div class="authseg" id="vterms" role="group" aria-label="Payment terms">${TERMS.map(([l, n]) => `<button type="button" data-act="terms" data-n="${n}" aria-pressed="${termsOf(DRAFT.date, DRAFT.due) === n}">${l}</button>`).join('')}</div></div>`}
     <div class="box"><h3>Labor</h3>
       <div class="two"><div class="f"><label for="vhours">Hours to complete</label><input id="vhours" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.hours)}" placeholder="6"></div><div class="f"><label for="vrate">Rate, $ per hour</label><input id="vrate" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.rate)}"></div></div>
       <p class="hint" id="vjobhint"></p></div>
@@ -4090,27 +4096,27 @@ function portalMsg(j) {
   const p = portalOf(j.id), f = firstWord(j.customer), who = firstWord(S.cfg.owner), co = S.cfg.company || 'Rowland Plumbing';
   return p ? `Hello${f ? ' ' + f : ''}, this is ${who ? who + ' from ' + co : co}, reaching out about your requested service.\n\nIf you would like to track our progress and view any applicable estimates, invoices, ways to pay and completion reports, please tap the link below to follow along:\n${portalUrl(p)}` : '';
 }
-/* The Customer Portal box on a job: share the link, see whether it has been opened, turn it off. */
-function portalBox(j) {
-  if (!SB.client || j.status === 'cancelled') return '';
-  const id = esc(j.id), p = portalAny(j.id), live = portalOf(j.id), x = portalX(j.id), staff = isStaff();
-  if (S.cfg.portalOff) return staff ? `<div class="box"><h3>Customer Portal</h3><p class="hint">The Customer Portal is turned off for everyone.${isOwner() ? ' <button class="link" data-act="portalset">Open the setting</button>' : ''}</p></div>` : '';
-  if (!live) {
-    if (!staff) return '';
-    return `<div class="box"><h3>Customer Portal ${p && p.off ? '<span class="pill">Turned off</span>' : ''}</h3>
-      <p class="hint">${p && p.off ? `The link was turned off${p.offOn ? ' ' + esc(fmtDay(p.offOn)) : ''}${p.offBy ? ' by ' + esc(p.offBy) : ''}. It can never be used again. A new link gets a new address.`
-        : 'Optional. A private, view-only page for this customer: live progress, the task checklist, the estimate and invoice, ways to pay and the reports. It closes by itself 24 hours after the job is completed and paid.'}</p>
-      <div class="acts"><button class="btn p" data-act="portalnew" data-id="${id}">${p && p.off ? 'Make a New Link' : ICON.share + 'Share Customer Portal'}</button></div></div>`;
-  }
-  const said = x.said, closes = x.closeAt && Date.parse(x.closeAt) > Date.now() ? whenTxt(x.closeAt) : '';
-  const seen = num(x.views) ? `Opened ${plural(num(x.views), 'time')}, last ${esc(whenTxt(x.seen))}` : live.sent ? 'Sent, not opened yet' : 'Not sent yet';
-  return `<div class="box"><h3>Customer Portal <span class="pill paid">Live</span></h3>
-    <p class="hint">${seen}.${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself as tasks, photos, the estimate and the invoice change. You only send the link once.</p>
+/* Share with the customer: the Customer Portal link and the PDF (estimate, invoice or receipt), side by side.
+   Used on a job and on an invoice or estimate. v is the paperwork to send; on a job it is the current invoice, else the estimate. */
+function shareBox(j, v) {
+  if (!j || j.status === 'cancelled') return '';
+  const staff = isStaff(), id = esc(j.id), live = portalOf(j.id), p = portalAny(j.id), x = portalX(j.id), canPortal = !!SB.client && !S.cfg.portalOff;
+  const tile = (act, data, icon, label, sub) => `<button type="button" class="qa" data-act="${act}" ${data}><span class="qi">${icon}</span>${label}<small>${sub}</small></button>`;
+  const docBtn = staff && v && v.status !== 'void' ? tile('shareinv', `data-id="${esc(v.id)}"`, ICON.pdf, `Share ${isQuote(v) ? 'Estimate' : v.status === 'paid' ? 'Receipt' : 'Invoice'}`, 'PDF by email or text') : '';
+  const portalBtn = !canPortal || (!live && !staff) ? '' : tile(live ? 'portalsend' : 'portalnew', `data-id="${id}"`, ICON.portal, 'Share Customer Portal', live ? 'Live link, updates itself' : p && p.off ? 'Makes a new link' : 'One link, sent once');
+  if (!docBtn && !portalBtn) return '';
+  const closes = x.closeAt && Date.parse(x.closeAt) > Date.now() ? whenTxt(x.closeAt) : '';
+  const state = !canPortal ? (S.cfg.portalOff ? `The Customer Portal is turned off for everyone.${isOwner() ? ' <button class="link" data-act="portalset">Open the setting</button>' : ''}` : '')
+    : live ? `<span class="pill paid">Portal live</span> ${num(x.views) ? `Opened ${plural(num(x.views), 'time')}, last ${esc(whenTxt(x.seen))}.` : live.sent ? 'Sent, not opened yet.' : 'Not sent yet.'}${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself, so it only needs sending once.`
+    : p && p.off ? `The last portal link was turned off${p.offOn ? ' ' + esc(fmtDay(p.offOn)) : ''}${p.offBy ? ' by ' + esc(p.offBy) : ''} and can never be used again.`
+    : 'Optional. The Customer Portal is one private link where the customer can follow the job, see the paperwork and pay.';
+  const said = x.said;
+  return `<div class="box sharebox"><h3>Share with the customer</h3>
+    <div class="qacts shareacts duo${portalBtn && docBtn ? '' : ' one'}">${portalBtn}${docBtn}</div>
+    ${state ? `<p class="hint">${state}</p>` : ''}
     ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
       <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
-    <div class="acts"><button class="btn p" data-act="portalsend" data-id="${id}">${ICON.share}Share Customer Portal</button></div>
-    ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress.</p>` : ''}
-    ${staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
+    ${live && staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Portal Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
 }
 /* Share the link: Email, Text or More, laid out like sharing an invoice. */
 function portalSheet(jobId) {
@@ -4567,7 +4573,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Share Customer Portal and Share Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -5065,7 +5071,7 @@ const A = {
   undouse: el => { const j = jobById(el.dataset.id); if (!j) return; undoUse(j, el.dataset.m); refreshSheet(); toast('Put back in inventory.'); },
   deljob: el => { if (!sure(el, 'Tap again to delete this job')) return; dropJobPhotos(el.dataset.id); portalDrop(el.dataset.id); invoicesOf(el.dataset.id).forEach(v => drop('invoices', v.id)); drop('jobs', el.dataset.id); closeSheet(); toast('Job deleted.'); },
 
-  terms: el => { $('#vdue').value = addDays(num(el.dataset.n), $('#vdate').value || today()); },
+  terms: el => { $('#vdue').value = addDays(num(el.dataset.n), $('#vdate').value || today()); paintTerms(); },
   copymats: () => copyFromJob(false),
   delline: el => { DRAFT.lines = DRAFT.lines.filter(l => l.id !== el.dataset.l); paintLines(); },
   invstatus: el => {
@@ -5243,6 +5249,8 @@ const C = {
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
   formtemplate: el => { const t = $('#jtitle'), f = S.flat.find(x => x.id === el.value); if (f && (!t.value.trim() || t.dataset.auto)) { t.value = f.name; t.dataset.auto = '1'; } },
+  invdate: () => { const on = $('#vterms [aria-pressed=true]'); if (on && $('#vdate').value) $('#vdue').value = addDays(num(on.dataset.n), $('#vdate').value); paintTerms(); },
+  invdue: () => paintTerms(),
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
 C.pbcat = el => { pbRead(); const c = CATALOG.find(x => x[1] === el.value); PBE.cat = el.value; PBE.sub = c ? c[2][0][0] : ''; refreshSheet(); };
