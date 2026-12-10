@@ -12,7 +12,7 @@ No keys or passwords are needed, and no Edge Function changes.
 
 ## Using it
 
-- Open a job. In the **Customer Portal** box tap **Create and Send Link**, then **Text** or **Email**.
+- Open a job. In the **Customer Portal** box tap **Share Customer Portal**, then **Text** or **Email**.
 - From then on the page follows the job by itself: tasks checked off, tasks added, estimate changes, the invoice, photos and payments. Owner, Admin and Crew changes all show up.
 - **I've Arrived** marks the arrival on the page and offers a ready-made text.
 - Invoice, estimate and report messages sent from the app include the link automatically.

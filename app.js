@@ -4069,7 +4069,7 @@ function portalBox(j) {
     return `<div class="box"><h3>Customer Portal ${p && p.off ? '<span class="pill">Turned off</span>' : ''}</h3>
       <p class="hint">${p && p.off ? `The link was turned off${p.offOn ? ' ' + esc(fmtDay(p.offOn)) : ''}${p.offBy ? ' by ' + esc(p.offBy) : ''}. It can never be used again. A new link gets a new address.`
         : 'Optional. A private, view-only page for this customer: live progress, the task checklist, the estimate and invoice, ways to pay and the reports. It closes by itself 24 hours after the job is completed and paid.'}</p>
-      <div class="acts"><button class="btn p" data-act="portalnew" data-id="${id}">${p && p.off ? 'Make a New Link' : 'Create and Send Link'}</button></div></div>`;
+      <div class="acts"><button class="btn p" data-act="portalnew" data-id="${id}">${p && p.off ? 'Make a New Link' : ICON.share + 'Share Customer Portal'}</button></div></div>`;
   }
   const said = x.said, closes = x.closeAt && Date.parse(x.closeAt) > Date.now() ? whenTxt(x.closeAt) : '';
   const seen = num(x.views) ? `Opened ${plural(num(x.views), 'time')}, last ${esc(whenTxt(x.seen))}` : live.sent ? 'Sent, not opened yet' : 'Not sent yet';
@@ -4077,7 +4077,7 @@ function portalBox(j) {
     <p class="hint">${seen}.${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself as tasks, photos, the estimate and the invoice change. You only send the link once.</p>
     ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
       <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
-    <div class="acts">${isLive(j) && !j.arrivedAt ? `<button class="btn ok" data-act="portalarrive" data-id="${id}">I’ve Arrived</button>` : ''}<button class="btn p" data-act="portalsend" data-id="${id}" >${live.sent ? 'Send Link Again' : 'Send Link'}</button></div>
+    <div class="acts">${isLive(j) && !j.arrivedAt ? `<button class="btn ok" data-act="portalarrive" data-id="${id}">I’ve Arrived</button>` : ''}<button class="btn p" data-act="portalsend" data-id="${id}" >${ICON.share}Share Customer Portal</button></div>
     ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}. <button class="link" data-act="portalunarrive" data-id="${id}">Undo</button></p>` : ''}
     ${staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
 }
