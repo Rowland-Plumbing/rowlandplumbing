@@ -31,12 +31,14 @@ const parseDate = s => { const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))
 const addDays = (n, from) => { const d = parseDate(from) || new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 const at = (n, h, m = 0) => `${addDays(n)}T${pad(h)}:${pad(m)}`;
 const dayOf = s => (s || '').slice(0, 10);
-const fmtDay = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : ''; };
-const fmtTime = s => { const d = parseDate(s); return d && s.length > 10 ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; };
+/* One saved formatter per date style. Making a new one for every row was the slowest part of a long list. */
+const DFMT = {}, dfmt = (k, o) => DFMT[k] || (DFMT[k] = new Intl.DateTimeFormat('en-US', o));
+const fmtDay = s => { const d = parseDate(s); return d ? dfmt('day', { weekday: 'short', month: 'short', day: 'numeric' }).format(d) : ''; };
+const fmtTime = s => { const d = parseDate(s); return d && s.length > 10 ? dfmt('time', { hour: 'numeric', minute: '2-digit' }).format(d) : ''; };
 const nearDay = s => { const d = dayOf(s); return d === today() ? 'Today' : d === addDays(1) ? 'Tomorrow' : d === addDays(-1) ? 'Yesterday' : ''; };
 const relDay = s => nearDay(s) || fmtDay(s);
-const fmtLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
-const shortDay = s => { const d = parseDate(s); return nearDay(s) || (d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''); };
+const fmtLong = s => { const d = parseDate(s); return d ? dfmt('long', { month: 'short', day: 'numeric', year: 'numeric' }).format(d) : ''; };
+const shortDay = s => { const d = parseDate(s); return nearDay(s) || (d ? dfmt('short', { month: 'short', day: 'numeric' }).format(d) : ''); };
 
 const ICON = {
   portal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
@@ -155,10 +157,13 @@ function saveLocal() {
 }
 
 /* Shared database writes: one at a time per document, four documents at once, newest state wins. */
-const PEND = new Map(), FLYING = new Set();
+const PEND = new Map(), FLYING = new Set(), TOUCHED = new Set(), PCOPY = new Map();
+/* The copy of a record that is still waiting to save. Made once per save, so a big restore doesn't copy everything again on every sync. */
+const pendCopy = p => { const v = PEND.get(p), old = PCOPY.get(p); if (old && old[0] === v) return old[1]; const o = clone(v); PCOPY.set(p, [v, o]); return o; };
 const FATAL = ['invalid_argument', 'transform_error', 'quota_exceeded', 'revoked', 'not_granted', 'capability_disabled', 'capability_removed'];
 function write(path, data) {
   if (mode !== 'cloud' || !DB) return;
+  TOUCHED.add(path);
   PEND.set(path, data === null ? null : clone(data));
   syncLabel(); pump();
 }
@@ -178,6 +183,7 @@ async function send(path) {
   if (!ok && !fatal && netErr(lastErr)) { netDown(); syncLabel(); if (NET.tries === 0) { NET.tries = 1; setTimeout(netRetry, 8000); } return; }
   if (ok && NET.off && navigator.onLine !== false) netUp();
   if (PEND.get(path) === data) PEND.delete(path);
+  if (!PEND.has(path)) PCOPY.delete(path);
   if (fatal === 'quota_exceeded') toast('Storage is full. Delete old records to make room.');
   else if (fatal && canWrite !== true) { setReadOnly(); return; }
   else if (fatal || !ok) { SYNC_ERR = lastErr || SYNC_ERR; console.log('RP save failed:', path, lastErr); toast(/JWT|token|expired|auth/i.test(lastErr) ? 'You were signed out. Close and reopen the app, then sign in again.' : `Couldn’t save that change${lastErr ? ` (${lastErr.slice(0, 80)})` : ''}. Check your connection and try again.`); }
@@ -185,28 +191,49 @@ async function send(path) {
 }
 function setReadOnly() {
   if (readOnly) return;
-  readOnly = true; PEND.clear();
+  readOnly = true; PEND.clear(); PCOPY.clear();
   toast('You have view-only access, so changes aren’t saved.');
   syncLabel();
 }
+/* Every sync used to copy every record in the list, so one save meant thousands of copies once there were years of records.
+   Now a record is copied again only when the saved version changed, or when this device changed it (so a save that
+   failed still falls back to what is really saved). */
+const COPIES = {};
+function snapDocs(col, snap) {
+  const was = COPIES[col] || new Map(), now = COPIES[col] = new Map();
+  return snap.docs.map(d => {
+    const src = d.data() || {}, old = was.get(d.id), path = `${col}/${d.id}`;
+    const pend = PEND.has(path);   // still saving: the list shows the waiting copy, so nothing new is needed here yet
+    const obj = old && (pend || (old[0] === src && !TOUCHED.has(path))) ? old[1] : { ...clone(src), id: d.id };
+    if (!pend) TOUCHED.delete(path);
+    now.set(d.id, [pend && old ? old[0] : src, obj]); return obj;
+  });
+}
 function applySnap(col, docs) {
   const out = [], seen = new Set();
-  docs.forEach(d => { const p = `${col}/${d.id}`; seen.add(d.id); if (!PEND.has(p)) out.push(d); else if (PEND.get(p) !== null) out.push(clone(PEND.get(p))); });
-  PEND.forEach((v, p) => { if (v !== null && p.startsWith(col + '/') && p.split('/').length === 2 && !seen.has(v.id)) out.push(clone(v)); });
-  S[col] = out;
+  docs.forEach(d => { const p = `${col}/${d.id}`; seen.add(d.id); if (!PEND.has(p)) out.push(d); else if (PEND.get(p) !== null) out.push(pendCopy(p)); });
+  if (PEND.size) PEND.forEach((v, p) => { if (v !== null && p.startsWith(col + '/') && p.split('/').length === 2 && !seen.has(v.id)) out.push(pendCopy(p)); });
+  S[col] = out; REV++;
+  if (col === 'flat') svcTidy();
+}
+/* Service names always read as titles: Water Heater Replacement. Older ones are fixed as they load, and the owner's phone saves the fix. */
+function svcTidy() {
+  (S.flat || []).forEach(f => { const n = titleCase(String(f.name || '').trim()); if (n && n !== f.name) { f.name = n; if (isOwner() && !readOnly) write(`flat/${f.id}`, f); } });
 }
 
 function put(col, obj) {
+  if (col === 'flat' && obj.name) obj.name = titleCase(String(obj.name).trim());
   if (col === 'invoices') obj.bal = Math.round(invTotals(obj).balance * 100) / 100;   // the card pay link reads this
   const list = S[col], i = list.findIndex(x => x.id === obj.id);
   if (i < 0) list.push(obj); else list[i] = obj;
+  REV++;
   write(`${col}/${obj.id}`, obj); saveLocal();
   if (col === 'jobs') portalQueue(obj.id); else if (col === 'invoices') portalQueue(obj.jobId);   // keep the customer page in step
 }
 function drop(col, id) {
   const inv = col === 'invoices' && invById(id);
   if (inv) setTimeout(() => portalQueue(inv.jobId), 0);
-  S[col] = S[col].filter(x => x.id !== id);
+  S[col] = S[col].filter(x => x.id !== id); REV++;
   write(`${col}/${id}`, null); saveLocal();
 }
 /* Tax and state ID numbers and the owner's own phone and address live in meta/private, which only Owner and Admin can read.
@@ -228,7 +255,7 @@ function replaceAll(next) {
   COLS.forEach(c => {
     const list = next[c] || [], keep = new Set(list.map(o => o.id));
     S[c].filter(o => !keep.has(o.id)).forEach(o => write(`${c}/${o.id}`, null));
-    S[c] = list; S[c].forEach(o => write(`${c}/${o.id}`, o));
+    S[c] = list; REV++; S[c].forEach(o => write(`${c}/${o.id}`, o));
   });
   S.cfg = next.cfg; putCfg();
 }
@@ -259,13 +286,24 @@ const DIFF = { e: { label: 'Easy', hrs: 0.5 }, m: { label: 'Medium', hrs: 1.5 },
 const LOC_TYPES = { truck: 'Truck or van', garage: 'Garage or shop', storage: 'Storage or other' };
 const UNITS = ['ea', 'ft', 'stick', 'coil', 'box', 'pk', 'roll', 'can', 'kit', 'tube', 'set'];
 
-const jobById = id => S.jobs.find(j => j.id === id);
-const invById = id => S.invoices.find(v => v.id === id);
+/* Fast lookups. Scanning every list for every row made the big lists crawl once there were years of records.
+   The index is rebuilt only after something changed: REV goes up on every save, delete, sync and repaint. */
+let REV = 0; const IDX = { rev: -1 };
+function idx() {
+  const J = S.jobs || [], V = S.invoices || [], C = S.customers || [], n = J.length + V.length + C.length;
+  if (IDX.rev === REV && IDX.j === J && IDX.v === V && IDX.c === C && IDX.n === n) return IDX;
+  const first = list => { const m = new Map(); list.forEach(x => { if (x && !m.has(x.id)) m.set(x.id, x); }); return m; };
+  Object.assign(IDX, { rev: REV, j: J, v: V, c: C, n, job: first(J), inv: first(V), cust: first(C), invOf: new Map(), jobsOf: null });
+  V.forEach(v => { const a = IDX.invOf.get(v.jobId); if (a) a.push(v); else IDX.invOf.set(v.jobId, [v]); });
+  return IDX;
+}
+const jobById = id => idx().job.get(id);
+const invById = id => idx().inv.get(id);
 const itemById = id => S.items.find(i => i.id === id);
 const locById = id => S.locs.find(l => l.id === id);
 const locName = id => (locById(id) || {}).name || 'No location';
 const sortedLocs = () => [...S.locs].sort((a, b) => num(a.ts) - num(b.ts));
-const invoicesOf = jobId => S.invoices.filter(v => v.jobId === jobId);
+const invoicesOf = jobId => (idx().invOf.get(jobId) || []).slice();
 const isQuote = v => v.status === 'quote';
 const byStart = (a, b) => (a.start || '9').localeCompare(b.start || '9');
 
@@ -551,6 +589,7 @@ function setBadge() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { BADGE.n = -1; setTimeout(setBadge, 0); } });
 function render() {
   if (selBusy($('#view'))) return;
+  REV++;
   setTimeout(setBadge, 0);
   document.body.classList.toggle('simple', SIMPLE());
   document.body.classList.toggle('crewview', !isStaff());
@@ -590,6 +629,7 @@ function render() {
 }
 function go(tab) {
   UI.tab = TABS.includes(tab) ? tab : 'home';
+  for (const k in LISTS) LISTS[k].n = 0;
   if (UI.tab === 'invoices' && !isStaff()) UI.tab = 'home';
   try { if (location.hash.slice(1) !== UI.tab) location.hash = UI.tab; } catch (e) { /* hash not available here */ }
   render(); window.scrollTo(0, 0);
@@ -810,11 +850,27 @@ function jobCard(j) {
     <span class="jfoot" data-adv><span class="crew">${crew.map(c => `<span class="av">${esc(initials(c))}</span>`).join('')}</span><span class="m">${esc(crew.join(', ') || 'No crew assigned')}</span></span>
   </button>`;
 }
+/* Long lists show 60 rows at a time. More are added as you scroll, or with Show More, so every list stays quick with years of records.
+   Coming back to the same list keeps as many rows as were showing, so the place isn't lost. */
+const PAGE = 60, LISTS = {};
+function pageList(key, list, row, sig) {
+  const was = LISTS[key], n = Math.min(list.length, Math.max(PAGE, was && was.sig === sig ? was.n : 0));
+  LISTS[key] = { list, row, sig, n };
+  return list.slice(0, n).map(row).join('') + moreBtn(key);
+}
+const moreBtn = key => { const L = LISTS[key], left = L ? L.list.length - L.n : 0; return left > 0 ? `<button class="morebtn" data-act="showmore" data-k="${key}">Show More<span>${left} more</span></button>` : ''; };
+function showMore(el) {
+  const L = LISTS[el.dataset.k]; if (!L || !el.isConnected) return;
+  const next = L.list.slice(L.n, L.n + PAGE); L.n += next.length;
+  el.insertAdjacentHTML('beforebegin', next.map(L.row).join('')); el.outerHTML = moreBtn(el.dataset.k);
+}
+let MORE_T = 0;
+document.addEventListener('scroll', () => { if (MORE_T) return; MORE_T = requestAnimationFrame(() => { MORE_T = 0; const b = $$('button.morebtn').find(x => x.offsetParent); if (b && b.getBoundingClientRect().top < innerHeight + 500) showMore(b); }); }, true);
 function jobList() {
   const q = UI.jobQuery.trim().toLowerCase(), f = (JOB_FILTERS[UI.jobFilter] || JOB_FILTERS.all)[1];
   const list = S.jobs.filter(f).filter(j => !q || [j.title, j.customer, j.address, j.desc, (j.crew || []).join(' ')].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.status === 'request') - (a.status === 'request') || num(b.ts) - num(a.ts));   // new requests on top, then newest created first
-  return list.map(jobCard).join('') || `<div class="card empty">${q ? 'No jobs match that search.' : 'No jobs here yet. Tap + New Job to add one.'}</div>`;
+  return pageList('jobs', list, jobCard, UI.jobFilter + '|' + q) || `<div class="card empty">${q ? 'No jobs match that search.' : 'No jobs here yet. Tap + New Job to add one.'}</div>`;
 }
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'all';
@@ -845,13 +901,13 @@ function invRow(v, withShare) {
     ${j ? `<span class="s ijob">${esc(j.title)}</span>` : ''}</span>
     <span class="amt num">${usd(part ? t.balance : t.total)}${part ? `<small class="of">left of ${usd(t.total)}</small>` : ''}</span>`;
   if (!withShare) return `<button class="row" data-act="inv" data-id="${esc(v.id)}">${main}</button>`;
-  return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button>${v.status === 'void' ? '' : `<button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button>`}</div>`;
+  return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button>${v.status === 'void' ? '' : `<button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'estimate' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button>`}</div>`;
 }
 let invQuery = '';
 function invList() {
   const q = invQuery.trim().toLowerCase().replace(/^#/, '');
   const list = S.invoices.filter(INV_FILTERS[UI.invFilter][1]).filter(v => { if (!q) return true; const j = jobById(v.jobId) || {}; return [v.num, j.customer, j.title, j.address].join(' ').toLowerCase().includes(q); }).sort((a, b) => num(b.ts) - num(a.ts) || (b.date || '').localeCompare(a.date || ''));   // newest created first
-  return list.map(v => invRow(v, true)).join('') || `<div class="empty">${q ? 'No invoices match that search.' : S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`;
+  return pageList('inv', list, v => invRow(v, true), UI.invFilter + '|' + q) || `<div class="empty">${q ? 'No invoices match that search.' : S.invoices.length ? 'No invoices with this status.' : 'No invoices yet. Create one from a job.'}</div>`;
 }
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
@@ -929,7 +985,7 @@ function svcList() {
   return list.map(f => { const mc = svcMatCost(f); return `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>
     <span class="s">${esc([num(f.hrs) ? durTxt(f.hrs) + ' typical' : '', (f.mats || []).length ? plural(f.mats.length, 'material') : '', f.note || ''].filter(Boolean).join(' · ') || 'Tap to add details')}</span></span>
     <span class="rt num"><b>${usd(f.price)}</b>${mc ? `<span class="s">materials about ${usd0(mc)}</span>` : ''}</span></button>`; }).join('')
-    || '<div class="empty">No services yet. Tap + New Service to add what you offer, like Water heater replacement or Drain cleaning.</div>';
+    || '<div class="empty">No services yet. Tap + New Service to add what you offer, like Water Heater Replacement or Drain Cleaning.</div>';
 }
 function dirServices() {
   return `<div class="search">${ICON.search}<input id="svcq" type="search" placeholder="Search services, tasks, materials" value="${esc(svcQuery)}" autocomplete="off" aria-label="Search services"></div>
@@ -943,7 +999,7 @@ function serviceForm(id) {
   SVC.mats = SVC.mats || []; SVC.tasks = SVC.tasks || [];
   const stale = $('#svprice'); if (stale) stale.removeAttribute('id');   // the last service's price box can still be in the page
   openSheet(() => sheetHead(ex ? 'Edit service' : 'New service') + `<form class="sb" id="svcform">
-    <div class="f"><label for="svname">Service <b>*</b></label><input id="svname" data-keep required value="${esc(SVC.name)}" placeholder="Water heater replacement, 50 gal gas" autocomplete="off"></div>
+    <div class="f"><label for="svname">Service <b>*</b></label><input id="svname" data-keep required value="${esc(SVC.name)}" placeholder="Water Heater Replacement, 50 Gal Gas" autocomplete="off"></div>
     <div class="two"><div class="f"><label for="svprice">Typical price, $</label><input id="svprice" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(SVC.price)}"></div><div class="f"><label for="svhrs">Typical time, hours</label><input id="svhrs" data-keep type="number" inputmode="decimal" min="0" step="any" value="${esc(SVC.hrs)}"></div></div>
     <div class="f"><label for="svnote">What’s included</label><textarea id="svnote" data-keep rows="2" placeholder="Remove and haul away the old unit, install new, test and clean up">${esc(SVC.note)}</textarea></div>
     <div class="box"><h3>Tasks</h3>
@@ -975,7 +1031,7 @@ const STACK = [];
 function openSheet(renderFn, opts = {}) {
   const el = $('#sheet');
   if (STACK.length) STACK[STACK.length - 1].y = el.scrollTop;
-  STACK.push({ render: renderFn, live: !!opts.live, form: !!opts.form, tag: opts.tag || '' });
+  STACK.push({ render: renderFn, live: !!opts.live, form: !!opts.form, tag: opts.tag || '' }); REV++;
   el.innerHTML = renderFn(); tidySheet(el); el.scrollTop = 0;
   $('#scrim').classList.add('open'); document.body.classList.add('locked');
   el.focus({ preventScroll: true });
@@ -1006,17 +1062,28 @@ function tidySheet(el) {
 }
 ['touchstart', 'wheel', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.target && e.target.closest && e.target.closest('#sheet')) SHEET_TOUCHED = true; }, { passive: true, capture: true }));
 /* Repaint a live sheet after data changes, keeping what the person is typing. */
-function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); tidySheet(el); el.scrollTop = y; } }
-/* A <select> whose picker is open would be thrown away by a repaint, losing the choice. Hold repaints until it closes. */
-let SEL_OPEN = null, SEL_PEND = false;
+function repaintTop() { const top = STACK[STACK.length - 1], el = $('#sheet'); REV++; if (top && el) { const y = el.scrollTop; el.innerHTML = top.render(); tidySheet(el); el.scrollTop = y; } }
+/* A <select> whose picker is open would be thrown away by a repaint, losing the choice. Hold repaints until it closes.
+   The hold starts at the first touch, before the field being left saves itself and repaints, so one tap always opens the picker.
+   A tap anywhere else means the picker has closed, so nothing stays held after it. */
+let SEL_OPEN = null, SEL_PEND = false, SEL_T = 0;
 const selBusy = root => { if (!SEL_OPEN || !SEL_OPEN.isConnected || !root || !root.contains(SEL_OPEN)) return false; SEL_PEND = true; return true; };
-document.addEventListener('focusin', e => { if (e.target && e.target.tagName === 'SELECT') SEL_OPEN = e.target; }, true);
-const selDone = e => { if (!SEL_OPEN || e.target !== SEL_OPEN) return; SEL_OPEN = null; if (SEL_PEND) { SEL_PEND = false; setTimeout(() => { render(); refreshSheet(); }, 0); } };
+const selFlush = () => { if (SEL_OPEN && SEL_OPEN.isConnected) return; SEL_OPEN = null; if (SEL_PEND) { SEL_PEND = false; render(); refreshSheet(); } };
+const selFree = ms => { SEL_OPEN = null; clearTimeout(SEL_T); SEL_T = setTimeout(selFlush, ms || 0); };
+document.addEventListener('pointerdown', e => {
+  const sel = e.target && e.target.closest ? e.target.closest('select') : null;
+  if (sel && !sel.disabled) { SEL_OPEN = sel; clearTimeout(SEL_T); SEL_T = setTimeout(() => { if (SEL_OPEN === sel && document.activeElement !== sel) selFree(); }, 900); }
+  else if (SEL_OPEN) selFree(450);
+}, true);
+document.addEventListener('pointercancel', e => { if (SEL_OPEN && e.target === SEL_OPEN && document.activeElement !== SEL_OPEN) selFree(); }, true);
+document.addEventListener('focusin', e => { if (e.target && e.target.tagName === 'SELECT') { SEL_OPEN = e.target; clearTimeout(SEL_T); } }, true);
+const selDone = e => { if (!SEL_OPEN || e.target !== SEL_OPEN) return; selFree(); };
 document.addEventListener('change', selDone, true); document.addEventListener('focusout', selDone, true);
 function refreshSheet() {
   const top = STACK[STACK.length - 1];
   if (!top || !top.live) return;
   if (selBusy($('#sheet'))) return;
+  REV++;
   const el = $('#sheet'), y = el.scrollTop, focus = keepFocus(el), kept = {};
   $$('[data-keep]', el).forEach(i => { kept[i.id] = i.value; });
   el.innerHTML = top.render(); tidySheet(el);
@@ -1026,7 +1093,7 @@ function refreshSheet() {
 /* Work started inside a job stays inside it: saving a form there goes back one step, not out to another tab. */
 const inJob = () => STACK.length > 1 && STACK.slice(0, -1).some(x => x.tag === 'job');
 function back() {
-  STACK.pop();
+  STACK.pop(); REV++;
   const top = STACK[STACK.length - 1];
   if (!top) return closeSheet();
   const el = $('#sheet'); el.innerHTML = top.render(); tidySheet(el); el.scrollTop = top.y || 0;
@@ -1116,11 +1183,11 @@ function pkHTML(id) {
   const items = type ? type[1].map(s => catalogItem(s.split('|')[0])) : [];
   const stock = it ? onHand(it.n, p.z) : null;
   return `<div class="pk" id="pk-${e}">
-    <div class="search">${ICON.search}<input id="${e}-query" data-pkq="${e}" type="search" placeholder="${p.kind && p.kind !== 'material' ? 'Search ' + esc(KINDS[p.kind].toLowerCase()) + ', like ' + ({ tool: 'pipe wrench', equipment: 'ladder', safety: 'gloves' }[p.kind] || '') : 'Search the price book, like 3/4 elbow'}" value="${esc(p.query)}" autocomplete="off" aria-label="Search the price book"></div>
+    <div class="search">${ICON.search}<input id="${e}-query" data-pkq="${e}" type="search" placeholder="${p.kind && p.kind !== 'material' ? 'Search ' + esc(KINDS[p.kind].toLowerCase()) + ', like ' + ({ tool: 'pipe wrench', equipment: 'ladder', safety: 'gloves' }[p.kind] || '') : 'Search, like 3/4 elbow'}" value="${esc(p.query)}" autocomplete="off" aria-label="Search the price book"></div>
     <div id="pkr-${e}">${pkResults(id)}</div>
     <div class="two">
-      <div class="f"><label for="${e}-c">Category</label><select id="${e}-c" data-pk="${e}" data-k="c"><option value="">Choose…</option>${options(CATALOG.map((c, i) => [i, c[1], catKind(c)]).filter(x => x[2] === (p.kind || 'material')).map(x => [x[0], x[1]]), p.c)}</select></div>
-      <div class="f"><label for="${e}-s">Type</label><select id="${e}-s" data-pk="${e}" data-k="s"${cat ? '' : ' disabled'}><option value="">Choose…</option>${cat ? options(cat[2].map((s, i) => [i, s[0]]), p.s) : ''}</select></div>
+      <div class="f"><label for="${e}-c">Category</label><select id="${e}-c" data-pk="${e}" data-k="c"><option value="">Choose…</option>${options(CATALOG.map((c, i) => [i, c[1], catKind(c)]).filter(x => x[2] === (p.kind || 'material')).map(x => [x[0], titleCase(x[1])]), p.c)}</select></div>
+      <div class="f"><label for="${e}-s">Type</label><select id="${e}-s" data-pk="${e}" data-k="s"${cat ? '' : ' disabled'}><option value="">Choose…</option>${cat ? options(cat[2].map((s, i) => [i, titleCase(s[0])]), p.s) : ''}</select></div>
     </div>
     <div class="f"><label for="${e}-i">Item</label><select id="${e}-i" data-pk="${e}" data-k="i"${type ? '' : ' disabled'}><option value="">Choose…</option>${options(items.map(x => [x.fi, x.n]), p.i)}${type ? `<option value="x"${p.i === 'x' ? ' selected' : ''}>Other, type it in…</option>` : ''}</select></div>
     ${p.i === 'x' ? `<div class="f"><label for="${e}-custom">Item name</label><input id="${e}-custom" data-pkv="${e}" data-k="custom" value="${esc(p.custom)}" placeholder="What is it?"></div>
@@ -1308,7 +1375,7 @@ function jobSheet(id) {
       <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(durTxt(taskWeight(t)))}</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
       <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. time</label><span class="tuin"><input id="taskhrs" data-keep type="number" inputmode="decimal" step="any" min="0" placeholder="Auto">${unitBtn('tuflip', 'min', ' id="tasktu"')}</span></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add</button></div>
-      <div class="f" data-owner><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service to add its tasks and materials…</option>${options(svcOptions().map(([k, n]) => [k, k]), '')}</select></div>
+      <div class="f" data-owner><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service…</option>${options(svcOptions(), '')}</select><span class="hint">Adds that service’s tasks and materials to this job.</span></div>
     </div>
     <div class="box">
       <h3>Materials <span class="hint">${mats.length ? `${ready} in stock, ${shortCount} out of stock` : ''}</span></h3>
@@ -1363,7 +1430,7 @@ function addJobMat(j, it) {
 }
 const newTasks = tpl => tpl.tasks.map(([name, diff, hrs]) => ({ id: uid(), name, diff, hrs, done: false }));
 function applyTemplate(j, id) {
-  const f = S.flat.find(x => x.id === id) || S.flat.find(x => x.name === id); if (!f) return;
+  const f = S.flat.find(x => x.id === id) || S.flat.find(x => String(x.name).toLowerCase() === String(id).toLowerCase()); if (!f) return;
   if (!j.svcId) j.svcId = f.id;
   const tasks = (f.tasks || []).length ? f.tasks : num(f.hrs) ? [{ name: f.name, diff: 'm', hrs: num(f.hrs) }] : [];
   j.tasks = (j.tasks || []).concat(tasks.map(t => ({ id: uid(), name: t.name, diff: t.diff || 'm', hrs: num(t.hrs), u: t.u, done: false })));
@@ -1486,7 +1553,7 @@ function invSheet(id) {
       ${v.status === 'paid' || isVoid ? '' : (t => `<div class="matedit"><label for="mattot"><b>Materials total</b></label>
       <div class="mrow"><span class="cur">$</span><input id="mattot" type="number" inputmode="decimal" min="0" step="any" value="${esc(t.mats.toFixed(2))}" aria-describedby="mathint"><button class="btn p" data-act="matsave" data-id="${esc(id)}">Update</button>${t.adjusted ? `<button class="btn" data-act="matreset" data-id="${esc(id)}">Reset</button>` : ''}</div>
       <p class="hint" id="mathint">${t.adjusted ? `Set by hand. The parts add up to ${usd(t.matsAuto)}. Materials show as one line on the ${q ? 'estimate' : 'invoice'}.` : `Change the materials amount if needed.`}</p></div>`)(invTotals(v))}
-      <div>${lines.map(l => lineRow(v, j, l)).join('') || `<p class="hint">No materials on this ${q ? 'quote' : 'invoice'}.</p>`}</div>
+      <div>${lines.map(l => lineRow(v, j, l)).join('') || `<p class="hint">No materials on this ${q ? 'estimate' : 'invoice'}.</p>`}</div>
       ${anyShort ? `<div class="two" style="align-items:end"><div class="f" hidden><label for="buyloc">Put purchases in</label><select id="buyloc" data-keep>${locOptions(j ? j.loc : '')}</select></div><button class="btn cu" data-act="buyall" data-id="${e}">Bought everything</button></div>` : ''}
     </div>
     ${isVoid ? '' : `<details class="more" data-k="prev:${e}"${isOpen('prev:' + id, false) ? ' open' : ''}><summary>Preview what the customer sees</summary>${invoicePaper(v)}</details>`}
@@ -1517,7 +1584,7 @@ function invForm(id, jobId, kind) {
   const jobs = [...S.jobs].sort((a, b) => !isLive(a) - !isLive(b) || byStart(a, b));
   openSheet(() => sheetHead((ex ? 'Edit ' : 'New ') + (q ? 'Estimate' : 'Invoice')) + `<form class="sb" id="invform" data-new="${ex ? '' : '1'}">
     <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, j.customer ? `${j.customer}: ${j.title}` : j.title]), DRAFT.jobId)}</select></div>
-    ${q ? `<div class="f"><label for="vnum">Estimate #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Auto: ${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
+    ${q ? `<div class="f"><label for="vnum">Estimate #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
       : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status === 'draft' ? 'unpaid' : DRAFT.status)}</select></div></div>`}
     <div class="two"><div class="f"><label for="vdate">${q ? 'Estimate date' : 'Invoice date'}</label><input id="vdate" type="date" data-change="invdate" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" data-change="invdue" value="${esc(DRAFT.due)}"></div></div>
     ${q ? '' : `<div class="f"><span class="lab">Payment terms</span><div class="authseg" id="vterms" role="group" aria-label="Payment terms">${TERMS.map(([l, n]) => `<button type="button" data-act="terms" data-n="${n}" aria-pressed="${termsOf(DRAFT.date, DRAFT.due) === n}">${l}</button>`).join('')}</div></div>`}
@@ -1536,7 +1603,7 @@ function invForm(id, jobId, kind) {
     <div class="box"><h3>Discount</h3>
       <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
     <div class="f"><span class="lab">Show materials to the customer as</span><div class="authseg"><button type="button" data-act="vdetail" data-k="items" aria-pressed="${DRAFT.detail !== 'lump'}">Separate Line Items</button><button type="button" data-act="vdetail" data-k="lump" aria-pressed="${DRAFT.detail === 'lump'}">Single Line Item</button></div><input type="hidden" id="vdetail" value="${DRAFT.detail === 'lump' ? 'lump' : 'items'}"><span class="hint">Single Line Item shows one Materials total instead of every part.</span></div>
-    <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="Anything the customer should know. This prints on the ${q ? 'quote' : 'invoice'}.">${esc(DRAFT.notes)}</textarea></div>
+    <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="Anything the customer should know. This prints on the ${q ? 'estimate' : 'invoice'}.">${esc(DRAFT.notes)}</textarea></div>
     <div class="box"><div class="tot" id="vtotals"></div></div>
     ${!q && ex ? '' : ''}
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${q ? 'Save estimate' : 'Save invoice'}</button></div>
@@ -1755,7 +1822,7 @@ function invoicePaper(v) {
 }
 function invoiceText(v) {
   const m = docModel(v), { j, q, c } = m;
-  return [`${c.company} ${q ? 'quote' : 'invoice'}${v.num ? ' ' + numTxt(v.num) : ''}`, ...m.meta.slice(v.num ? 1 : 0),
+  return [`${c.company} ${q ? 'estimate' : 'invoice'}${v.num ? ' ' + numTxt(v.num) : ''}`, ...m.meta.slice(v.num ? 1 : 0),
     `${q ? 'Prepared for' : 'Bill to'}: ${m.party.join(', ')}`, `Job: ${[j.title, j.address].filter(Boolean).join(', ')}`,
     ...(j.desc ? ['', (q ? 'Scope of work: ' : 'Work performed: ') + j.desc] : []), '',
     ...m.rows.map(r => `  ${r[0]}${r[1] ? `, ${r[1]}` : ''}${r[2] ? ` at ${r[2]}` : ''}: ${r[3]}`), '',
@@ -2499,7 +2566,7 @@ async function copyText(text, done) {
 /* ================= customers ================= */
 /* Saved customers, plus a stand-in for each name that so far only exists on a job. Nothing is written until one is edited. */
 const nameKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
-const realCust = id => S.customers.find(c => c.id === id);
+const realCust = id => idx().cust.get(id);
 /* Customer number: a short readable number (C-1001) on each customer, oldest first. Shown on the record and in exports,
    so two customers with the same name are never mixed up. The hidden id still links jobs and invoices. */
 const custNoOf = id => ((id && realCust(id)) || {}).no || '';
@@ -2527,8 +2594,9 @@ function allCustomers() {
 }
 const custById = id => allCustomers().find(c => c.id === id);
 function custJobs(c) {
-  const k = nameKey(c.name);
-  return S.jobs.filter(j => (!c.virtual && j.customerId === c.id) || (!linked(j) && nameKey(j.customer) === k)).sort((a, b) => byStart(b, a));
+  const k = nameKey(c.name), x = idx();
+  if (!x.jobsOf) { const by = x.jobsOf = new Map(); S.jobs.forEach(j => { const key = linked(j) ? 'id:' + j.customerId : 'n:' + nameKey(j.customer), a = by.get(key); if (a) a.push(j); else by.set(key, [j]); }); }
+  return [...(c.virtual ? [] : x.jobsOf.get('id:' + c.id) || []), ...(x.jobsOf.get('n:' + k) || [])].sort((a, b) => byStart(b, a));
 }
 function custStats(c) {
   const jobs = custJobs(c), invs = jobs.flatMap(j => invoicesOf(j.id)).filter(v => !isQuote(v) && v.status !== 'void');
@@ -2553,9 +2621,13 @@ let custQuery = '';
 function custList() {
   const q = custQuery.trim().toLowerCase();
   const list = allCustomers().filter(c => !q || [c.name, c.phone, c.email, c.address, ...custJobs(c).map(j => j.address)].join(' ').toLowerCase().includes(q));
-  return list.map(c => { const s = custStats(c), ph = fmtPhone(c.phone) || c.phone; return `<button class="row crow" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span>${ph ? `<span class="s">${esc(ph)}</span>` : ''}${c.address ? `<span class="s">${esc(c.address)}</span>` : ''}${!ph && !c.address ? '<span class="s">No contact details yet</span>' : ''}</span>
-    <span class="rt num"><b>${plural(s.jobs.length, 'job')}</b><span class="s${s.unpaid ? ' lowdot' : ''}">Owed: ${usd(s.unpaid)}</span></span></button>`; }).join('')
-    || `<div class="empty">${q ? 'No customers match that search.' : 'No customers yet. They’re added as you create jobs, or tap New customer.'}</div>`;
+  return pageList('cust', list, custRow, q)
+    || `<div class="empty">${q ? 'No customers match that search.' : 'No customers yet. They’re added as you create jobs, or tap New Customer.'}</div>`;
+}
+function custRow(c) {
+  const s = custStats(c), ph = fmtPhone(c.phone) || c.phone;
+  return `<button class="row crow" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span>${ph ? `<span class="s">${esc(ph)}</span>` : ''}${c.address ? `<span class="s">${esc(c.address)}</span>` : ''}${!ph && !c.address ? '<span class="s">No contact details yet</span>' : ''}</span>
+    <span class="rt num"><b>${plural(s.jobs.length, 'job')}</b><span class="s${s.unpaid ? ' lowdot' : ''}">Owed: ${usd(s.unpaid)}</span></span></button>`;
 }
 function customersSheet() {
   custQuery = '';
@@ -2594,6 +2666,55 @@ function custSheet(id) {
   </div>`;
 }
 const openCust = id => openSheet(() => custSheet(id), { live: true, tag: 'cust' });
+
+/* ================= Search: one box for the whole app =================
+   Type a name, phone, street, invoice number or part. Every matching customer, job, invoice, service and stock item
+   shows in one list, and a tap opens it. Crew see jobs and inventory only, the same as their tabs. */
+let FINDQ = '', FIND_ALL = {};
+const FIND_MAX = 5;
+function findHit(words, fields, phones) {
+  const hay = fields.filter(Boolean).join(' ').toLowerCase(), ph = (phones || []).map(phoneDigits).filter(Boolean).join(' ');
+  return words.every(w => { if (hay.includes(w)) return true; const d = w.replace(/\D/g, ''); return !!ph && d.length >= 3 && /^[\d().+-]+$/.test(w) && ph.includes(d); });
+}
+const findJobRow = j => `<button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="t">${esc(j.title)} <span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></span>
+  <span class="s">${esc([j.customer || 'No customer', j.start ? fmtDay(j.start) : 'Not scheduled'].join(' · '))}</span>${j.address ? `<span class="s">${esc(j.address)}</span>` : ''}</span></button>`;
+const findSvcRow = f => `<button class="row" data-act="svc" data-id="${esc(f.id)}"><span class="grow"><span class="t">${esc(f.name)}</span>${f.note ? `<span class="s">${esc(f.note)}</span>` : ''}</span><span class="rt num"><b>${usd(f.price)}</b></span></button>`;
+const findItemRow = i => `<button class="row" data-act="item" data-id="${esc(i.id)}"><span class="grow"><span class="t">${esc(i.name)}</span><span class="s">${esc([i.size ? szTxt(i.size) : '', i.bin || ''].filter(Boolean).join(' · ') || 'No bin set')}</span></span>
+  <span class="rt num"><b${isLow(i) ? ' class="lowdot"' : ''}>${trackOf(i) === 'level' ? LEVELS[levelOf(i)] : esc(i.qty) + ' ' + esc(i.unit || 'ea')}</b></span></button>`;
+function findGroups() {
+  const words = FINDQ.toLowerCase().replace(/#/g, '').split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  /* A name that starts with what was typed comes first; otherwise the list keeps its own order. */
+  const lead = (list, label) => list.map((x, i) => [x, i, String(label(x) || '').toLowerCase().startsWith(words[0]) ? 0 : 1]).sort((a, b) => a[2] - b[2] || a[1] - b[1]).map(x => x[0]);
+  const staff = isStaff(), out = [];
+  if (staff) {
+    const addrs = new Map(), add = (k, a) => { if (a) addrs.set(k, (addrs.get(k) || '') + ' ' + a); };
+    S.jobs.forEach(j => add(linked(j) ? 'id:' + j.customerId : 'n:' + nameKey(j.customer), j.address));
+    out.push(['customers', 'Customers', lead(allCustomers().filter(c => findHit(words, [c.name, c.email, c.address, c.no, addrs.get('id:' + c.id), addrs.get('n:' + nameKey(c.name))], [c.phone])), c => c.name), custRow]);
+  }
+  out.push(['jobs', 'Jobs', lead(S.jobs.filter(j => findHit(words, [j.title, j.customer, j.address, j.desc, (j.crew || []).join(' '), JOB_STATUS[j.status]], staff ? [j.phone] : [])).sort((a, b) => num(b.ts) - num(a.ts)), j => j.title), findJobRow]);
+  if (staff) {
+    out.push(['invoices', 'Invoices and Estimates', S.invoices.filter(v => { const j = jobById(v.jobId) || {}; return findHit(words, [v.num, j.customer, j.title, j.address, isQuote(v) ? 'estimate' : 'invoice'], []); }).sort((a, b) => num(b.ts) - num(a.ts)), v => invRow(v, false)]);
+    out.push(['services', 'Services', lead(sortedFlat().filter(f => findHit(words, [f.name, f.note], [])), f => f.name), findSvcRow]);
+  }
+  out.push(['inventory', 'Inventory', lead(S.items.filter(i => findHit(words, [i.name, i.size, i.bin, i.cat, i.sub], [])), i => i.name), findItemRow]);
+  return out.filter(g => g[2].length);
+}
+function findResults() {
+  const q = FINDQ.trim();
+  if (!q) return `<p class="empty">${isStaff() ? 'Type a name, phone number, street, invoice number or part.' : 'Type a job, street or part.'} Everything that matches shows here.</p>`;
+  const groups = findGroups();
+  if (!groups.length) return `<p class="empty">Nothing matches “${esc(q)}”. Check the spelling or try fewer words.</p><div class="acts">${isStaff() ? `<button class="btn" data-act="newcust">${ICON.plus}New Customer</button>` : ''}<button class="btn" data-act="newjob">${ICON.plus}New Job</button></div>`;
+  return groups.map(([k, label, list, row]) => {
+    const all = FIND_ALL[k] || list.length <= FIND_MAX + 1;
+    return `<div class="box findg"><h3>${label} <span class="hint">${list.length}</span></h3><div class="list">${(all ? list : list.slice(0, FIND_MAX)).map(row).join('')}</div>${all ? '' : `<p class="hint"><button class="link" data-act="findall" data-k="${k}">Show All ${list.length}</button></p>`}</div>`;
+  }).join('');
+}
+const findSheet = () => sheetHead('Search') + `<div class="sb">
+  <div class="search" style="margin:0">${ICON.search}<input id="findq" data-keep type="search" enterkeyhint="search" placeholder="${isStaff() ? 'Name, phone, address, invoice #' : 'Job, address or part'}" value="${esc(FINDQ)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search the whole app"></div>
+  <div id="findres">${findResults()}</div></div>`;
+/* Focus in the same tap that opened the sheet, so the iPhone keyboard comes up without a second tap. */
+function openFind() { FINDQ = ''; FIND_ALL = {}; openSheet(findSheet, { live: true, tag: 'find' }); const i = $('#findq'); if (i) i.focus({ preventScroll: true }); }
 
 /* ================= iPhone Contacts: vCard files both ways =================
    Customer to iPhone: a .vcf card the phone opens with Create New Contact.
@@ -3010,7 +3131,7 @@ async function prunePhotos() {
   try {
     const rows = []; let from = 0;
     for (;;) {
-      const { data, error } = await SB.client.from('docs').select('path,kind:data->>kind').like('col', 'jobs/%/photos').range(from, from + 999);
+      const { data, error } = await SB.client.from('docs').select('path,kind:data->>kind').like('col', 'jobs/%/photos').order('path').range(from, from + 999);
       if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
     }
     const sentCut = addDays(-PHOTO_KEEP_DAYS), doneCut = addDays(-PHOTO_DONE_DAYS), gone = new Set();
@@ -4143,43 +4264,50 @@ function vCalendar() {
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
 
 /* ================= on my way ================= */
-const OMW = { who: '', id: '', mins: 0, gps: false, busy: false, go: '', goAt: 0 };
+const OMW = { who: '', id: '', mins: 0, gps: false, busy: false, why: '', go: '', goAt: 0 };
 const omwArrive = mins => { const d = new Date(Date.now() + mins * 60000); d.setMinutes(Math.round(d.getMinutes() / 5) * 5, 0, 0); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
-/* Drive time from where the phone is to the job. Uses the phone's location and a free road-routing service;
-   if routing can't be reached it falls back to distance. Nothing is stored. */
+/* Drive time from where the phone is to the job, so the text and the customer's page can give an arrival time.
+   The customer only ever gets the time, never where the truck is. The phone's location is rounded to about a city block,
+   sent once to OpenStreetMap's free road-routing service, and not stored anywhere. If routing can't be reached, distance is used. */
+const OMW_ROUTERS = ['https://routing.openstreetmap.de/routed-car', 'https://router.project-osrm.org'];
 function omwEta(id) {
   const j = jobById(id); if (!j || !j.address || !navigator.geolocation || window.RP_NO_GEO) return;
-  OMW.busy = true;
-  const fail = () => { if (OMW.id === id) { OMW.busy = false; refreshSheet(); } };
+  OMW.busy = true; OMW.why = '';
+  const fail = why => { if (OMW.id === id && OMW.busy) { OMW.busy = false; OMW.why = why || ''; refreshSheet(); } };
   navigator.geolocation.getCurrentPosition(async pos => {
     try {
       let to = geoLook(j.address); for (let i = 0; i < 12 && to === undefined; i++) { await new Promise(r => setTimeout(r, 500)); to = geoLook(j.address); }
-      if (!Array.isArray(to)) return fail();
-      const la = pos.coords.latitude, lo = pos.coords.longitude; let secs = 0;
-      try {
-        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 5000);
-        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${lo},${la};${to[1]},${to[0]}?overview=false`, { signal: ac.signal }); clearTimeout(tm);
-        if (res.ok) { const d = await res.json(); secs = num(d && d.routes && d.routes[0] && d.routes[0].duration); }
-      } catch (e) { /* fall back to distance */ }
+      if (!Array.isArray(to)) return fail('addr');
+      const la = Math.round(pos.coords.latitude * 1000) / 1000, lo = Math.round(pos.coords.longitude * 1000) / 1000; let secs = 0;
+      for (const base of OMW_ROUTERS) {
+        if (secs || OMW.id !== id || !OMW.busy) break;
+        try {
+          const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 4000);
+          const res = await fetch(`${base}/route/v1/driving/${lo},${la};${to[1]},${to[0]}?overview=false`, { signal: ac.signal }); clearTimeout(tm);
+          if (res.ok) { const d = await res.json(); secs = num(d && d.routes && d.routes[0] && d.routes[0].duration); }
+        } catch (e) { /* try the next one, then fall back to distance */ }
+      }
       if (!secs) { const R = 3958.8, r = x => x * Math.PI / 180, a = Math.sin(r(to[0] - la) / 2) ** 2 + Math.cos(r(la)) * Math.cos(r(to[0])) * Math.sin(r(to[1] - lo) / 2) ** 2; secs = 2 * R * Math.asin(Math.sqrt(a)) * 1.3 / 30 * 3600; }
-      if (OMW.id !== id) return;
+      if (OMW.id !== id || !OMW.busy) return;   // closed, or a time was picked by hand while this was working
       OMW.mins = Math.min(180, Math.max(5, Math.ceil((secs / 60 + 2) / 5) * 5)); OMW.gps = true; OMW.busy = false; refreshSheet();
-    } catch (e) { fail(); }
-  }, fail, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+    } catch (e) { fail(''); }
+  }, err => fail(err && err.code === 1 ? 'denied' : 'nofix'), { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
 }
 function omwMsg(j) {
   const first = (j.customer || '').trim().split(/\s+/)[0], n = OMW.mins || 30;
   return `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I’m on my way${j.title ? ' for your appointment (' + j.title + ')' : ''} and should arrive around ${omwArrive(n)}, in about ${n === 60 ? 'an hour' : n + ' minutes'}.${portalLine(j)}`;
 }
 function omwSheet(id) {
-  const j0 = jobById(id); Object.assign(OMW, { who: (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '', id, mins: 0, gps: false, busy: false });
+  const j0 = jobById(id); Object.assign(OMW, { who: (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '', id, mins: 0, gps: false, busy: false, why: '' });
   openSheet(() => {
     const j = jobById(id); if (!j) return gone('Job');
     const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...crewNames()])], n = OMW.mins || 30;
     return sheetHead('On My Way') + `<div class="sb">
       ${names.length > 1 ? `<div class="f"><label for="omwwho">Who’s heading over</label><select id="omwwho" data-change="omwwho">${options(names.map(x => [x, x]), OMW.who)}</select></div>` : ''}
       <div class="box"><h3>Arrival</h3>
-        <p>${OMW.busy ? 'Checking how far away you are…' : OMW.gps ? `<b>About ${n === 60 ? 'an hour' : n + ' min'} away.</b> Arriving around ${esc(omwArrive(n))}, from your phone’s location.` : `<b>Arriving around ${esc(omwArrive(n))}.</b> ${j.address ? 'Allow location for a drive-time estimate, or pick a time.' : 'Pick a time.'}`}</p>
+        <p>${OMW.busy ? 'Checking how far away you are…' : OMW.gps ? `<b>About ${n === 60 ? 'an hour' : n + ' min'} away.</b> Arriving around ${esc(omwArrive(n))}, from your phone’s location.` : `<b>Arriving around ${esc(omwArrive(n))}.</b> ${!j.address ? 'Pick a time.' : OMW.why === 'denied' ? 'Location is turned off for this app, so pick a time. To turn it on: iPhone Settings, Privacy and Security, Location Services, Safari Websites, While Using.' : OMW.why === 'addr' ? 'Couldn’t find this address on the map, so pick a time.' : OMW.why === 'nofix' ? 'Couldn’t get your location just now, so pick a time.' : 'Pick a time, or use your location for the drive time.'}`}</p>
+        ${j.address && !OMW.busy && !OMW.gps && navigator.geolocation && OMW.why !== 'denied' ? `<p><button type="button" class="link" data-act="omwlocate" data-id="${esc(id)}">Use My Location</button></p>` : ''}
+        <p class="hint">The customer gets the arrival time only. Your location is never shared with them.</p>
         <div class="acts">${[15, 30, 45, 60].map(m => `<button type="button" class="chip" data-act="omwpick" data-n="${m}" aria-pressed="${n === m}">${m === 60 ? '1 hour' : m + ' min'}</button>`).join('')}</div></div>
       ${tel ? `<div class="box"><h3>Text to ${esc(j.customer || 'the customer')}</h3><p>${esc(omwMsg(j))}</p></div>
       <button type="button" class="btn p big wide" data-act="omwgo" data-id="${esc(id)}">${j.address ? 'Text Customer, Then Directions' : 'Text Customer'}</button>
@@ -4745,7 +4873,7 @@ function personSheet(id) {
     const mine = punches().filter(x => x.who === id && msOf(x.in) >= Math.min(st.month, per.from) - 31 * DAY_MS).sort((a, b) => msOf(b.in) - msOf(a.in));
     const days = new Map(); mine.forEach(x => { const k = dayOf(x.in); if (!days.has(k)) days.set(k, []); days.get(k).push(x); });
     const dur = x => workedMs(x, 0, Infinity) / 36e5;
-    return sheetHead(p.name) + `<div class="sb">
+    return sheetHead('<span data-no-tc>' + esc(p.name) + '</span>') + `<div class="sb">
       <div class="ch"><span class="pill ${p.status === 'removed' ? 'void' : 'cu'}">${esc(p.status === 'removed' ? 'Removed' : roleOf(p))}</span><span class="hint">${esc(noCard(p) ? 'Owners don’t keep a time card' : clockState(id))}</span></div>
       ${noCard(p) ? '' : `<div class="sum"><div><b>${fmtHM(h.day)}</b><span>Today</span></div><div><b>${fmtHM(h.week)}</b><span>This week</span></div><div><b>${fmtHM(pp.hrs)}</b><span>Pay period</span></div></div>
       ${isStaff() && pp.rate ? `<p class="hint">This pay period: ${fmtHM(pp.reg)} regular${pp.ot ? ` and ${fmtHM(pp.ot)} overtime` : ''} at ${usd(pp.rate)} an hour is <b>${usd(pp.gross)}</b>, paid ${esc(fmtDay(ymd(per.payday)))}.</p>` : ''}
@@ -4791,7 +4919,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -4952,7 +5080,7 @@ function setInv() {
       <p class="hint">Starts at 7% (Florida 6% plus Seminole County 1%). Check the current rate with your accountant, or set 0 to leave tax off.</p>
       <div class="two"><div class="f"><label for="cis">Invoice numbers start at INV-</label><input id="cis" type="number" inputmode="numeric" min="${NUM_MIN}" step="any" value="${esc(Math.max(NUM_MIN, num(c.invStart)))}"></div><div class="f"><label for="ces">Estimate numbers start at EST-</label><input id="ces" type="number" inputmode="numeric" min="${NUM_MIN}" step="any" value="${esc(Math.max(NUM_MIN, num(c.estStart)))}"></div></div>
       <p class="hint">Moving from another invoice app? Enter the next number after your last one there. Numbers never go below the highest one already used here, so there are no duplicates.</p>
-      <p class="hint">The next invoice will be #${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
+      <p class="hint">The next invoice will be ${esc(nextNum(false))}. Numbers go up by one and are never reused.</p>
     </div>
     <div class="box"><h3>Printed on invoices</h3>
       <div class="f"><label for="cih">Header layout</label><select id="cih">${options(Object.entries(INV_HEADS), invHeadStyle())}</select><span class="hint">How your logo, business info, customer and job sit at the top of invoices and estimates. Business info comes from Settings, Business.</span></div>
@@ -5150,9 +5278,11 @@ const A = {
   themepick: el => { try { localStorage.setItem('rp-theme', el.dataset.v); } catch (e) { /* ok */ } applyTheme(); refreshSheet(); },
   pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: () => isStaff() && priceBook(), sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
   close: closeSheet, back,
+  showmore: el => showMore(el),
+  find: () => openFind(), findall: el => { FIND_ALL[el.dataset.k] = true; const r = $('#findres'); if (r) r.innerHTML = findResults(); },
   customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
   delcust: el => {
-    const id = el.dataset.id, c = custById(id); if (!c) return;
+    const id = el.dataset.id, c = custById(id); if (!c || !isStaff()) return;
     const jobs = custJobs(c), billed = jobs.filter(j => invoicesOf(j.id).some(v => !isQuote(v) && v.status !== 'void'));
     if (billed.length) { toast(`${c.name} has ${plural(billed.length, 'job')} with invoices, so the customer stays. Void or delete those invoices first.`); return; }
     if (!sure(el, jobs.length ? `Tap again: deletes ${plural(jobs.length, 'job')} too` : 'Tap again to delete')) return;
@@ -5248,7 +5378,7 @@ const A = {
     $('#svmname').value = ''; $('#svmqty').value = '1'; $('#svmats').innerHTML = svcMatsHTML(); $('#svmname').focus();
   },
   svcdelmat: el => { SVC.mats = SVC.mats.filter(m => m.id !== el.dataset.m); $('#svmats').innerHTML = svcMatsHTML(); },
-  delsvc: el => { if (!sure(el, 'Tap again to delete')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
+  delsvc: el => { if (!isStaff() || !sure(el, 'Tap again to delete')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
   calmonth: el => { const d = num(el.dataset.d); UI.calMonth = d ? UI.calMonth + d : 0; UI.calDay = d ? '' : today(); render(); },
   jobview: el => { UI.jobView = el.dataset.k; saveUI(); render(); },
   gocalday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); go('calendar'); },
@@ -5258,6 +5388,7 @@ const A = {
   tomtext: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; if (!readOnly) { j.tomSent = today(); put('jobs', j); } location.href = `sms:${tel}?&body=${encodeURIComponent(tomMsg(j))}`; },
   checkintext: el => { const t = todos().find(x => x.id === el.dataset.id), j = t && jobById(t.jobId), tel = j && telHref(j.phone); if (!tel) return; location.href = `sms:${tel}?&body=${encodeURIComponent(checkinMsg(j))}`; },
   omwpick: el => { OMW.mins = num(el.dataset.n); OMW.gps = false; OMW.busy = false; refreshSheet(); },
+  omwlocate: el => { omwEta(el.dataset.id); refreshSheet(); },
   omwgo: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; OMW.go = j.address || ''; OMW.goAt = Date.now();
     if (!readOnly) { j.omwAt = new Date().toISOString(); j.omwEta = omwArrive(OMW.mins || 30); put('jobs', j); }   // the customer page shows "on the way"
     location.href = `sms:${tel}?&body=${encodeURIComponent(omwMsg(j))}`; },
@@ -5269,7 +5400,7 @@ const A = {
   },
   deltime: el => { const j = jobById(el.dataset.id); if (!j || !sure(el, '?')) return; j.time = (j.time || []).filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); },
   addflat: () => { const name = $('#flname').value.trim(), price = r2($('#flprice').value); if (!name) { $('#flname').focus(); return; } put('flat', { id: uid(), ts: Date.now(), name, price, note: $('#flnote').value.trim() }); ['flname', 'flprice', 'flnote'].forEach(k => { $('#' + k).value = ''; }); refreshSheet(); toast('Added to your flat rates.'); },
-  delflat: el => { if (!sure(el, '?')) return; drop('flat', el.dataset.id); refreshSheet(); },
+  delflat: el => { if (!isStaff() || !sure(el, '?')) return; drop('flat', el.dataset.id); refreshSheet(); },
   addopt: () => { readDraft(); if (DRAFT.options.length >= 4) return; DRAFT.options.push({ id: uid(), name: '', amount: '' }); paintOpts(); const i = $$('#vopts [data-k=name]').pop(); if (i) i.focus(); },
   delopt: el => { DRAFT.options = DRAFT.options.filter(o => o.id !== el.dataset.o); paintOpts(); },
   newequip: el => equipForm(null, el.dataset.id), equip: el => equipForm(el.dataset.id),
@@ -5397,7 +5528,7 @@ const A = {
   },
   docdl: el => { const d = docOf(el.dataset.doc); if (d) download(el, d.build, d.file); },
   docmore: el => { const d = docOf(el.dataset.doc); if (!d) return; if (!canSend()) return d.copy(); d.sent('shared'); sendFile(el, d.build, d.file, d.msg, d.subject); },
-  copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Quote copied.' : 'Invoice summary copied.'); },
+  copyinv: el => { const v = invById(el.dataset.id); if (v) copyText(invoiceText(v), isQuote(v) ? 'Estimate copied.' : 'Invoice summary copied.'); },
 
   cart: cartSheet,
   viewmode: el => { try { localStorage.setItem('rp-view', el.dataset.v === 'simple' ? 'simple' : 'detailed'); } catch (e) { /* ok */ } $$('[data-act=viewmode]').forEach(b => b.setAttribute('aria-pressed', b === el)); const h = $('#viewhint'); if (h) h.textContent = viewHint(); render(); toast(SIMPLE() ? 'Simple view on.' : 'Detailed view on.'); },
@@ -5766,6 +5897,7 @@ document.addEventListener('input', e => {
   else if (el.id === 'invq') { invQuery = el.value; $('#invlist').innerHTML = invList(); }
   else if (el.id === 'svcq') { svcQuery = el.value; $('#svclist').innerHTML = svcList(); }
   else if (el.id === 'custq') { custQuery = el.value; $('#custlist').innerHTML = custList(); }
+  else if (el.id === 'findq') { FINDQ = el.value; FIND_ALL = {}; const r = $('#findres'); if (r) r.innerHTML = findResults(); }
   else if (el.dataset.pkq) { const id = el.dataset.pkq; PK[id].query = el.value; document.getElementById('pkr-' + id).innerHTML = pkResults(id); }
   else if (el.dataset.pkv) PK[el.dataset.pkv][el.dataset.k] = el.value;
   else if (el.dataset.line) { const l = DRAFT.lines.find(x => x.id === el.dataset.line); if (!l) return; l[el.dataset.k] = num(el.value); $('[data-linetotal]', el.closest('.ln')).textContent = usd(num(l.qty) * num(l.price)); paintTotals(); }
@@ -5795,6 +5927,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) OPEN[k] = e.target.open; }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && STACK.length) back();
+  else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !STACK.length && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && !e.target.isContentEditable && $('.top [data-act=find]') && $('.top [data-act=find]').offsetParent) { e.preventDefault(); openFind(); }
   else if (e.key === 'Enter' && ['svtname', 'svthrs', 'svmname', 'svmqty'].includes(e.target.id)) { e.preventDefault(); const b = $(`[data-act=${e.target.id.startsWith('svt') ? 'svcaddtask' : 'svcaddmat'}]`); if (b) b.click(); }
   else if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('q') && e.target.closest('#svcform')) { e.preventDefault(); e.target.blur(); }
   else if (e.key === 'Enter' && e.target.id === 'taskname') { e.preventDefault(); const b = $('[data-act=addtask]'); if (b) b.click(); }
@@ -5821,13 +5954,22 @@ function supaDB(sb) {
   async function load(col) {
     const out = new Map(); let from = 0;
     for (;;) {
-      const { data, error } = await sb.from('docs').select('path,data').eq('col', col).range(from, from + 999);
+      const { data, error } = await sb.from('docs').select('path,data').eq('col', col).order('path').range(from, from + 999);
       if (error) throw err(error);
       data.forEach(r => out.set(r.path, r.data)); if (data.length < 1000) break; from += 1000;
     }
     cache.set(col, out); return out;
   }
-  const emit = col => (subs.get(col) || new Set()).forEach(f => f());
+  /* A single change shows at once. A burst (a restore, an import) refreshes each list at most four times a second,
+     so thousands of saves in a row don't each rebuild the whole list. */
+  const fired = new Map(), waiting = new Map();
+  const fire = col => { fired.set(col, Date.now()); (subs.get(col) || new Set()).forEach(f => f()); };
+  const emit = col => {
+    if (waiting.has(col)) return;
+    const gap = Date.now() - (fired.get(col) || 0);
+    if (gap >= 250) return fire(col);
+    waiting.set(col, setTimeout(() => { waiting.delete(col); fire(col); }, 250 - gap));
+  };
   sb.channel('docs-live').on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, ev => {
     const row = ev.new && ev.new.path ? ev.new : ev.old || {}, col = row.col || colOf(row.path || ''), m = cache.get(col);
     if (!m) return;
@@ -5848,7 +5990,7 @@ function supaDB(sb) {
         } };
     },
     collection(col) {
-      const list = () => [...(cache.get(col) || new Map()).entries()].filter(([p]) => colOf(p) === col).sort().map(([p, d]) => snapOf(p.split('/').pop(), d));
+      const list = () => [...(cache.get(col) || new Map()).entries()].filter(([p]) => colOf(p) === col).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).map(([p, d]) => snapOf(p.split('/').pop(), d));
       const pack = () => { const docs = list(); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: false, hasPendingWrites: false } }; };
       return {
         async get() { await load(col); return pack(); },
@@ -6209,7 +6351,7 @@ Object.assign(F, {
 /* ================= start-up ================= */
 function startLocal() {
   UNSUB.splice(0).forEach(off => { try { off(); } catch (e) { /* already closed */ } });
-  DB = null; PEND.clear(); mode = 'local'; loadSlow = false;
+  DB = null; PEND.clear(); PCOPY.clear(); TOUCHED.clear(); for (const k in COPIES) COPIES[k] = new Map(); mode = 'local'; loadSlow = false;
   S = loadLocal(); S.cfg = { ...DEF_CFG, ...(S.cfg || {}) };
   COLS.forEach(c => { if (!Array.isArray(S[c])) S[c] = []; });
   PORTAL_COLS.forEach(c => { S[c] = []; });
@@ -6238,12 +6380,12 @@ function startCloud(db) {
   };
   const failed = e => { SYNC_ERR = (e && (e.message || e.code)) || 'unknown error'; console.log('RP sync failed:', e); if (!entered) { clearTimeout(slow); startLocal(); } else { readOnly = true; cloudFresh = false; syncLabel(); toast('Lost the connection to your saved data. Reload to try again.'); } };
   COLS.forEach(c => UNSUB.push(db.collection(c).onSnapshot(snap => {
-    got[c] = snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }));
+    got[c] = snapDocs(c, snap);
     update(c, !snap.metadata.fromCache);
   }, failed)));
   /* Customer pages: loaded on the side, so a hiccup here never holds up the app. */
   PORTAL_COLS.forEach(c => UNSUB.push(db.collection(c).onSnapshot(snap => {
-    applySnap(c, snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id })));
+    applySnap(c, snapDocs(c, snap));
     portalSweep();
     if (entered && !UPD_T) UPD_T = setTimeout(() => { UPD_T = 0; refreshSheet(); }, 40);
   }, () => { /* the page's own setup may not be run yet */ })));
@@ -6253,7 +6395,7 @@ function startCloud(db) {
     update('meta', !snap.metadata.fromCache);
   }, failed));
   S.books = [];
-  if (!SB.client || isStaff()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }))); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
+  if (!SB.client || isStaff()) UNSUB.push(db.collection('books').onSnapshot(snap => { applySnap('books', snapDocs('books', snap)); if (mode === 'cloud') { render(); refreshSheet(); } }, e => console.log('RP books not loaded:', e)));
   if (SB.client && isStaff()) UNSUB.push(db.doc('meta/private').onSnapshot(snap => { PRIV_DOC = snap.exists ? clone(snap.data() || {}) : {}; if (!PEND.has('meta/settings')) { Object.assign(S.cfg, PRIV_DOC); render(); refreshSheet(); } }, () => {}));
   if (SB.client && isStaff()) UNSUB.push(db.doc('meta/team').onSnapshot(snap => { TEAM_DOC.list = snap.exists ? (snap.data().list || []) : []; if (!PEND.has('meta/settings')) { S.cfg.team = TEAM_DOC.list; render(); refreshSheet(); } }, () => {}));
 }
@@ -6345,7 +6487,7 @@ async function usageLoad() {
   try {
     const out = []; let from = 0;
     for (;;) {
-      const { data, error } = await SB.client.from('docs').select('path').like('col', 'jobs/%/photos').range(from, from + 999);
+      const { data, error } = await SB.client.from('docs').select('path').like('col', 'jobs/%/photos').order('path').range(from, from + 999);
       if (error) throw error;
       data.forEach(r => { const j = jobById(r.path.split('/')[1]); out.push({ ts: j ? recTs(j) : 0 }); });
       if (data.length < 1000) break; from += 1000;

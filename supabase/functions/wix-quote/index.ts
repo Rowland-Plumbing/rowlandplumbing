@@ -41,8 +41,8 @@ Deno.serve(async req => {
 
   const raw = await req.text();
   let body: unknown = {}; try { body = JSON.parse(raw); } catch { body = Object.fromEntries(new URLSearchParams(raw)); }
-  console.log('wix-quote payload:', raw.slice(0, 4000));   // shows in Supabase logs, to check the field names
   const list = pairs(body);
+  console.log('wix-quote fields:', list.map(([k]) => k).join(', ').slice(0, 1000));   // field names only, so no customer details sit in the logs
 
   const first = pick(list, k => k === 'firstname' || k === 'first'), last = pick(list, k => k === 'lastname' || k === 'last');
   const name = (pick(list, k => k === 'name' || k === 'fullname' || k === 'yourname' || k === 'contactname') || [first, last].filter(Boolean).join(' ')).slice(0, 80);
@@ -67,7 +67,7 @@ Deno.serve(async req => {
   const id = 'req' + crypto.randomUUID().replace(/-/g, '');
   const desc = note || 'Free quote request from the website.';
   const job = {
-    id, ts: Date.now(), title: 'Free quote request', customer: name || 'Website visitor', phone, email, city, zip: '', address: city,
+    id, ts: Date.now(), title: 'Free Quote Request', customer: name || 'Website visitor', phone, email, city, zip: '', address: city,
     desc, want: '', urgent, status: 'request', start: '', end: '', source: 'web', via: 'wix', unread: true,
     reqAt: new Date().toISOString().slice(0, 19) + 'Z', tasks: [], mats: [], crew: []
   };

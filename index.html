@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>RP Management</title>
 <meta name="description" content="RP Management: jobs, quotes, invoices, customers and truck inventory for Rowland Plumbing.">
@@ -250,6 +252,7 @@ button.row:hover{background:var(--panel2)}
 .when{font-family:var(--disp);font-weight:700;font-size:18px;color:var(--brand);width:72px;flex:none;line-height:1.15;white-space:nowrap}
 .when small{display:block;font-family:Inter,system-ui,sans-serif;font-weight:500;font-size:13px;color:var(--mute)}
 .empty{padding:22px 16px;color:var(--mute);text-align:center;font-size:14px}
+.morebtn{display:flex;align-items:baseline;justify-content:center;gap:8px;width:100%;min-height:48px;padding:14px;border:0;border-top:1px solid var(--line);background:none;color:var(--brand);font-weight:600;font-size:15px}.morebtn span{font-weight:400;font-size:13px;color:var(--mute)}.jobs>.morebtn{grid-column:1/-1;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
 .sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .sum div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .sum b{display:block;font-family:var(--disp);font-size:clamp(20px,6vw,25px);line-height:1.1;white-space:nowrap}
@@ -583,6 +586,7 @@ details.more>div{margin-top:8px}
   <div><div class="nm">RP Management</div><div class="sub">Rowland Plumbing</div></div>
   <div class="grow"></div>
   <div class="sync" id="sync" aria-live="polite"></div>
+  <button class="ib" data-act="find" aria-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
   <button class="ib cartbtn mobonly" data-act="cart" aria-label="Shopping cart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.3a1.5 1.5 0 0 0 1.5-1.1L21 7.5H6"/></svg><span class="badge" id="cartn" hidden></span></button>
   <button class="ib mobonly" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </header>
@@ -607,9 +611,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612111710"></script>
-<script src="catalog.js?v=202612111710"></script>
-<script src="content.js?v=202612111710"></script>
-<script src="app.js?v=202612111710"></script>
+<script src="assets.js?v=202612111800"></script>
+<script src="catalog.js?v=202612111800"></script>
+<script src="content.js?v=202612111800"></script>
+<script src="app.js?v=202612111800"></script>
 </body>
 </html>
