@@ -1,6 +1,6 @@
 'use strict';
-/* Rowland Plumbing customer page.
-   Opens from a private link: c.html#<key>. The key goes to three database functions (supabase/customer-page.sql) and
+/* Rowland Plumbing Customer Portal.
+   Opens from a private link: portal/#<key>. The key goes to three database functions (supabase/customer-page.sql) and
    nowhere else. They answer with a customer-safe copy of one job. This page only shows it: it has no sign-in, reads no
    tables, and can't change a job or an invoice. The two things it can send are the customer's choice about update texts
    and "I sent my payment", which a person at Rowland Plumbing then checks.
@@ -37,6 +37,7 @@ let X = {};                      // what the page has told us before: update tex
 let view = 'home', docId = '', openWay = '', err = '', busy = false, justPaid = null, lastBal = null;
 let flash = new Set(), seenTasks = null;
 const PH = { pn: -1, list: null, loading: false };
+let showTasks = false;   // the checklist stays folded until the customer asks for it
 
 /* ---------- talking to the database ---------- */
 async function call(fn, body) {
@@ -98,7 +99,7 @@ function stageNow() {
 }
 
 /* ---------- pieces ---------- */
-const top = () => '<div class="top"><img src="logo/rp-logo.svg" alt="Rowland Plumbing" width="203" height="52"></div>';
+const top = () => '<div class="top"><img src="../logo/rp-logo.svg" alt="Rowland Plumbing" width="203" height="52"><span>Customer Portal</span></div>';
 const back = (to, label) => `<button class="link" data-a="go" data-v="${to}">&lsaquo; ${label}</button>`;
 function stage() {
   const [cur, label, tone] = stageNow();
@@ -109,13 +110,12 @@ function stage() {
 function reach() {
   const b = P.biz || {}, t = tel(b.phone || PHONE), first = esc(P.tech || 'Us');
   const subj = encodeURIComponent(`${P.title || 'My job'} with ${b.name || 'Rowland Plumbing'}`);
-  return `<div class="two"><a class="btn sec" href="sms:${esc(t)}">${ICON.chat}Text ${first}</a>${b.email ? `<a class="btn sec" href="mailto:${esc(encodeURIComponent(b.email).replace(/%40/g, '@'))}?subject=${subj}">${ICON.mail}Email ${first}</a>` : `<a class="btn sec" href="tel:${esc(t)}">Call ${first}</a>`}</div>`;
+  return `<div><h2>Questions?</h2><div class="two"><a class="btn sec" href="sms:${esc(t)}">${ICON.chat}Text ${first}</a>${b.email ? `<a class="btn sec" href="mailto:${esc(encodeURIComponent(b.email).replace(/%40/g, '@'))}?subject=${subj}">${ICON.mail}Email ${first}</a>` : `<a class="btn sec" href="tel:${esc(t)}">Call ${first}</a>`}</div></div>`;
 }
-function notifyCard() {
-  if (X.notify || isDone() && paidUp()) return '';
-  return `<div class="card p tight"><div style="font-size:15px;font-weight:600">Want a text for big updates?</div>
-    <div class="sub" style="font-size:13px">We’ll text you when we arrive, when your invoice is ready and when the job is done. Never marketing.</div>
-    <div class="two"><button class="btn" style="min-height:46px;font-size:15px" data-a="notify" data-v="yes">Yes, Text Me</button><button class="btn sec" data-a="notify" data-v="no">No Thanks</button></div></div>`;
+function notifyLine() {   // optional, and out of the way
+  if (isDone() && paidUp()) return '';
+  if (!X.notify) return `<div class="opt"><span>Want a text for big updates? It’s optional.</span><span><button class="link" data-a="notify" data-v="yes">Yes, Text Me</button><button class="link mut" data-a="notify" data-v="no">No Thanks</button></span></div>`;
+  return `<div class="opt"><span>Update texts are ${X.notify === 'yes' ? 'on' : 'off'}.</span><button class="link" data-a="notify" data-v="${X.notify === 'yes' ? 'no' : 'yes'}">Turn ${X.notify === 'yes' ? 'Off' : 'On'}</button></div>`;
 }
 function moneyCard() {
   const bs = bills(); if (!bs.length) return '';
@@ -138,40 +138,32 @@ function jobLine() {
   return 'We’ll confirm a date with you soon.';
 }
 function jobCard() {
-  const n = (P.tasks || []).length, d = doneCount(), hasRep = P.rep || num(P.pn) > 0;
-  return `<div class="card p"><div class="row"><div class="lab">Your job</div>${isDone() ? '<div class="pill ok">Completed</div>' : started() ? '<div class="pill blue">In progress</div>' : ''}</div>
+  const tasks = P.tasks || [], n = tasks.length, d = doneCount(), next = tasks.findIndex(t => !t.d);
+  return `<div class="card"><div class="p"><div class="row"><div class="lab">Your job</div>${P.upd ? `<div class="sub" style="font-size:12px">Updated ${esc(when(P.upd))}</div>` : ''}</div>
     <div style="font-size:20px;font-weight:700;overflow-wrap:anywhere">${esc(P.title || 'Plumbing service')}</div><div class="sub">${jobLine()}</div>
-    ${n ? `<div><div class="row" style="font-size:13px;font-weight:600;margin-bottom:6px"><div>${d} of ${plural(n, 'task')} done</div><div style="color:var(--mut);font-weight:500">${P.upd ? 'Updated ' + esc(when(P.upd)) : ''}</div></div><div class="bar" role="img" aria-label="${d} of ${n} tasks done"><i style="width:${n ? d / n * 100 : 0}%"></i></div></div>` : ''}
-    ${hasRep ? `<button class="btn sec" data-a="go" data-v="report">${P.rep === 'done' ? 'Completion Report' : P.rep === 'prog' ? 'Progress Report' : 'Job Photos'}${num(P.pn) && P.rep ? ' with Photos' : ''}</button>` : ''}</div>`;
-}
-function checklist() {
-  const tasks = P.tasks || []; if (!tasks.length) return '';
-  const next = tasks.findIndex(t => !t.d);
-  return `<div><h2>Work checklist</h2><div class="card">${tasks.map((t, i) => `<div class="task${t.d ? '' : ' todo'}${flash.has(t.id) ? ' flash' : ''}"><div class="dot${t.d ? ' on' : ''}">${t.d ? CHECK : ''}</div>
+    ${n ? `<div class="bar" role="img" aria-label="${d} of ${n} tasks done"><i style="width:${d / n * 100}%"></i></div>
+    <button class="link more" data-a="tasks" aria-expanded="${showTasks}"><span>${d} of ${plural(n, 'task')} done</span><span>${showTasks ? 'Hide' : 'Show'} checklist</span></button>` : ''}</div>
+    ${n && showTasks ? `<div class="tasks">${tasks.map((t, i) => `<div class="task${t.d ? '' : ' todo'}${flash.has(t.id) ? ' flash' : ''}"><div class="dot${t.d ? ' on' : ''}">${t.d ? CHECK : ''}</div>
     <div style="flex:1;min-width:0"><b>${esc(t.n)}</b><span class="s">${t.d ? 'Done' + (t.at ? ' ' + esc(when(t.at)) : '') : i === next && started() && !isDone() ? 'Up next' : 'To do'}</span></div>
-    ${t.add && !t.d && sameDay(t.add) ? '<div class="tag">Added today</div>' : ''}</div>`).join('')}</div></div>`;
+    ${t.add && !t.d && sameDay(t.add) ? '<div class="tag">Added today</div>' : ''}</div>`).join('')}</div>` : ''}</div>`;
 }
 const rowsHTML = d => (d.rows || []).map(r => `<div class="ln"><span>${esc(r[0])}${r[1] ? `<small>${esc(r[1])}${r[2] ? ' at ' + esc(r[2]) : ''}</small>` : ''}</span><span>${esc(r[3])}</span></div>`).join('');
-function paperwork() {
-  const es = ests(), bs = bills(), docs = P.docs || [];
-  if (!docs.length) return '';
-  if (!bs.length && es.length === 1) { const d = es[0];
-    return `<div><h2>Your estimate</h2><div class="card p tight"><div class="row"><div style="font-size:15px;font-weight:600">${esc(d.num || 'Estimate')}</div>${d.chg ? `<div class="pill warn">Updated ${esc(when(d.chg))}</div>` : ''}</div>
-      <div class="rule">${rowsHTML(d)}</div><div class="rule" style="gap:4px"><div class="ln b"><span>Estimated total</span><span>${usd(d.total)}</span></div>${d.was && d.chg ? `<div class="sub" style="font-size:13px">Was ${usd(d.was)} before the update</div>` : ''}</div>
-      <button class="btn sec" data-a="doc" data-id="${esc(d.id)}">View Estimate</button></div></div>`; }
-  const state = d => d.q ? 'Estimate' : num(d.bal) <= 0.004 ? 'Paid' : num(d.paid) > 0.004 ? 'Partly paid' : 'Unpaid';
-  return `<div><h2>Invoices and estimates</h2><div class="card">${docs.slice().reverse().map(d => `<button class="li" data-a="doc" data-id="${esc(d.id)}"><span><b>${esc(d.num || (d.q ? 'Estimate' : 'Invoice'))}</b><small>${esc(fmtDay(d.date))} &nbsp;|&nbsp; ${state(d)}</small></span><span class="amt">${usd(d.total)}</span></button>`).join('')}</div></div>`;
+function paperwork() {   // one plain list: estimates, invoices and the report
+  const docs = P.docs || [], hasRep = P.rep || num(P.pn) > 0;
+  if (!docs.length && !hasRep) return '';
+  const state = d => d.q ? (d.chg ? 'Updated ' + when(d.chg) : 'Estimate') : num(d.bal) <= 0.004 ? 'Paid' : num(d.paid) > 0.004 ? 'Partly paid' : 'Unpaid';
+  const rep = P.rep === 'done' ? 'Completion Report' : P.rep === 'prog' ? 'Progress Report' : 'Job Photos';
+  return `<div><h2>Your documents</h2><div class="card">${docs.slice().reverse().map(d => `<button class="li" data-a="doc" data-id="${esc(d.id)}"><span><b>${d.q ? 'Estimate' : 'Invoice'}${d.num ? ' ' + esc(d.num) : ''}</b><small>${esc(fmtDay(d.date))} &nbsp;|&nbsp; ${esc(state(d))}</small></span><span class="amt">${usd(d.total)}</span></button>`).join('')}
+    ${hasRep ? `<button class="li" data-a="go" data-v="report"><span><b>${rep}${num(P.pn) && P.rep ? ' with Photos' : ''}</b><small>${num(P.pn) ? plural(num(P.pn), 'photo') : 'What was done on your job'}</small></span><span class="amt" style="color:var(--mut)">&rsaquo;</span></button>` : ''}</div></div>`;
 }
 function footer() {
-  const b = P.biz || {}, closes = X.closeAt && !isNaN(new Date(X.closeAt)) ? new Date(X.closeAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-  return `<div class="fine">This page updates by itself as work is completed. It is view only, so nothing here can be changed from this link. It shows only this job${closes ? `, and it closes ${esc(closes)}. Download anything you want to keep before then` : ' and closes 24 hours after the job is completed and paid'}. Questions? Call or text ${esc(nicePhone(b.phone || PHONE))}.${X.notify ? ` Update texts: ${X.notify === 'yes' ? 'on' : 'off'}. <button class="link" style="min-height:0;font-size:12px;display:inline" data-a="notify" data-v="${X.notify === 'yes' ? 'no' : 'yes'}">Turn ${X.notify === 'yes' ? 'off' : 'on'}</button>` : ''}</div>`;
+  const closes = X.closeAt && !isNaN(new Date(X.closeAt)) ? new Date(X.closeAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  return `<div class="fine">This page is view only and updates by itself.${closes ? ` It closes ${esc(closes)}, so download anything you want to keep.` : ''}</div>`;
 }
 
 /* ---------- screens ---------- */
 function home() {
-  return top() + stage() + `<div class="pad"><h1>Hello${P.name ? ', ' + esc(P.name) : ''}</h1>${reach()}${notifyCard()}${moneyCard()}${jobCard()}${checklist()}${paperwork()}
-    ${!bills().length ? `<div class="card p tight"><div style="font-size:15px;font-weight:600">Payment</div><div class="sub" style="font-size:13px">Nothing is due yet. When your invoice is ready, a Make a Payment button appears here.</div><div class="btn off" aria-disabled="true">Payment opens with your invoice</div></div>` : ''}
-    ${footer()}</div>`;
+  return top() + stage() + `<div class="pad"><h1>Hello${P.name ? ', ' + esc(P.name) : ''}</h1>${moneyCard()}${jobCard()}${paperwork()}${reach()}${notifyLine()}${footer()}</div>`;
 }
 function docView() {
   const d = (P.docs || []).find(x => x.id === docId); if (!d) { view = 'home'; return home(); }
@@ -255,13 +247,13 @@ let LOGO = null;
 function script(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function logoData() {
   if (LOGO !== null) return LOGO;
-  try { const b = await (await fetch('logo/rp-logo.png')).blob(); LOGO = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }); } catch (e) { LOGO = ''; }
+  try { const b = await (await fetch('../logo/rp-logo.png')).blob(); LOGO = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); }); } catch (e) { LOGO = ''; }
   return LOGO;
 }
 async function pdf(kind) {
   toast('Making your PDF…');
   try {
-    if (!window.jspdf) await script('jspdf.umd.min.js');
+    if (!window.jspdf) await script('../jspdf.umd.min.js');
     if (kind === 'report' && P.photos && !PH.list) await photos();
     const logo = await logoData(), b = P.biz || {}, doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter' });
     const W = 612, H = 792, M = 48, NAVY = [29, 65, 125], INK = [20, 33, 58], MUT = [74, 86, 112];
@@ -319,6 +311,7 @@ document.addEventListener('click', async e => {
   else if (a === 'doc') { docId = el.dataset.id; go('doc'); }
   else if (a === 'pay') { docId = el.dataset.id; go('pay'); }
   else if (a === 'way') { openWay = openWay === el.dataset.k ? '' : el.dataset.k; draw(true); }
+  else if (a === 'tasks') { showTasks = !showTasks; draw(true); }
   else if (a === 'retry') { err = ''; $('#app').innerHTML = top() + '<div class="msg"><div class="sub">Loading your job…</div></div>'; load(); }
   else if (a === 'pdf') pdf(el.dataset.k);
   else if (a === 'copy') { const t = el.dataset.t; try { await navigator.clipboard.writeText(t); toast('Copied ' + t); } catch (x) { toast('Press and hold the name to copy it.'); } }

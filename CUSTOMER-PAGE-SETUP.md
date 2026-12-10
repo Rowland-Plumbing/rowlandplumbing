@@ -1,18 +1,18 @@
-# Customer page setup
+# Customer Portal setup
 
-The customer page is a private, view-only web page for one job. The customer opens it from a link you text or email and sees live progress, the task checklist, the estimate and invoice, ways to pay and the reports.
+The Customer Portal is optional. Customers still get their invoice and ways to pay the usual way; the portal is there for anyone who wants a closer look. It is a private, view-only web page for one job. The customer opens it from a link you text or email and sees live progress, the task checklist, the estimate and invoice, ways to pay and the reports.
 
 ## One-time setup (about 2 minutes)
 
 1. Open [Supabase](https://supabase.com/dashboard/project/nocsbsddrpklglxpuqjc/sql/new), SQL Editor, New query.
 2. Open [supabase/customer-page.sql](supabase/customer-page.sql), copy all of it, paste it in and click **Run**. It is safe to run more than once.
-3. In the app, open **Settings, Customer Pages**. Under "Wrong links tried" it should show numbers, not "One step left".
+3. In the app, open **Settings, Customer Portal**. Under "Wrong links tried" it should show numbers, not "One step left".
 
 No keys or passwords are needed, and no Edge Function changes.
 
 ## Using it
 
-- Open a job. In the **Customer page** box tap **Create and Send Link**, then **Text** or **Email**.
+- Open a job. In the **Customer Portal** box tap **Create and Send Link**, then **Text** or **Email**.
 - From then on the page follows the job by itself: tasks checked off, tasks added, estimate changes, the invoice, photos and payments. Owner, Admin and Crew changes all show up.
 - **I've Arrived** marks the arrival on the page and offers a ready-made text.
 - Invoice, estimate and report messages sent from the app include the link automatically.
@@ -20,8 +20,8 @@ No keys or passwords are needed, and no Edge Function changes.
 
 ## Turning a link off
 
-- **One job:** open the job, Customer page box, **Turn Off Link** (Owner or Admin). The old link can never work again. **Replace Link** makes a new one and kills the old one in the same step.
-- **Everything at once:** Settings, Customer Pages, untick "Customer pages are on" (Owner). Every link shows "please call us" until you turn it back on.
+- **One job:** open the job, Customer Portal box, **Turn Off Link** (Owner or Admin). The old link can never work again. **Replace Link** makes a new one and kills the old one in the same step.
+- **Everything at once:** Settings, Customer Portal, untick "Customer Portal is on" (Owner). Every link shows "please call us" until you turn it back on.
 
 ## What keeps it safe
 
@@ -34,6 +34,6 @@ No keys or passwords are needed, and no Edge Function changes.
 
 ## Files
 
-- `c.html`, `c.js`: the customer page.
+- `portal/index.html`, `portal/portal.js`: the Customer Portal the customer sees, at `app.rowlandplumbing.com/portal/`.
 - `supabase/customer-page.sql`: the database functions and rules.
 - `app.js`, section "customer page": the Customer page box, sending, and the customer-safe copy (`portalSnap`).

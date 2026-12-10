@@ -2781,7 +2781,7 @@ async function onPhotoPick(el) {
     try { const img = kind === 'receipt' ? await shrinkPhoto(f) : await shrinkPhoto(f, 960, 95000); if (kind === 'receipt') RC[jobId] = img; else addPhoto(jobId, kind, img); good++; } catch (e) { bad++; }
   }
   refreshSheet();
-  if (!bad && kind === 'after' && portalNudge(jobById(jobId), 'photos', `Added ${plural(good, 'photo')}. They show on the customer page.`)) return;
+  if (!bad && kind === 'after' && portalNudge(jobById(jobId), 'photos', `Added ${plural(good, 'photo')}. They show in the Customer Portal.`)) return;
   toast(bad ? `Couldn’t read ${plural(bad, 'photo')}. Try a JPG or PNG.` : kind === 'receipt' ? 'Receipt photo attached. Enter the total and tap Add receipt.' : `Added ${plural(good, 'photo')}.`);
 }
 const photoBtn = (jobId, kind, label, multi) => `<label class="btn sm">${ICON.plus}${label}<input type="file" accept="image/*"${multi ? ' multiple' : ''} hidden data-photo="${kind}" data-id="${esc(jobId)}"></label>`;
@@ -3943,7 +3943,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ================= customer page =================
-   A private, view-only web page for one job (c.html#<key>): live status, the task checklist, the estimate and invoice,
+   The Customer Portal: a private, view-only web page for one job (portal/#<key>): live status, the task checklist, the estimate and invoice,
    ways to pay and the reports. The customer can look and pay. They can change nothing.
 
    How it stays safe:
@@ -3959,7 +3959,7 @@ const portalAny = jobId => (S.portal || []).find(p => p.id === jobId);
 const portalOf = jobId => { const p = portalAny(jobId); return p && p.k && !p.off ? p : null; };
 const portalX = jobId => (S.portalx || []).find(p => p.id === jobId) || {};
 const portalCan = () => !!(SB.client && mode === 'cloud' && !readOnly);
-const portalUrl = p => new URL('c.html', location.href.split(/[?#]/)[0]).href + '#' + p.k;
+const portalUrl = p => new URL('portal/', location.href.split(/[?#]/)[0]).href + '#' + p.k;
 /* 32 random bytes from the phone's secure generator, as 43 letters, digits, - and _. Far too many to guess. */
 function portalKey() { const b = new Uint8Array(32); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 const firstWord = s => String(s || '').trim().split(/\s+/)[0] || '';
@@ -4053,15 +4053,15 @@ function portalOff(jobId) {
   if ((S.portalx || []).some(x => x.id === jobId)) drop('portalx', jobId);
 }
 /* The line added to texts and emails the app already sends, so the customer always has the link at hand. */
-const portalLine = j => { const p = j && !S.cfg.portalOff && portalOf(j.id); return p ? `\n\nFollow your job, see your paperwork and pay online on your private page:\n${portalUrl(p)}` : ''; };
+const portalLine = j => { const p = j && !S.cfg.portalOff && portalOf(j.id); return p ? `\n\nOptional: you can also follow your job, see your paperwork and pay online in your Customer Portal:\n${portalUrl(p)}` : ''; };
 
 const PORTAL_MSG = {
-  link: ['Send the link', (j, f, co, u) => `Hi${f}, this is ${co}. Here is your private page for ${j.title || 'your job'}. It shows live progress, your estimate and invoice, and ways to pay:\n${u}`],
-  arrived: ['Arrived', (j, f, co, u, tech) => `Hi${f}, ${tech || 'your plumber'} with ${co} has arrived and is getting started. You can follow along here:\n${u}`],
-  update: ['Progress update', (j, f, co, u) => `Hi${f}, this is ${co}. There’s a new update on ${j.title || 'your job'}. See it here:\n${u}`],
-  photos: ['New photos', (j, f, co, u) => `Hi${f}, this is ${co}. We added photos of the work on ${j.title || 'your job'}. See them here:\n${u}`],
-  invoice: ['Invoice ready', (j, f, co, u) => `Hi${f}, this is ${co}. Your invoice for ${j.title || 'your job'} is ready. You can view it and pay here:\n${u}`],
-  done: ['Job complete', (j, f, co, u) => `Hi${f}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Your report and invoice are here:\n${u}\n\nThank you!`]
+  link: ['Send the link', (j, f, co, u) => `Hi${f}, this is ${co}. If you’d like to follow along, here is your Customer Portal for ${j.title || 'your job'}. It shows live progress, your estimate and invoice, and ways to pay. It’s optional, and we’ll still send your invoice the usual way:\n${u}`],
+  arrived: ['Arrived', (j, f, co, u, tech) => `Hi${f}, ${tech || 'your plumber'} with ${co} has arrived and is getting started. You can follow along in your Customer Portal:\n${u}`],
+  update: ['Progress update', (j, f, co, u) => `Hi${f}, this is ${co}. There’s a new update on ${j.title || 'your job'}. See it in your Customer Portal:\n${u}`],
+  photos: ['New photos', (j, f, co, u) => `Hi${f}, this is ${co}. We added photos of the work on ${j.title || 'your job'}. See them in your Customer Portal:\n${u}`],
+  invoice: ['Invoice ready', (j, f, co, u) => `Hi${f}, this is ${co}. Your invoice for ${j.title || 'your job'} is ready. You can view it and pay in your Customer Portal:\n${u}`],
+  done: ['Job complete', (j, f, co, u) => `Hi${f}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Your report and invoice are in your Customer Portal:\n${u}\n\nThank you!`]
 };
 function portalMsg(j, why) {
   const p = portalOf(j.id), f = firstWord(j.customer);
@@ -4071,18 +4071,18 @@ function portalMsg(j, why) {
 function portalBox(j) {
   if (!SB.client || j.status === 'cancelled') return '';
   const id = esc(j.id), p = portalAny(j.id), live = portalOf(j.id), x = portalX(j.id), staff = isStaff();
-  if (S.cfg.portalOff) return staff ? `<div class="box"><h3>Customer page</h3><p class="hint">Customer pages are turned off for everyone.${isOwner() ? ' <button class="link" data-act="portalset">Open the setting</button>' : ''}</p></div>` : '';
+  if (S.cfg.portalOff) return staff ? `<div class="box"><h3>Customer Portal</h3><p class="hint">The Customer Portal is turned off for everyone.${isOwner() ? ' <button class="link" data-act="portalset">Open the setting</button>' : ''}</p></div>` : '';
   if (!live) {
     if (!staff) return '';
-    return `<div class="box"><h3>Customer page ${p && p.off ? '<span class="pill">Turned off</span>' : ''}</h3>
+    return `<div class="box"><h3>Customer Portal ${p && p.off ? '<span class="pill">Turned off</span>' : ''}</h3>
       <p class="hint">${p && p.off ? `The link was turned off${p.offOn ? ' ' + esc(fmtDay(p.offOn)) : ''}${p.offBy ? ' by ' + esc(p.offBy) : ''}. It can never be used again. A new link gets a new address.`
-        : 'A private, view-only page for this customer: live progress, the task checklist, the estimate and invoice, ways to pay and the reports. It closes by itself 24 hours after the job is completed and paid.'}</p>
+        : 'Optional. A private, view-only page for this customer: live progress, the task checklist, the estimate and invoice, ways to pay and the reports. It closes by itself 24 hours after the job is completed and paid.'}</p>
       <div class="acts"><button class="btn p" data-act="portalnew" data-id="${id}">${p && p.off ? 'Make a New Link' : 'Create and Send Link'}</button></div></div>`;
   }
   const said = x.said, closes = x.closeAt && Date.parse(x.closeAt) > Date.now() ? whenTxt(x.closeAt) : '';
   const seen = num(x.views) ? `Opened ${plural(num(x.views), 'time')}, last ${esc(whenTxt(x.seen))}` : live.sent ? 'Sent, not opened yet' : 'Not sent yet';
   const pref = x.notify === 'yes' ? '<span class="pill paid">Wants update texts</span>' : x.notify === 'no' ? '<span class="pill">No update texts</span>' : '';
-  return `<div class="box"><h3>Customer page <span class="pill paid">Live</span> ${pref}</h3>
+  return `<div class="box"><h3>Customer Portal <span class="pill paid">Live</span> ${pref}</h3>
     <p class="hint">${seen}.${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself as tasks, photos, the estimate and the invoice change.</p>
     ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
       <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
@@ -4094,10 +4094,10 @@ function portalBox(j) {
 function portalSheet(jobId, why) {
   PORTAL.why = PORTAL_MSG[why] ? why : 'link';
   openSheet(() => {
-    const j = jobById(jobId), p = j && portalOf(jobId); if (!p) return gone('Customer page');
+    const j = jobById(jobId), p = j && portalOf(jobId); if (!p) return gone('Customer Portal');
     const c = custOfJob(j), tel = telHref(c.phone), x = portalX(jobId), msg = portalMsg(j, PORTAL.why), id = esc(jobId);
-    const subj = `${S.cfg.company || 'Rowland Plumbing'}: your job page${j.title ? ', ' + j.title : ''}`;
-    return sheetHead('Customer Page') + `<div class="sb">
+    const subj = `${S.cfg.company || 'Rowland Plumbing'} Customer Portal${j.title ? ': ' + j.title : ''}`;
+    return sheetHead('Customer Portal') + `<div class="sb">
       ${x.notify === 'no' && PORTAL.why !== 'link' ? `<div class="notice">${esc(c.first || 'This customer')} asked not to get update texts. Send one only if they need it.</div>` : ''}
       <div class="f"><label>What to send</label><div class="acts">${Object.entries(PORTAL_MSG).map(([k, [label]]) => `<button type="button" class="chip" data-act="portalwhy" data-k="${k}" aria-pressed="${PORTAL.why === k}">${label}</button>`).join('')}</div></div>
       <div class="box"><h3>Message to ${esc(j.customer || 'the customer')}</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(msg)}</p></div>
@@ -4124,18 +4124,18 @@ async function portalHealth() {
   const h = PORTAL.health;
   if (h && num(h.hour) > 20 && isStaff()) {
     const id = 'portalguess-' + today();
-    if (!todos().some(t => t.id === id)) { put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', who: 'owner', whoName: nameFor('owner') || 'Owner', done: false, kind: 'task', title: 'Customer pages: many wrong links tried', due: today(), remind: '', place: '', cart: false,
-      note: `${h.hour} wrong customer-page links were tried in the last hour. The database slows guessing down by itself and no page was opened by a wrong link. If it keeps up, turn customer pages off in Settings, Customer Pages, and call for help.` }); notifyPush({ kind: 'task', id }); }
+    if (!todos().some(t => t.id === id)) { put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', who: 'owner', whoName: nameFor('owner') || 'Owner', done: false, kind: 'task', title: 'Customer Portal: many wrong links tried', due: today(), remind: '', place: '', cart: false,
+      note: `${h.hour} wrong customer-page links were tried in the last hour. The database slows guessing down by itself and no page was opened by a wrong link. If it keeps up, turn the Customer Portal off in Settings, Customer Portal, and call for help.` }); notifyPush({ kind: 'task', id }); }
   }
 }
 function portalSet() {
   PORTAL.health = null; setTimeout(portalHealth, 0);
   openSheet(() => {
     const on = !S.cfg.portalOff, live = (S.portal || []).filter(p => p.k && !p.off), h = PORTAL.health;
-    return sheetHead('Customer Pages') + `<div class="sb">
-      <div class="box"><h3>Customer pages ${on ? '<span class="pill paid">On</span>' : '<span class="pill overdue">Off</span>'}</h3>
+    return sheetHead('Customer Portal') + `<div class="sb">
+      <div class="box"><h3>Customer Portal ${on ? '<span class="pill paid">On</span>' : '<span class="pill overdue">Off</span>'}</h3>
         <p class="hint">Each job can have a private, view-only page for its customer. This switch is the emergency stop: off closes every customer page at once, and each one shows “please call us” instead. The app itself keeps working as usual.</p>
-        <label class="pon"><input type="checkbox" data-change="portalonoff"${on ? ' checked' : ''}> Customer pages are on</label></div>
+        <label class="pon"><input type="checkbox" data-change="portalonoff"${on ? ' checked' : ''}> Customer Portal is on</label></div>
       <div class="box"><h3>Open links <span class="hint">${live.length}</span></h3>
         ${live.length ? `<div class="list">${live.map(p => { const j = jobById(p.id) || {}, x = portalX(p.id); return `<button class="row" data-act="job" data-id="${esc(p.id)}"><span class="grow"><span class="t">${esc(j.customer || p.name || 'Customer')}</span><span class="s">${esc([j.title, num(x.views) ? 'opened ' + plural(num(x.views), 'time') : 'not opened yet'].filter(Boolean).join(' · '))}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div><p class="hint">Open a job to turn off or replace its link.</p>` : '<p class="hint">No customer pages are open right now.</p>'}</div>
       <div class="box"><h3>Wrong links tried</h3>
@@ -4549,7 +4549,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-10', ['Customer page: a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'I’ve Arrived button, with a ready-made text to the customer', 'Customers can choose update texts and tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for all customer pages', 'Links close 24 hours after the job is completed and paid']],
+  ['2026-12-10', ['Backup files are now named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date', 'Customer Portal (optional): a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'I’ve Arrived button, with a ready-made text to the customer', 'Customers can choose update texts and tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for the whole Customer Portal', 'Links close 24 hours after the job is completed and paid']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
@@ -4618,7 +4618,7 @@ function settings() {
       ${setRow('setinv', '🧾', 'Invoices and Estimates', 'Labor rate, tax, numbers, terms')}
       ${isIOS() && isStaff() ? setRow('sendscset', '📎', 'One-Tap PDF', `Email ${useSendSc() ? 'on' : 'off'} · Text ${useTextSc() ? 'on' : 'off'} for this iPhone`) : ''}
       ${setRow('ways', '💳', 'Ways to Pay', 'Card, Zelle, Venmo, check and cash')}
-      ${SB.client ? setRow('portalset', '🔗', 'Customer Pages', (S.cfg.portalOff ? 'Off for everyone' : 'On') + ' · ' + plural((S.portal || []).filter(x => x.k && !x.off).length, 'open link')) : ''}
+      ${SB.client ? setRow('portalset', '🔗', 'Customer Portal', (S.cfg.portalOff ? 'Off for everyone' : 'On') + ' · ' + plural((S.portal || []).filter(x => x.k && !x.off).length, 'open link')) : ''}
       ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
     </div>
     <div class="list" style="margin-top:12px">
@@ -4786,7 +4786,7 @@ function backupSheet() {
     <div class="box"><h3>Where to save it</h3><ol class="steps">
       <li>One time: open the <b>Files</b> app, tap <b>iCloud Drive</b>, then the <b>⋯</b> button, then <b>New Folder</b>. Name it <b>${BACKUP_FOLDER}</b>.</li>
       <li>Each month: tap Download Backup above. When iPhone asks, save it into <b>${BACKUP_FOLDER}</b>. On a computer, move it there from Downloads.</li>
-      <li>Keep every file. Each name has its date, like RP-Management-backup-${today()}.json.</li></ol></div>
+      <li>Keep every file. Each name has its date, like ${today()}_RPM Data Export.json, so they sort by date in one folder.</li></ol></div>
     ${isOwner() ? '<p class="hint">To restore a backup: Settings, then Data.</p>' : ''}
   </div>`, { live: true, tag: 'backup' });
 }
@@ -4962,9 +4962,9 @@ const A = {
   },
   imppicker: async () => { try { const got = await navigator.contacts.select(PICK_PROPS, { multiple: true }); impLoad(got.map(g => { const a = (g.address || [])[0] || {}; return { name: (g.name || [])[0] || '', phone: fmtPhone((g.tel || [])[0] || '') || (g.tel || [])[0] || '', email: (g.email || [])[0] || '', address: [(a.addressLine || []).join(' '), a.city, [a.region, a.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '), notes: '' }; }).filter(c => c.name)); } catch (e) { /* closed */ } },
   impgo: () => { if (!isStaff()) return; let n = 0; const had = IMP.list.map(c => !!custDupe(c)), names = new Set(S.customers.map(c => nameKey(c.name))); [...IMP.pick].sort((a, b) => a - b).forEach(i => { const c = IMP.list[i]; if (!c || had[i] || names.has(nameKey(c.name))) return; names.add(nameKey(c.name)); put('customers', { id: uid(), ts: Date.now(), ...c }); n++; }); IMP.list = []; IMP.pick = new Set(); back(); render(); toast(n ? `${plural(n, 'customer')} added.` : 'Those were already customers.'); },
-  backup: async el => { if (await download(el, async () => backupBlob(), `RP-Management-backup-${today()}.json`)) { backupDone(); refreshSheet(); toast(`Backup saved. Keep it in the ${BACKUP_FOLDER} folder.`); } },
+  backup: async el => { if (await download(el, async () => backupBlob(), `${today()}_RPM Data Export.json`)) { backupDone(); refreshSheet(); toast(`Backup saved. Keep it in the ${BACKUP_FOLDER} folder.`); } },
   backupset: () => isStaff() && backupSheet(),
-  archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `RP-Management-archive-before-${archCutoff()}.zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
+  archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `${today()}_RPM Archive (jobs before ${archCutoff()}).zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
   archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
   restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportGate(el.dataset.id),
@@ -5578,7 +5578,7 @@ async function supaAuth(mode, email, pass, name) {
 /* Customer page */
 Object.assign(A, {
   portalset: () => isOwner() && portalSet(),
-  portalnew: async el => { if (!isStaff()) return; if (!portalCan()) return toast('Customer pages need the website version, signed in and online.');
+  portalnew: async el => { if (!isStaff()) return; if (!portalCan()) return toast('The Customer Portal needs the website version, signed in and online.');
     const id = el.dataset.id; if (!PORTAL.health || PORTAL.health.err) await portalHealth();   // make sure the database piece is installed before handing out a link
     if (PORTAL.health && PORTAL.health.err === 'setup') return toast('One step left: run supabase/customer-page.sql in Supabase. See CUSTOMER-PAGE-SETUP.md.');
     const p = portalNew(id); if (p) { refreshSheet(); portalSheet(id, 'link'); } },
@@ -5590,11 +5590,11 @@ Object.assign(A, {
   portalmail: el => { const j = jobById(el.dataset.id), to = j && custOfJob(j).email; if (!to || !portalOf(j.id)) return; const msg = portalMsg(j, PORTAL.why); portalSent(j.id); location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(el.dataset.s || '')}&body=${encodeURIComponent(msg)}`; },
   portalcopy: el => { const p = portalOf(el.dataset.id); if (p) copyText(portalUrl(p), 'Link copied.'); },
   portalarrive: el => { const j = jobById(el.dataset.id); if (!j) return; j.arrivedAt = new Date().toISOString(); put('jobs', j); refreshSheet();
-    if (portalOf(j.id) && portalX(j.id).notify !== 'no' && telHref(custOfJob(j).phone)) portalSheet(j.id, 'arrived'); else toast('Marked as arrived. The customer page shows it.'); },
+    if (portalOf(j.id) && portalX(j.id).notify !== 'no' && telHref(custOfJob(j).phone)) portalSheet(j.id, 'arrived'); else toast('Marked as arrived. The Customer Portal shows it.'); },
   portalunarrive: el => { const j = jobById(el.dataset.id); if (!j) return; delete j.arrivedAt; put('jobs', j); refreshSheet(); },
   portalsaidx: el => { if (!isStaff() || !sure(el, 'Tap again to clear')) return; portalSaidClear(el.dataset.id); refreshSheet(); toast('Cleared. Their page shows the balance as due again.'); }
 });
-Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff = !el.checked; putCfg(); refreshSheet(); toast(el.checked ? 'Customer pages are on.' : 'Customer pages are off. Every link now shows “please call us”.'); } });
+Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff = !el.checked; putCfg(); refreshSheet(); toast(el.checked ? 'The Customer Portal is on.' : 'The Customer Portal is off. Every link now shows “please call us”.'); } });
 ['portalnew', 'portalrenew', 'portaloff', 'portalarrive', 'portalunarrive', 'portalsaidx'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
 Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),

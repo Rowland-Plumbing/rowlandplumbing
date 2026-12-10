@@ -1,8 +1,8 @@
--- RP Management: the customer page (Dec 2026).
+-- RP Management: the Customer Portal (Dec 2026).
 -- Paste into Supabase, SQL Editor, New query, then Run. Safe to run more than once.
 --
 -- What it does
---   A customer opens a private link (app.rowlandplumbing.com/c.html#<long random key>) and sees one job:
+--   A customer opens a private link (app.rowlandplumbing.com/portal/#<long random key>) and sees one job:
 --   its status, task checklist, estimate, invoice, ways to pay and reports. They can look and pay. They can change nothing.
 --
 -- How it is locked down
@@ -177,11 +177,11 @@ begin
     v_name := coalesce(nullif(v_page->>'name', ''), 'A customer');
     v_now := to_char(now() at time zone 'America/New_York', 'YYYY-MM-DD"T"HH24:MI');
     insert into docs (path, col, data) values ('todos/portalpay-' || o.job_id, 'todos', jsonb_build_object(
-      'id', 'portalpay-' || o.job_id, 'ts', (extract(epoch from now()) * 1000)::bigint, 'by', 'owner', 'byName', 'Customer page',
+      'id', 'portalpay-' || o.job_id, 'ts', (extract(epoch from now()) * 1000)::bigint, 'by', 'owner', 'byName', 'Customer Portal',
       'who', 'owner', 'whoName', 'Owner', 'done', false, 'kind', 'task', 'jobId', o.job_id,
       'title', v_name || ' says they sent $' || to_char(v_amt, 'FM999,999,990.00') || ' by ' || v_how,
       'due', left(v_now, 10), 'remind', v_now, 'remindAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'place', '', 'cart', false,
-      'note', 'Sent from their customer page. Check that the money arrived, then open the job and record the payment on the invoice. Their page shows Payment pending until you do.'))
+      'note', 'Sent from their Customer Portal. Check that the money arrived, then open the job and record the payment on the invoice. Their page shows Payment pending until you do.'))
     on conflict (path) do update set data = excluded.data, updated_at = now();
     return jsonb_build_object('ok', true);
   end if;

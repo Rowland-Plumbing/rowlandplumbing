@@ -3,23 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your job with Rowland Plumbing</title>
-<!-- The customer page. A private link (c.html#<key>) shows one job, view only. Nothing here can change a job or an invoice.
+<title>Customer Portal | Rowland Plumbing</title>
+<!-- The customer page. A private link (portal/#<key>) shows one job, view only. Nothing here can change a job or an invoice.
      Locked down on purpose: scripts and styles only from this site, data only from the Rowland Plumbing database,
-     no outside trackers or fonts, and search engines are told to stay out. The logic is in c.js. -->
+     no outside trackers or fonts, and search engines are told to stay out. The logic is in portal.js. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://nocsbsddrpklglxpuqjc.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#1d417d">
-<link rel="icon" href="icons/favicon-32.png">
+<link rel="icon" href="../icons/favicon-32.png">
 <style>
 :root{--navy:#1d417d;--navy2:#16325f;--ink:#14213a;--mut:#4a5670;--line:#dee3ec;--soft:#e6eaf1;--bg:#f3f5f9;--tint:#e4ecf8;--ok:#14613a;--okbg:#e2f4ea;--warn:#8a4b00;--warnbg:#fdf0dc;--red:#a32018;--redbg:#fdecea}
 *{box-sizing:border-box}
 html{background:#dfe4ec}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);-webkit-text-size-adjust:100%;line-height:1.35}
 #app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);box-shadow:0 0 0 1px var(--line);padding-bottom:env(safe-area-inset-bottom)}
-.top{background:#fff;padding:16px 20px 14px;border-bottom:4px solid var(--navy);display:flex;justify-content:center}
+.top{background:#fff;padding:16px 20px 12px;border-bottom:4px solid var(--navy);display:flex;flex-direction:column;align-items:center;gap:6px}
+.top span{font-size:12px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--navy)}
 .top img{display:block;height:52px;width:auto;max-width:100%}
 .stage{background:#fff;border-bottom:1px solid var(--line);padding:16px 14px 14px}
 .stage .now{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 6px 14px}
@@ -39,8 +40,12 @@ h1{margin:0;font-size:24px;font-weight:700;text-wrap:balance}
 h2{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.6px}
 .sub{font-size:14px;color:var(--mut);line-height:1.45}
 .fine{font-size:12px;color:var(--mut);line-height:1.5}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:6px 14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.opt>span:last-child{display:flex;gap:18px}.link.mut{color:var(--mut)}
+.more{width:100%;justify-content:space-between;font-size:13px;min-height:32px;margin:-2px 0 -8px}.more span:first-child{color:var(--ink,#1c2330)}
+.tasks{border-top:1px solid var(--soft)}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px}
-.card.p{padding:18px;display:flex;flex-direction:column;gap:12px}
+.card.p,.card>.p{padding:18px;display:flex;flex-direction:column;gap:12px}
 .card.p.tight{padding:16px;gap:10px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .lab{font-size:13px;font-weight:600;color:var(--mut)}
@@ -108,9 +113,9 @@ input.amt{width:100%;min-height:50px;border:1px solid #c9d2e3;border-radius:12px
 </style>
 </head>
 <body>
-<div id="app"><div class="top"><img src="logo/rp-logo.svg" alt="Rowland Plumbing" width="203" height="52"></div><div class="msg"><div class="sub">Loading your job…</div></div></div>
+<div id="app"><div class="top"><img src="../logo/rp-logo.svg" alt="Rowland Plumbing" width="203" height="52"><span>Customer Portal</span></div><div class="msg"><div class="sub">Loading your job…</div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:24px;text-align:center">This page needs JavaScript. Please call Rowland Plumbing at (717) 577-6929.</p></noscript>
-<script src="c.js?v=202612100115"></script>
+<script src="portal.js?v=202612100150"></script>
 </body>
 </html>
