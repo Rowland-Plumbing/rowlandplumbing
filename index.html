@@ -75,6 +75,7 @@ p{margin:0}
 .ib svg{width:22px;height:22px}
 main{max-width:1152px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:0 max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left))}
+.tabs{transform:translateY(var(--vhfix,0px))}html #scrim{bottom:calc(-1 * var(--vhfix,0px))}
 .tabs button{border:0;background:none;padding:8px 2px 9px;display:grid;justify-items:center;gap:2px;font-size:12.5px;font-weight:600;color:var(--mute);min-height:58px}
 .tabs svg{width:24px;height:24px}
 .tabs button[aria-current=page]{color:var(--brand)}
@@ -544,7 +545,7 @@ details.more>div{margin-top:8px}
  .mobonly{display:none!important}.deskonly{display:revert!important}.tabs button.deskonly{display:flex!important}.crewview .tabs [data-owner]{display:none!important}
  .worksw,.dirtabs{display:none!important}
  .tabs .deskx{margin-top:10px;border-top:1px solid var(--line);border-radius:0 0 10px 10px;padding-top:16px}.tabs .dn{margin-left:auto;min-width:22px;padding:1px 7px;border-radius:99px;background:var(--cu,#b5652b);color:#fff;font-size:12px;font-weight:700;text-align:center}
- .tabs{top:var(--toph,61px);bottom:0;right:auto;width:232px;grid-auto-flow:row;grid-auto-rows:min-content;grid-auto-columns:auto;align-content:start;gap:4px;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
+ .tabs{transform:none;top:var(--toph,61px);bottom:0;right:auto;width:232px;grid-auto-flow:row;grid-auto-rows:min-content;grid-auto-columns:auto;align-content:start;gap:4px;padding:16px 12px;border-top:0;border-right:1px solid var(--line)}
  .tabs button,.tabs a{white-space:nowrap}
  .tabs button{display:flex;align-items:center;justify-content:flex-start;gap:12px;min-height:46px;padding:10px 14px;font-size:15px;border-radius:10px}
  .tabs button:hover{background:var(--card,rgba(127,127,127,.08))}
@@ -585,9 +586,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612110720"></script>
-<script src="catalog.js?v=202612110720"></script>
-<script src="content.js?v=202612110720"></script>
-<script src="app.js?v=202612110720"></script>
+<script src="assets.js?v=202612110745"></script>
+<script src="catalog.js?v=202612110745"></script>
+<script src="content.js?v=202612110745"></script>
+<script src="app.js?v=202612110745"></script>
 </body>
 </html>
