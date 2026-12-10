@@ -1001,6 +1001,8 @@ function refreshSheet() {
   Object.entries(kept).forEach(([id, v]) => { const i = document.getElementById(id); if (i) i.value = v; });
   el.scrollTop = y; restoreFocus(focus);
 }
+/* Work started inside a job stays inside it: saving a form there goes back one step, not out to another tab. */
+const inJob = () => STACK.length > 1 && STACK.slice(0, -1).some(x => x.tag === 'job');
 function back() {
   STACK.pop();
   const top = STACK[STACK.length - 1];
@@ -1167,12 +1169,13 @@ function completeAndInvoice(id) {
   if ((j.mats || []).some(m => !m.used && !m.skip)) { AFTER_VERIFY = j.id; openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
   invoiceJob(j);
 }
-/* The finish button at the bottom of a job. Once the invoice is paid there is nothing to bill, so it just completes and closes. */
+/* The finish buttons at the bottom of a job: Complete on its own, or Complete and Invoice. Once the invoice is paid there is nothing to bill.
+   Either way the job stays open until Save and Close. */
 function jobDoneBtn(j, invs, billed) {
   const id = esc(j.id), live = j.status !== 'done' && j.status !== 'cancelled', paid = invs.some(v => !isQuote(v) && v.status === 'paid');
   if (!isStaff()) return live ? `<button class="btn ok big wide" data-act="completeinv" data-id="${id}">Mark Job Complete</button>` : '';
-  if (live && paid) return `<button class="btn ok big wide" data-act="completeclose" data-id="${id}">Complete and Close</button>`;
-  if (live) return `<button class="btn ok big wide" data-act="completeinv" data-id="${id}">Complete and Invoice</button>`;
+  if (live && paid) return `<button class="btn ok big wide" data-act="completeonly" data-id="${id}">Complete Job</button>`;
+  if (live) return `<div class="two fin"><button class="btn big" data-act="completeonly" data-id="${id}">Complete</button><button class="btn ok big" data-act="completeinv" data-id="${id}">Complete and Invoice</button></div>`;
   if (invs.some(v => !isQuote(v) && v.status === 'unpaid')) return '';
   return j.status === 'done' && !billed ? `<button class="btn p big wide" data-act="completeinv" data-id="${id}">Create and Share Invoice</button>` : '';
 }
@@ -1326,7 +1329,7 @@ function openJob(id) {
   if (j0 && j0.unread) { delete j0.unread; j0.seenOn = new Date().toISOString(); put('jobs', j0); }
   pkInit(pid);
   PKCB[pid] = val => { const j = jobById(id); if (!j) return; addJobMat(j, val); put('jobs', j); toast(`Added ${val.name}.`); refreshSheet(); };
-  openSheet(() => jobSheet(id), { live: true });
+  openSheet(() => jobSheet(id), { live: true, tag: 'job' });
   loadPhotos(id);
 }
 function addJobMat(j, it) {
@@ -2892,6 +2895,8 @@ function reportSheet(id, prog) {
     const n = photosOf(id, 'after').length, p = prog ? ' data-prog="1"' : '';
     return sheetHead(prog ? 'Progress Report' : 'Completion Report') + `<div class="sb">${reportPaper(j, prog)}
     <div class="acts"><button class="btn p" data-act="sharereport" data-id="${esc(id)}"${p}>${ICON.share}Share</button><button class="btn" data-act="copyreport" data-id="${esc(id)}"${p}>Copy as Text</button></div>
+    ${!portalOf(id) ? '' : j[prog ? 'progSent' : 'repSent'] ? `<p class="hint"><span class="pill paid">In the Customer Portal</span> The customer can open and download this report there. Nothing more to send.</p>`
+      : `<div class="notice"><div><b>This customer has the Customer Portal.</b> Save the report there and they can open it themselves. No need to send it.</div><div class="acts"><button class="btn p" data-act="reportsave" data-id="${esc(id)}"${p}>Save to Customer Portal</button></div></div>`}
     <p class="hint" id="dlmsg">${canDL() ? (n ? `The PDF includes ${plural(n, 'photo')}, 3 to a page.` : 'Add After photos on the job and they print on their own page, 3 to a page.') + (prog ? ' Photos stay on the job until the completion report goes out.' : ' Photos are deleted from the app after midnight on the day the report is sent.') : NO_PDF}</p></div>`;
   }, { live: true });
 }
@@ -4544,7 +4549,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-10', ['PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Customer Portal: one simple message carries the link, sent once. The page keeps itself up to date, so there are no update texts to send', 'Backup files are now named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date', 'Customer Portal (optional): a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for the whole Customer Portal', 'Links close 24 hours after the job is completed and paid']],
+  ['2026-12-10', ['Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Reports can be saved straight to the Customer Portal without sending them', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Customer Portal: one simple message carries the link, sent once. The page keeps itself up to date, so there are no update texts to send', 'Backup files are now named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date', 'Customer Portal (optional): a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for the whole Customer Portal', 'Links close 24 hours after the job is completed and paid']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
@@ -4966,6 +4971,8 @@ const A = {
   repconfirm: el => { const j = jobById(el.dataset.id); if (!j) return; (j.tasks || []).forEach(t => { if (!t.done) { t.done = true; t.doneOn = t.doneOn || today(); } }); put('jobs', j); back(); reportSheet(j.id); toast('Tasks checked off.'); },
   progreport: el => { if (el.dataset.swap) STACK.pop(); reportSheet(el.dataset.id, true); },
   sharereport: el => { const j = jobById(el.dataset.id), prog = !!el.dataset.prog; if (j && !prog && (j.tasks || []).some(t => !t.done)) return reportGate(j.id); shareDoc((prog ? 'prog:' : 'rep:') + el.dataset.id); },
+  reportsave: el => { const j = jobById(el.dataset.id), prog = !!el.dataset.prog; if (!j || !portalOf(j.id)) return; if (!prog && (j.tasks || []).some(t => !t.done)) return reportGate(j.id);
+    const k = prog ? 'progSent' : 'repSent'; if (j[k] !== today()) { j[k] = today(); put('jobs', j); } refreshSheet(); toast('Saved. The report now shows in the Customer Portal.'); },
   copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j, !!el.dataset.prog), 'Report copied.'); },
   photo: el => photoSheet(el.dataset.id, el.dataset.p),
   delphoto: el => {
@@ -5087,6 +5094,8 @@ const A = {
   },
   vmatskip: el => { back(); refreshSheet(); const j = jobById(el.dataset.id); if (j && AFTER_VERIFY === j.id) { AFTER_VERIFY = null; invoiceJob(j); return; } toast('Job complete. Materials left as they were.'); },
   completeinv: el => completeAndInvoice(el.dataset.id),
+  completeonly: el => { const j = jobById(el.dataset.id); if (!j) return; j.status = 'done'; j.doneOn = j.doneOn || today(); put('jobs', j); render(); refreshSheet();
+    if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } toast('Job complete.'); },
   completeclose: el => { const j = jobById(el.dataset.id); if (!j) return; j.status = 'done'; j.doneOn = j.doneOn || today(); put('jobs', j);
     if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } closeSheet(); toast('Job complete and closed.'); },
   saveclose: el => { const m = el.dataset.inv && $('#mattot'), v = m && invById(el.dataset.inv);
@@ -5194,7 +5203,7 @@ const C = {
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
 C.pbcat = el => { pbRead(); const c = CATALOG.find(x => x[1] === el.value); PBE.cat = el.value; PBE.sub = c ? c[2][0][0] : ''; refreshSheet(); };
-const CLERK_BLOCK = new Set(['newjob', 'editjob', 'deljob', 'calnew', 'completeinv', 'completeclose', 'addtask', 'deltask', 'delmat', 'usemats', 'undouse', 'vmatuse', 'vmatskip', 'matqty', 'newitem', 'delitem', 'qty', 'level', 'move', 'restock', 'buyline', 'buyall', 'buyneed', 'newsvc', 'delsvc', 'svc', 'shiftjob', 'clock', 'photo', 'delphoto', 'addreceipt', 'delreceipt', 'newequip', 'delequip', 'pbnew', 'pbdel', 'pbreset', 'catedit', 'catadd', 'cartundo', 'newstore', 'delstore', 'editstore', 'editloc', 'delloc']);
+const CLERK_BLOCK = new Set(['newjob', 'editjob', 'deljob', 'calnew', 'completeinv', 'completeclose', 'completeonly', 'addtask', 'deltask', 'delmat', 'usemats', 'undouse', 'vmatuse', 'vmatskip', 'matqty', 'newitem', 'delitem', 'qty', 'level', 'move', 'restock', 'buyline', 'buyall', 'buyneed', 'newsvc', 'delsvc', 'svc', 'shiftjob', 'clock', 'photo', 'delphoto', 'addreceipt', 'delreceipt', 'newequip', 'delequip', 'pbnew', 'pbdel', 'pbreset', 'catedit', 'catadd', 'cartundo', 'newstore', 'delstore', 'editstore', 'editloc', 'delloc']);
 const CLERK_CHANGE = new Set(['cartcheck', 'jobstatus', 'tasktoggle', 'jobtemplate']);
 const CHANGE_SAVES = new Set(['cartcheck', 'jobstatus', 'tasktoggle', 'jobtemplate']);
 const viewOnly = () => { toast('You have view-only access. Ask the owner for edit access to make changes.'); };
@@ -5316,7 +5325,9 @@ const F = {
     if (jc && em && !jc.email) { jc.email = em; put('customers', jc); }
     jobAuto(j);
     if (j.status === 'done') { j.doneOn = j.doneOn || today(); useMaterials(j); } else delete j.doneOn;
-    put('jobs', j); closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast('Job saved.');
+    put('jobs', j);
+    if (inJob()) { back(); render(); toast('Job saved.'); return; }
+    closeSheet(); if (UI.tab !== 'jobs') go('jobs'); openJob(j.id); toast('Job saved.');
   },
   invform: () => {
     readDraft();
@@ -5334,9 +5345,10 @@ const F = {
     if (!q && !DRAFT.sentOn) DRAFT.sentOn = today();
     logInv(DRAFT, !old ? (q ? 'Estimate created' : 'Invoice created') : !q ? `Edited after sending, total ${usd(invTotals(old).total)} to ${usd(invTotals(DRAFT).total)}` : 'Edited');
     const v = clone(DRAFT); put('invoices', v);
-    if (q) { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast('Estimate saved.'); return; }
+    const stay = inJob(), shown = msg => { if (stay) { back(); render(); } else { closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); } toast(msg); };
+    if (q) { shown(stay ? 'Estimate saved. It’s on this job.' : 'Estimate saved.'); return; }
     syncJobMats(j, v);
-    put('jobs', j); closeSheet(); if (UI.tab !== 'invoices') go('invoices'); openInv(v.id); toast(`Invoice${v.num ? ' ' + numTxt(v.num) : ''} saved. Its materials are on the job too.`);
+    put('jobs', j); shown(`Invoice${v.num ? ' ' + numTxt(v.num) : ''} saved. Its materials are on the job too.`);
   },
   locform: f => {
     const name = $('#lname').value.trim(); if (!name) { $('#lname').focus(); return; }
@@ -5589,7 +5601,7 @@ Object.assign(A, {
   portalsaidx: el => { if (!isStaff() || !sure(el, 'Tap again to clear')) return; portalSaidClear(el.dataset.id); refreshSheet(); toast('Cleared. Their page shows the balance as due again.'); }
 });
 Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff = !el.checked; putCfg(); refreshSheet(); toast(el.checked ? 'The Customer Portal is on.' : 'The Customer Portal is off. Every link now shows “please call us”.'); } });
-['portalnew', 'portalrenew', 'portaloff', 'portalsaidx'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
+['portalnew', 'portalrenew', 'portaloff', 'portalsaidx', 'reportsave'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
 Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
@@ -5845,7 +5857,7 @@ Object.assign(F, {
   }
 });
 
-['newtodo', 'edittodo', 'ticktodo', 'deltodo', 'qapprove', 'completeclose'].forEach(x => CHANGES_DATA.add(x)); CHANGE_SAVES.add('tododone');
+['newtodo', 'edittodo', 'ticktodo', 'deltodo', 'qapprove', 'completeclose', 'completeonly'].forEach(x => CHANGES_DATA.add(x)); CHANGE_SAVES.add('tododone');
 
 /* ================= start-up ================= */
 function startLocal() {
