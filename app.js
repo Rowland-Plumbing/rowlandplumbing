@@ -557,7 +557,7 @@ function render() {
   if (SQ_BACK) setTimeout(sqReturn, 0);
   if (!PDFL.cleaned && mode === 'cloud' && cloudFresh && canLink()) { PDFL.cleaned = true; setTimeout(cleanPdfs, 4000); }
   if (!ARCH.pruned && isStaff() && !readOnly && mode === 'cloud' && cloudFresh) { ARCH.pruned = true; setTimeout(pruneOld, 6000); }
-  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); setTimeout(checkinTasks, 2000); }
+  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); setTimeout(checkinTasks, 2000); setTimeout(bankTasks, 2600); }
   if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
@@ -3600,6 +3600,7 @@ function necList(y) {
 function booksSheet(tab) {
   if (!isStaff()) return toast('Only the owner and admin can see the books.');
   if (tab) BK.tab = tab;
+  setTimeout(bankTasks, 800);
   openSheet(() => {
     const y = BK.year, tabs = [['exp', 'Expenses'], ['month', 'Monthly Report'], ['mile', 'Mileage'], ['pay', 'Payroll'], ['dates', 'Tax Dates']];
     return sheetHead('Taxes and Books') + `<div class="sb">
@@ -3736,8 +3737,9 @@ function savePaychecks(f) {
    what moved without being income or an expense, and anything that still needs a look. */
 const bkMonths = () => { const s = new Set([today().slice(0, 7)]); books().forEach(b => { if (b.bank && b.date) s.add(b.date.slice(0, 7)); }); return [...s].sort().reverse(); };
 const bkMonthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-function monthData(m) {
-  const inM = b => String(b.date || '').slice(0, 7) === m, c = n => Math.round(n * 100) / 100;
+const monthData = m => periodData(m + '-01', m + '-31');
+function periodData(from, to) {
+  const inM = b => { const d = String(b.date || ''); return d >= from && d <= to; }, c = n => Math.round(n * 100) / 100;
   const deps = books().filter(b => b.kind === 'dep' && inM(b)), income = { labor: 0, mats: 0, fees: 0, tax: 0 }, rows = [];
   deps.filter(d => d.how === 'inv').forEach(d => (d.pays || []).forEach(x => {
     const v = invById(x.inv), t = v ? invTotals(v) : null, base = t ? t.labor + t.mats + t.fees + t.tax : 0, k = base ? num(x.amount) / base : 0;
@@ -3753,14 +3755,14 @@ function monthData(m) {
   books().filter(b => b.kind === 'bankx' && inM(b)).forEach(b => { moves.set(b.cat, c((moves.get(b.cat) || 0) + num(b.amount))); rows.push([b.date, 'Not income or expense', BANK_NX_NAME[b.cat] || b.cat, b.vendor || '', -c(num(b.amount))]); });
   const out = c([...byCat.values()].reduce((a, n) => a + n, 0)), other = c([...otherIn.values()].reduce((a, n) => a + n, 0));
   /* Payments recorded this month that no deposit has confirmed. Cash is left out: it may never be banked. */
-  const loose = openPays().filter(x => String(x.date || '').slice(0, 7) === m && !/cash/i.test(x.method));
+  const loose = openPays().filter(x => inM(x) && !/cash/i.test(x.method));
   return { income, sales, otherIn, other, byCat, out, moves, profit: c(sales + other - out), loose, n: deps.length + exps.length, rows: rows.sort((a, b) => a[0].localeCompare(b[0])) };
 }
 function bkMonth() {
   const months = bkMonths(); if (!BK.month || !months.includes(BK.month)) BK.month = months.find(m => books().some(b => b.bank && String(b.date || '').slice(0, 7) === m)) || months[0];
   const m = BK.month, d = monthData(m), line = (a, b, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${esc(a)}</span><span class="num">${b}</span></div>`;
   return `<div class="f"><label for="bkmonth">Month</label><select id="bkmonth" data-change="bkmonth">${options(months.map(x => [x, bkMonthName(x)]), m)}</select></div>
-    <div class="acts">${BANK_BTN}${d.n ? `<button class="btn" data-act="monthcsv">Download (CSV)</button>` : ''}</div>
+    <div class="acts">${BANK_BTN}${d.n ? `<button class="btn" data-act="monthpdf">Print or Save PDF</button><button class="btn" data-act="monthcsv">Download (CSV)</button>` : ''}</div>
     ${!d.n ? `<div class="empty">Nothing imported for ${esc(bkMonthName(m))} yet. Download the month’s activity from your bank as a CSV file, then tap Import Bank Statement.</div>` : `
     <div class="sum" style="margin:0"><div><b>${usd0(d.sales + d.other)}</b><span>Money in</span></div><div><b>${usd0(d.out)}</b><span>Money out</span></div><div><b${d.profit < 0 ? ' class="lowdot"' : ''}>${d.profit < 0 ? '-' : ''}${usd0(Math.abs(d.profit))}</b><span>Profit</span></div></div>
     <div class="box"><h3>Money in</h3><div class="tot">
@@ -3771,7 +3773,101 @@ function bkMonth() {
     <div class="box"><h3>Money out</h3><div class="tot">${EXP_CATS.filter(([k]) => d.byCat.has(k)).map(([k, n]) => line(n, usd(d.byCat.get(k)))).join('') || line('No expenses', usd(0))}${line('Total expenses', usd(d.out), 'g')}</div>
       <p class="hint">From the bank statement, plus cash and personal-card purchases added by hand.</p></div>
     ${d.moves.size ? `<div class="box"><h3>Not income or expense</h3><div class="tot">${[...d.moves].map(([k, n]) => line(BANK_NX_NAME[k] || k, usd(n))).join('')}</div><p class="hint">Listed for your accountant. These don’t change profit.</p></div>` : ''}
-    ${d.loose.length ? `<div class="box"><h3>Needs a look</h3><p class="hint">Payments recorded in the app this month that no bank deposit matches yet. They may land on next month’s statement.</p><div class="list">${d.loose.map(x => `<button class="row" data-act="inv" data-id="${esc(x.inv)}"><span class="grow"><span class="t">${esc(x.num + ' ' + x.who)}</span><span class="s">${esc(fmtDay(x.date))}${x.method ? ', ' + esc(x.method.toLowerCase()) : ''}</span></span><span class="rt num"><b>${usd(x.amount)}</b></span></button>`).join('')}</div></div>` : ''}`}`;
+    ${d.loose.length ? `<div class="box"><h3>Needs a look</h3><p class="hint">Payments recorded in the app this month that no bank deposit matches yet. They may land on next month’s statement.</p><div class="list">${d.loose.map(x => `<button class="row" data-act="inv" data-id="${esc(x.inv)}"><span class="grow"><span class="t">${esc(x.num + ' ' + x.who)}</span><span class="s">${esc(fmtDay(x.date))}${x.method ? ', ' + esc(x.method.toLowerCase()) : ''}</span></span><span class="rt num"><b>${usd(x.amount)}</b></span></button>`).join('')}</div></div>` : ''}`}
+    ${acctBox()}`;
+}
+/* ----- the accountant's package -----
+   One Excel file for any stretch of months: profit by month, expenses by category, income by invoice, every line. */
+const ACCT_PERIODS = [['lastq', 'Last quarter'], ['thisq', 'This quarter'], ['ytd', 'This year so far'], ['last6', 'Last 6 months'], ['lasty', 'Last year']];
+function acctRange(k) {
+  const d = new Date(today() + 'T12:00:00'), y = d.getFullYear(), mo = d.getMonth(), z = n => String(n).padStart(2, '0'), end = (yy, m) => `${yy}-${z(m)}-${z(new Date(yy, m, 0).getDate())}`;
+  if (k === 'thisq') { const q = Math.floor(mo / 3); return [`${y}-${z(q * 3 + 1)}-01`, end(y, q * 3 + 3)]; }
+  if (k === 'ytd') return [`${y}-01-01`, today()];
+  if (k === 'lasty') return [`${y - 1}-01-01`, `${y - 1}-12-31`];
+  if (k === 'last6') { const a = new Date(y, mo - 6, 1), b = new Date(y, mo, 0); return [ymd(a), ymd(b)]; }
+  const q = Math.floor(mo / 3) - 1, yy = q < 0 ? y - 1 : y, qq = (q + 4) % 4; return [`${yy}-${z(qq * 3 + 1)}-01`, end(yy, qq * 3 + 3)];
+}
+const acctLabel = () => { const [a, b] = acctRange(BK.acct || 'lastq'); return `${a} to ${b}`; };
+function acctBox() {
+  const k = BK.acct || 'lastq', [a, b] = acctRange(k), d = periodData(a, b), em = (S.cfg.acctEmail || '').trim();
+  return `<div class="box"><h3>For your accountant</h3>
+    <p class="hint">One Excel file with profit by month, every expense by category, income by invoice, and the items that aren’t income or expenses.</p>
+    <div class="f"><label for="acctper">Period</label><select id="acctper" data-change="acctper">${options(ACCT_PERIODS, k)}</select><span class="hint">${esc(fmtLong(a))} to ${esc(fmtLong(b))}. ${d.n ? `${usd(d.sales + d.other)} in, ${usd(d.out)} out.` : 'Nothing imported for these dates yet.'}</span></div>
+    ${isOwner() ? `<div class="f"><label for="acctem">Accountant’s email</label><input id="acctem" type="email" inputmode="email" autocomplete="off" data-keep data-change="acctem" value="${esc(em)}" placeholder="name@example.com"></div>` : em ? `<p class="hint">Goes to ${esc(em)}.</p>` : ''}
+    <div class="acts"><button class="btn p" data-act="acctsend"${d.n ? '' : ' disabled'}>Send to Accountant</button><button class="btn" data-act="acctxlsx"${d.n ? '' : ' disabled'}>Download Excel</button></div>
+    <p class="hint" id="dlmsg"></p></div>`;
+}
+function acctSheets() {
+  const [a, b] = acctRange(BK.acct || 'lastq'), B = v => ({ v, b: true }), all = periodData(a, b), months = [];
+  for (let m = a.slice(0, 7); m <= b.slice(0, 7);) { months.push(m); const [y, mo] = m.split('-').map(Number); m = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; }
+  const per = months.map(m => [m, monthData(m)]), cats = EXP_CATS.filter(([k]) => all.byCat.has(k));
+  return [
+    { name: 'Profit by month', widths: [18, 13, 13, 13, 13, 13, 13, 13, 13], rows: [[B(`${S.cfg.company}: books for ${fmtLong(a)} to ${fmtLong(b)}`)], [`Prepared ${fmtLong(today())} from bank statements and invoices`], [],
+      ['Month', 'Labor', 'Materials', 'Other charges', 'Other income', 'Total income', 'Expenses', 'Profit', 'Sales tax collected'].map(B),
+      ...per.map(([m, d]) => [bkMonthName(m), d.income.labor, d.income.mats, d.income.fees, d.other, r2(d.sales + d.other), d.out, d.profit, d.income.tax]),
+      [B('Total'), all.income.labor, all.income.mats, all.income.fees, all.other, r2(all.sales + all.other), all.out, all.profit, all.income.tax].map((v, i) => i ? { v, b: true } : v), [],
+      ['Sales tax collected is owed to the state and is not counted as income.']] },
+    { name: 'Expenses by category', widths: [32, ...months.map(() => 13), 14], rows: [['Category', ...months.map(bkMonthName), 'Total'].map(B),
+      ...cats.map(([k, n]) => [n, ...per.map(([, d]) => d.byCat.get(k) || 0), all.byCat.get(k)]), [B('Total'), ...per.map(([, d]) => ({ v: d.out, b: true })), { v: all.out, b: true }]] },
+    { name: 'All lines', widths: [12, 22, 30, 44, 13], rows: [['Date', 'Group', 'Category', 'Description', 'Amount'].map(B), ...all.rows.map(r => [usDate(r[0]), ...r.slice(1)])] },
+    { name: 'Not income or expense', widths: [36, 14], rows: [['Item', 'Amount'].map(B), ...[...all.moves].map(([k, n]) => [BANK_NX_NAME[k] || k, n])] }
+  ];
+}
+const acctName = () => `${(S.cfg.company || 'Books').replace(/[^\w]+/g, '-')}-books-${acctLabel().replace(/ /g, '-')}.xlsx`;
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/* Send: on a phone the share menu opens with the file, and the accountant's address is on the clipboard to paste into To.
+   On a computer the file downloads and an email to the accountant opens, ready for the file to be attached. */
+async function acctSend(btn) {
+  const em = (S.cfg.acctEmail || '').trim(), [a, b] = acctRange(BK.acct || 'lastq'), say = t => { const m = $('#dlmsg'); if (m) m.textContent = t; else toast(t); };
+  const subject = `${S.cfg.company} books, ${fmtLong(a)} to ${fmtLong(b)}`, body = `Hi,\n\nAttached are our books for ${fmtLong(a)} to ${fmtLong(b)}: profit by month, expenses by category, and every bank line with its category.\n\nThank you,\n${S.cfg.owner || S.cfg.company}`;
+  const blob = await xlsxBlob(acctSheets()), file = new File([blob], acctName(), { type: XLSX_TYPE });
+  acctDone();
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    if (em) { try { await navigator.clipboard.writeText(em); } catch (e) { /* they can type it */ } }
+    const was = document.title; document.title = subject;
+    try { await navigator.share({ files: [file], title: subject, text: body }); say(em ? `Pick Mail. ${em} is copied, so paste it into To.` : 'Handed to your share menu.'); }
+    catch (e) { say(e && e.name === 'AbortError' ? 'Cancelled.' : 'Couldn’t open the share menu. Use Download Excel.'); }
+    finally { document.title = was; }
+    return;
+  }
+  await download(btn, async () => blob, acctName());
+  location.href = `mailto:${encodeURIComponent(em)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  say('The file is in Downloads. Attach it to the email that just opened.');
+}
+/* ----- reminders -----
+   Once a statement has been imported, the Admin (or owner) gets a task each month to import the last one,
+   and a task two weeks before each estimated tax date to send the accountant the books. */
+const EST_DATES = ['01-15', '04-15', '06-15', '09-15'];
+function bankTasks() {
+  if (!isStaff() || readOnly || !books().some(b => b.bank)) return;
+  const t0 = today(), d = new Date(t0 + 'T12:00:00'), prev = ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1)).slice(0, 7), base = { ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), done: false, kind: 'task', remind: '', place: '', cart: false };
+  const id = `bank-${prev}`;
+  if (!todos().some(t => t.id === id) && !books().some(b => b.bank && String(b.date || '').slice(0, 7) === prev))
+    put('todos', { ...base, id, title: `Import the ${bkMonthName(prev)} bank statement`, due: [t0.slice(0, 7) + '-05', t0].sort().pop(), note: 'Download last month’s activity from the bank as a CSV file. Then in RP Management: Work, Invoices, Books, Import Bank Statement. This checks itself off when the statement is saved.' });
+  const y = d.getFullYear(), next = [...EST_DATES.map(x => `${y}-${x}`), `${y + 1}-01-15`].find(x => x >= t0), gap = Math.round((new Date(next + 'T12:00:00') - d) / 864e5), aid = `acct-${next}`;
+  if (gap <= 21 && !todos().some(t => t.id === aid))
+    put('todos', { ...base, id: aid, title: 'Send the books to the accountant', due: [addDaysFrom(next, -14), t0].sort().pop(), note: `Estimated taxes are due ${fmtLong(next)}. In RP Management: Work, Invoices, Books, Monthly Report, then Send to Accountant. This checks itself off when the file is sent or downloaded.` });
+}
+const autoDone = id => { const t = todos().find(x => x.id === id); if (t && !t.done) { Object.assign(t, { done: true, doneOn: today(), doneBy: meId(), doneByName: me().name }); put('todos', t); } };
+function acctDone() { todos().filter(t => /^acct-/.test(t.id) && !t.done).forEach(t => autoDone(t.id)); }
+/* ----- the monthly report as a page to print and staple to the statement ----- */
+const usdN = n => (n < 0 ? '-' : '') + usd(Math.abs(n));
+async function monthPDF() {
+  const m = BK.month, d = monthData(m), k = await newPdf(), { doc, M, R } = k;
+  pdfHeader(k, 'Monthly report', [bkMonthName(m), `Prepared ${fmtDay(today())}`]);
+  const head = t => { k.room(40); k.font('bold', 12, NAVY); k.text(t, M, k.y); k.y += 8; k.rule(k.y, 0.8, [200, 208, 220]); k.y += 16; };
+  const line = (a, v, bold) => { k.room(16); k.font(bold ? 'bold' : 'normal', 10.5); k.text(a, M + 4, k.y); k.text(usdN(v), R - 4, k.y, { align: 'right' }); k.y += 16; };
+  head('Money in'); line('Labor', d.income.labor); line('Materials', d.income.mats); if (d.income.fees) line('Other charges', d.income.fees);
+  [...d.otherIn].forEach(([c, n]) => line(BANK_NX_NAME[c], n)); line('Total income', d.sales + d.other, true);
+  if (d.income.tax) { k.font('normal', 9, GREY); k.text(`Plus ${usd(d.income.tax)} sales tax collected, owed to the state and not counted as income.`, M + 4, k.y); k.y += 14; }
+  k.y += 10; head('Money out'); EXP_CATS.filter(([c]) => d.byCat.has(c)).forEach(([c, n]) => line(n, d.byCat.get(c))); line('Total expenses', d.out, true);
+  k.y += 10; head('Profit'); line(`Profit for ${bkMonthName(m)}`, d.profit, true);
+  if (d.moves.size) { k.y += 10; head('Not income or expense'); [...d.moves].forEach(([c, n]) => line(BANK_NX_NAME[c] || c, n)); }
+  if (d.loose.length) { k.y += 10; head('Recorded in the app, not on the statement yet'); d.loose.forEach(x => line(`${fmtDay(x.date)}  ${x.num} ${x.who}`, x.amount)); }
+  k.y += 10; head('Every line');
+  d.rows.forEach(r => { k.room(14); k.font('normal', 8.5); k.text(usDate(r[0]), M + 4, k.y); k.text(String(r[2]).slice(0, 30), M + 62, k.y); k.text(k.wrap(String(r[3]), 230)[0] || '', M + 205, k.y); k.text(usdN(r[4]), R - 4, k.y, { align: 'right' }); k.y += 13; });
+  pdfFooter(k, `${S.cfg.company}  |  From the bank statement and invoices for ${bkMonthName(m)}.`);
+  return doc.output('blob');
 }
 
 /* ----- monthly bank statement import -----
@@ -3968,6 +4064,7 @@ function saveBank() {
   const kept = Object.fromEntries(Object.entries(rules).filter(([k]) => k).slice(-500));
   putBook({ id: 'bankrules', kind: 'rules', ts: Date.now(), map: kept, skipped: skipped.slice(-3000) });
   const last = BANK.rows.filter(x => !x.dup).map(x => x.date).sort().pop(); if (last) BK.month = last.slice(0, 7);
+  new Set(BANK.rows.map(x => x.date.slice(0, 7))).forEach(mo => autoDone('bank-' + mo)); setTimeout(bankTasks, 1500);
   BANK.rows = null; if (y) BK.year = y; BK.tab = 'month'; back(); refreshSheet(); render();
   toast(`${plural(n, 'expense')}${dn ? ' and ' + plural(dn, 'deposit') : ''} saved.${moved ? ` ${moved} not counted as expenses.` : ''}${left ? ` ${left} without a category ${left === 1 ? 'was' : 'were'} left out. Import the file again to add ${left === 1 ? 'it' : 'them'}.` : ''}`);
 }
@@ -4692,7 +4789,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -5845,6 +5942,9 @@ Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff 
 Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
+  monthpdf: el => isStaff() && download(el, monthPDF, `Monthly-report-${BK.month}.pdf`),
+  acctxlsx: el => { if (!isStaff()) return; download(el, async () => xlsxBlob(acctSheets()), acctName()).then(ok => { if (ok) acctDone(); }); },
+  acctsend: el => isStaff() && acctSend(el),
   monthcsv: el => { if (!isStaff()) return; const m = BK.month, d = monthData(m); download(el, async () => csvBlob([['Date', 'Group', 'Category', 'Description', 'Amount'], ...d.rows, [], ['', '', 'Labor income', '', d.income.labor], ['', '', 'Materials income', '', d.income.mats], ['', '', 'Other charges', '', d.income.fees], ['', '', 'Other income', '', d.other], ['', '', 'Sales tax collected', '', d.income.tax], ['', '', 'Total expenses', '', -d.out], ['', '', 'Profit', '', d.profit]]), `Monthly-report-${m}.csv`); },
   expform: el => expForm(el.dataset.id),
   paysheet: el => paySheet(num(el.dataset.k)),
@@ -5858,6 +5958,8 @@ Object.assign(C, {
   excat: el => { const h = $('#excathint'); if (h) h.textContent = (EXP_CATS.find(c => c[0] === el.value) || [])[2] || ''; },
   paycalc: () => payCalc(),
   bkmonth: el => { BK.month = el.value; refreshSheet(); },
+  acctper: el => { BK.acct = el.value; refreshSheet(); },
+  acctem: el => { if (!isOwner()) return; S.cfg.acctEmail = el.value.trim(); putCfg(); },
   bankdep: el => { const x = BANK.rows && BANK.rows[+el.dataset.i]; if (x) x.pick = el.value; },
   bankcat: el => { const x = BANK.rows && BANK.rows[+el.dataset.i]; if (x) { x.cat = el.value; bankTally(); } },
   rtrate: el => { S.cfg.rtRate = el.value === '' ? '' : num(el.value); putCfg(); refreshSheet(); },

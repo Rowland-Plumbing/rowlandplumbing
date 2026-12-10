@@ -246,9 +246,10 @@ window.RP_HELP = {
         ['Check the charges', 'Each charge has a category picked for you when the app knows the store. Pick one for the rest. Transfers, card payments, tax payments and owner draws go under Not an expense.', ''],
         ['Check the deposits', 'Under Money In, each deposit shows the invoice payment it matches. If a payment was never recorded, pick the invoice and the app records it for you. Pick Other income, Refund or Transfer for the rest.', ''],
         ['Save and read the report', 'Tap <b>Save Statement</b>. The <b>Monthly Report</b> opens: money in with labor and materials apart, money out by category, profit, and any recorded payment the bank hasn’t shown yet.', ''],
-        ['Send it on', '<b>Download (CSV)</b> gives a spreadsheet of the month, every line with its category, for your accountant.', '']
+        ['Print it', '<b>Print or Save PDF</b> makes a one-page report for the month to print and staple to the statement.', ''],
+        ['Send the accountant the books', 'Under <b>For Your Accountant</b>, pick the period, like Last Quarter. <b>Send to Accountant</b> makes one Excel file and opens your share menu. Pick Mail and paste the accountant’s address, which the app copies for you. On a computer the file downloads and an email opens for you to attach it.', '']
       ],
-      tips: ['The app remembers your choice for each store, so the second month goes faster.', 'Cash purchases never reach the bank. Add those with Add Expense and pick Cash.'],
+      tips: ['The app remembers your choice for each store, so the second month goes faster.', 'You get a task each month to import the statement, and one two weeks before each estimated tax date to send the books.', 'Cash purchases never reach the bank. Add those with Add Expense and pick Cash.'],
       see: ['exports', 'pay']
     },
     exports: {
