@@ -17,8 +17,9 @@ window.RP_HELP = {
       steps: [
         ['The four tabs', '<b>Home</b> is today at a glance. <b>Calendar</b> shows jobs, tasks and due dates by day. <b>Work</b> holds every job and invoice. <b>Directory</b> holds customers, services and inventory.', 'nav-tabs'],
         ['Home', 'The top of Home shows jobs today, money owed to you and how many things are on the To Buy list. Tap any number to open that list. Below it are new requests, today’s jobs, your tasks, money owed and the shopping list.', 'nav-home'],
-        ['Cart and Settings', 'The two buttons at the top right are always there. The cart opens the shopping list. The gear opens Settings, where this Help Center lives.', 'nav-top'],
-        ['Work: jobs and invoices', 'Switch between <b>Jobs</b> and <b>Invoices</b> at the top. The chips filter by status, and the search box finds a job by customer, title or address.', 'nav-work'],
+        ['Search, Cart and Settings', 'The three buttons at the top right are always there. The magnifying glass searches the whole app. The cart opens the shopping list. The gear opens Settings, where this Help Center lives.', 'nav-top'],
+        ['Search the whole app', 'Tap the magnifying glass and type a name, phone number, street, invoice number or part. Every matching customer, job, invoice, service and stock item shows in one list. Tap one to open it, and the back arrow returns to your search.', 'nav-search'],
+        ['Work: jobs and invoices', 'Switch between <b>Jobs</b> and <b>Invoices</b> at the top. The chips filter by status, and the search box finds a job by customer, title or address. Long lists show the newest 60 and add more as you scroll.', 'nav-work'],
         ['Directory', 'Switch between <b>Customers</b>, <b>Services</b> and <b>Inventory</b>. The blue button at the top right always adds a new one of whatever you are looking at.', 'nav-dir'],
         ['Records open as cards', 'Tap a job, invoice or customer and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet'],
         ['Save and Close', 'Every record ends with a <b>Save and Close</b> bar pinned to the bottom of the screen. Most changes save the moment you make them, and this button saves anything you typed and closes the card.', 'nav-save']
@@ -34,7 +35,7 @@ window.RP_HELP = {
         ['2. Create the job', 'Work, <b>New Job</b>. Pick the service, pick or add the customer, and set the date. Picking a service fills in the tasks, materials and price for you.', 'job-form-svc'],
         ['3. Send an estimate (optional)', 'In the job, under Estimate and Invoice, tap <b>Create Estimate</b>. Skip it for small jobs and tap <b>Invoice Without Estimate</b> later instead.', 'bill-start'],
         ['4. Customer approves', 'Open the estimate, tap <b>Approved</b>, then <b>Convert to Invoice</b>. The estimate becomes the invoice with the same lines.', 'bill-approve'],
-        ['5. Head out', 'On the job, <b>On My Way</b> texts the customer your arrival time. <b>Directions</b> opens Maps.', 'job-contact'],
+        ['5. Head out', 'On the job, <b>On My Way</b> works out your arrival time and texts it to the customer. They get the time only, never your location. <b>Directions</b> opens Maps.', 'job-contact'],
         ['6. Arrive and do the work', 'Set the status to <b>In Progress</b> when you get there. The app stamps your arrival time. Check off tasks and mark materials used as you go.', 'job-status'],
         ['7. Finish and invoice', 'At the bottom of the job, tap <b>Complete and Invoice</b>. The job is marked Completed and the invoice opens ready to send.', 'bill-complete'],
         ['8. Share it', 'In Share with the Customer, tap <b>Invoice</b> to text or email the PDF, or <b>Customer Portal</b> to send one live link.', 'pay-share'],
@@ -63,7 +64,8 @@ window.RP_HELP = {
         ['Pick the service and customer', 'Choose a service from the list and its tasks, materials and price come with it. Pick <b>Something else</b> for a one-off. Then choose an <b>Existing</b> customer or add a <b>New Customer</b>.', 'job-form-svc'],
         ['Address and date', 'The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
         ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived.', 'job-status'],
-        ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> (texts your arrival time) and Directions.', 'job-contact'],
+        ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> and Directions.', 'job-contact'],
+        ['On My Way', 'The app works out your drive time from where you are and fills in the arrival time. You can pick 15, 30, 45 minutes or an hour instead. <b>Text Customer, Then Directions</b> opens the message ready to send, and Maps opens when you come back. The customer gets the time only. Your location is never shared, and the Customer Portal shows the same arrival time.', 'job-omw'],
         ['Website requests', 'Requests from your website land on Home under <b>New Requests</b> and send you a notification. Open one, call the customer, then set a date to make it Scheduled.', 'job-requests']
       ],
       tips: ['A job with a date shows on the Calendar and in Today’s Jobs on Home.', 'Cancelled jobs stay on record. Change the status back any time.'],
@@ -92,7 +94,7 @@ window.RP_HELP = {
         ['Materials', '<b>Copy from Job</b> brings in the job’s materials with your prices. Add more from the Price Book. Change the quantity or price on any line.', 'bill-mats'],
         ['Options for the customer', 'Give good, better, best choices with <b>Add Option</b>. The customer picks one and it goes on the invoice.', 'bill-options'],
         ['How materials show', '<b>Separate Line Items</b> lists every part. <b>Single Line Item</b> shows one Materials total. Below this are Other Charges, a Discount, and the total.', 'bill-detail'],
-        ['Payment terms', 'On an invoice, pick <b>On Receipt</b>, <b>Net 15</b> or <b>Net 30</b>. The due date sets itself from the invoice date.', 'bill-terms'],
+        ['Payment terms', 'On an invoice, pick <b>On Receipt</b>, <b>Net 15</b> or <b>Net 30</b>. New invoices start at Net 15. The due date sets itself from the invoice date.', 'bill-terms'],
         ['Send the estimate', 'Save, then use <b>Share with the Customer</b>: Estimate sends the PDF, Customer Portal sends the live link.', 'bill-share-est'],
         ['Approve and convert', 'When the customer says yes, open the estimate, tap <b>Approved</b>, then <b>Convert to Invoice</b>.', 'bill-approve'],
         ['Complete and Invoice', 'No estimate? When the work is done, tap <b>Complete and Invoice</b> at the bottom of the job. It marks the job complete and makes the invoice from the job’s labor and materials.', 'bill-complete'],
@@ -108,7 +110,7 @@ window.RP_HELP = {
       steps: [
         ['Set up Ways to Pay once', 'Settings, <b>Ways to Pay</b>. Turn on card through Square, check, cash, Cash App, Venmo and Zelle, and fill in your handles. These print on every unpaid invoice.', 'pay-ways'],
         ['Send the invoice', 'In <b>Share with the Customer</b>, tap <b>Invoice</b> to text or email the PDF.', 'pay-share'],
-        ['Record a part payment', 'Under <b>Payments</b>, enter the amount, how they paid, the date and a note like a check number. Tap <b>Record Part Payment</b>. The balance updates.', 'pay-part'],
+        ['Record a part payment', 'Under <b>Payments</b>, enter the amount, how they paid, the date and a note like a check number. Tap <b>Record Part Payment</b>. The balance updates, and the invoice shows as Partly paid with what is left.', 'pay-part'],
         ['Paid in full', 'When the rest comes in, tap <b>Paid in Full</b>. The invoice turns Paid and the paid receipt is ready to send.', 'pay-full'],
         ['Quick mark paid from the job', 'On the job, pick how they paid next to <b>Paid by</b> and tap <b>Mark Paid</b>.', 'pay-job'],
         ['Past due reminder', 'Past due invoices show a yellow banner. <b>Send Reminder</b> opens a text to the customer with the balance and a link.', 'pay-remind'],
@@ -146,7 +148,7 @@ window.RP_HELP = {
         ['Find your services', 'Tap <b>Directory</b>, then <b>Services</b>. Each shows its price, typical time and materials cost. Tap one to change it.', 'svc-list'],
         ['Make a new one', 'Tap <b>New Service</b>. Give it a name, the typical price and hours, and what’s included. What’s Included prints on estimates.', 'svc-form'],
         ['Tasks and materials', 'Add each work step with how hard it is and the minutes it takes. Then add the materials it uses with quantities. These copy onto every job that uses the service.', 'svc-tasks'],
-        ['Use it on a job', 'On New Job, pick the service at the top. On an existing job, use Add a Service under Tasks.', 'job-form-svc']
+        ['Use it on a job', 'On New Job, pick the service at the top. On an existing job, pick it from <b>Add a Service</b> under Tasks, and its tasks and materials are added.', 'job-form-svc']
       ],
       see: ['job', 'pb']
     },
@@ -210,7 +212,7 @@ window.RP_HELP = {
         ['Owner', 'You. Sees and changes everything, including Settings, pay rates, the team and this Help Center.', ''],
         ['Admin', 'Office and paperwork: sees everything, including invoices, customers, books and everyone’s time cards, but not Settings. Can use a time card.', ''],
         ['Clerk', 'Office help: invoices, estimates, payments, customers, reports and exports. Can see jobs and inventory but not change them. No Settings.', ''],
-        ['Crew', 'Their own time card, jobs, services and inventory. No invoices, customers, books or settings. When they finish a job, the invoice goes out from the office.', 'team-access']
+        ['Crew', 'Their own time card, jobs, services and inventory. No invoices, customer list, books or settings, and they can’t delete a job. When they finish a job, the invoice goes out from the office.', 'team-access']
       ],
       see: ['team']
     },
@@ -242,12 +244,12 @@ window.RP_HELP = {
       intro: 'Once a month, bring in the bank statement. The app sorts every charge into a category, matches every deposit to its invoice payment, and gives you one report with money in, money out and profit.',
       steps: [
         ['Download from the bank', 'Sign in to the bank, open the business account, and choose Download Account Activity. Pick last month’s dates and the Comma Delimited (CSV) format.', ''],
-        ['Import it', 'Work, Invoices, <b>Books</b>, then <b>Import Bank Statement</b>, and pick the file. Lines you imported before are skipped, so overlapping dates are fine.', ''],
-        ['Check the charges', 'Each charge has a category picked for you when the app knows the store. Pick one for the rest. Transfers, card payments, tax payments and owner draws go under Not an expense.', ''],
-        ['Check the deposits', 'Under Money In, each deposit shows the invoice payment it matches. If a payment was never recorded, pick the invoice and the app records it for you. Pick Other income, Refund or Transfer for the rest.', ''],
-        ['Save and read the report', 'Tap <b>Save Statement</b>. The <b>Monthly Report</b> opens: money in with labor and materials apart, money out by category, profit, and any recorded payment the bank hasn’t shown yet.', ''],
-        ['Print it', '<b>Print or Save PDF</b> makes a one-page report for the month to print and staple to the statement.', ''],
-        ['Send the accountant the books', 'Under <b>For Your Accountant</b>, pick the period, like Last Quarter. <b>Send to Accountant</b> makes one Excel file and opens your share menu. Pick Mail and paste the accountant’s address, which the app copies for you. On a computer the file downloads and an email opens for you to attach it.', '']
+        ['Import it', 'Work, Invoices, <b>Books</b>, then <b>Import Bank Statement</b>, and pick the file. Lines you imported before are skipped, so overlapping dates are fine.', 'books-import'],
+        ['Check the charges', 'Each charge has a category picked for you when the app knows the store. Pick one for the rest. Transfers, card payments, tax payments and owner draws go under Not an expense.', 'books-charges'],
+        ['Check the deposits', 'Under Money In, each deposit shows the invoice payment it matches. If a payment was never recorded, pick the invoice and the app records it for you. Pick Other income, Refund or Transfer for the rest.', 'books-deposits'],
+        ['Save and read the report', 'Tap <b>Save and Close</b>. The <b>Monthly Report</b> opens: money in with labor and materials apart, money out by category, profit, and any recorded payment the bank hasn’t shown yet.', 'books-report'],
+        ['Print it', '<b>Print or Save PDF</b> makes a one-page report for the month to print and staple to the statement.', 'books-print'],
+        ['Send the accountant the books', 'Under <b>For Your Accountant</b>, pick the period, like Last Quarter. <b>Send to Accountant</b> makes one Excel file and opens your share menu. Pick Mail and paste the accountant’s address, which the app copies for you. On a computer the file downloads and an email opens for you to attach it.', 'books-send']
       ],
       tips: ['The app remembers your choice for each store, so the second month goes faster.', 'You get a task each month to import the statement, and one two weeks before each estimated tax date to send the books.', 'Cash purchases never reach the bank. Add those with Add Expense and pick Cash.'],
       see: ['exports', 'pay']
