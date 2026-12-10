@@ -4077,7 +4077,7 @@ function portalBox(j) {
     <p class="hint">${seen}.${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself as tasks, photos, the estimate and the invoice change. You only send the link once.</p>
     ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
       <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
-    <div class="acts">${isLive(j) && !j.arrivedAt ? `<button class="btn ok" data-act="portalarrive" data-id="${id}">I’ve Arrived</button>` : ''}<button class="btn p" data-act="portalsend" data-id="${id}" >${live.sent ? 'Send Link Again' : 'Send Link'}</button><a class="btn" href="${esc(portalUrl(live))}" target="_blank" rel="noopener">View Page</a></div>
+    <div class="acts">${isLive(j) && !j.arrivedAt ? `<button class="btn ok" data-act="portalarrive" data-id="${id}">I’ve Arrived</button>` : ''}<button class="btn p" data-act="portalsend" data-id="${id}" >${live.sent ? 'Send Link Again' : 'Send Link'}</button></div>
     ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}. <button class="link" data-act="portalunarrive" data-id="${id}">Undo</button></p>` : ''}
     ${staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
 }
