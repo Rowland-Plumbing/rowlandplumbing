@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Customer Portal | Rowland Plumbing</title>
-<!-- The customer page. A private link (portal/#<key>) shows one job, view only. Nothing here can change a job or an invoice.
+<!-- The Customer Portal. A private link (portal/#<key>) shows one job, view only. Nothing here can change a job or an invoice.
      Locked down on purpose: scripts and styles only from this site, data only from the Rowland Plumbing database,
      no outside trackers or fonts, and search engines are told to stay out. The logic is in portal.js. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://nocsbsddrpklglxpuqjc.supabase.co; base-uri 'none'; form-action 'none'">
@@ -56,7 +56,6 @@ button{cursor:pointer}
 .btn:hover{background:var(--navy2)}
 .btn.sec{min-height:46px;background:#fff;color:var(--navy);border:1px solid #c9d2e3;font-size:15px;font-weight:600}
 .btn.sec:hover{background:#f3f6fb}
-.btn.off{background:var(--soft);color:#6b7690;cursor:default}
 .btn[disabled]{opacity:.6;cursor:default}
 .btn svg{flex-shrink:0}
 .link{background:none;border:0;padding:0;min-height:44px;display:inline-flex;align-items:center;font-size:14px;font-weight:600;color:var(--navy);text-align:left;text-decoration:none}
@@ -114,6 +113,6 @@ input.amt{width:100%;min-height:50px;border:1px solid #c9d2e3;border-radius:12px
 <div id="app"><div class="top"><img src="../logo/rp-logo.svg" alt="Rowland Plumbing" width="203" height="52"><span>Customer Portal</span></div><div class="msg"><div class="sub">Loading your job…</div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:24px;text-align:center">This page needs JavaScript. Please call Rowland Plumbing at (717) 577-6929.</p></noscript>
-<script src="portal.js?v=202612100335"></script>
+<script src="portal.js?v=202612100350"></script>
 </body>
 </html>

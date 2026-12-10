@@ -1,9 +1,9 @@
 'use strict';
 /* Rowland Plumbing Customer Portal.
-   Opens from a private link: portal/#<key>. The key goes to three database functions (supabase/customer-page.sql) and
+   Opens from a private link: portal/#<key>. The key goes to three database functions (supabase/customer-portal.sql) and
    nowhere else. They answer with a customer-safe copy of one job. This page only shows it: it has no sign-in, reads no
-   tables, and can't change a job or an invoice. The two things it can send are the customer's choice about update texts
-   and "I sent my payment", which a person at Rowland Plumbing then checks.
+   tables, and can't change a job or an invoice. The one thing it can send is "I sent my payment", which a person at
+   Rowland Plumbing then checks.
    Everything from the server is treated as plain text and escaped before it is shown. */
 (() => {
 const API = 'https://nocsbsddrpklglxpuqjc.supabase.co', PUB = 'sb_publishable_6Lf0LdyB8hAmwApPlAJ9XQ_ldLTg9ku';   // publishable key: safe in a page, it only reaches the three functions
@@ -33,7 +33,7 @@ const ICON = {
 
 /* ---------- state ---------- */
 let P = null;                    // the page data, as last received
-let X = {};                      // what the page has told us before: update texts choice, "I sent my payment", closing time
+let X = {};                      // what the page has told us before: "I sent my payment", and its closing time
 let view = 'home', docId = '', openWay = '', err = '', busy = false, justPaid = null, lastBal = null;
 let flash = new Set(), seenTasks = null;
 const PH = { pn: -1, list: null, loading: false };
@@ -107,10 +107,10 @@ function stage() {
     <div class="steps" role="img" aria-label="Job status: ${esc(label)}">${['Estimate', 'Scheduled', 'In progress', 'Completed', 'Paid'].map((n, i) => {
       const c = i < cur ? 'done' : i === cur ? 'cur' : ''; return `<div class="step ${c}"><i>${c === 'done' ? CHECK : ''}</i>${n}</div>`; }).join('')}</div></div>`;
 }
-function reach() {
+function reach(title = 'Questions?') {
   const b = P.biz || {}, t = tel(b.phone || PHONE), first = esc(P.tech || 'Us');
   const subj = encodeURIComponent(`${P.title || 'My job'} with ${b.name || 'Rowland Plumbing'}`);
-  return `<div><h2>Questions?</h2><div class="two"><a class="btn sec" href="sms:${esc(t)}">${ICON.chat}Text ${first}</a>${b.email ? `<a class="btn sec" href="mailto:${esc(encodeURIComponent(b.email).replace(/%40/g, '@'))}?subject=${subj}">${ICON.mail}Email ${first}</a>` : `<a class="btn sec" href="tel:${esc(t)}">Call ${first}</a>`}</div></div>`;
+  return `<div>${title ? `<h2>${title}</h2>` : ''}<div class="two"><a class="btn sec" href="sms:${esc(t)}">${ICON.chat}Text ${first}</a>${b.email ? `<a class="btn sec" href="mailto:${esc(encodeURIComponent(b.email).replace(/%40/g, '@'))}?subject=${subj}">${ICON.mail}Email ${first}</a>` : `<a class="btn sec" href="tel:${esc(t)}">Call ${first}</a>`}</div></div>`;
 }
 function moneyCard() {
   const bs = bills(); if (!bs.length) return '';
@@ -203,7 +203,7 @@ function paidView() {
     ${last ? `<button class="btn" data-a="doc" data-id="${esc(last.id)}">View ${b <= 0.004 ? 'Paid Receipt' : 'Invoice'}</button>` : ''}
     ${P.rep || num(P.pn) ? '<button class="btn sec" data-a="go" data-v="report">Job Report and Photos</button>' : ''}</div>
     ${rev ? `<div class="card p tight"><div style="font-size:16px;font-weight:700">How did we do?</div><div class="sub">A quick Google review helps a small family business like ours.</div><a class="btn sec" href="${esc(rev)}" target="_blank" rel="noopener noreferrer">Leave a Review</a></div>` : ''}
-    <div class="card p tight"><h2 style="margin:0">Need something else?</h2>${reach()}</div>
+    <div class="card p tight"><h2 style="margin:0">Need something else?</h2>${reach('')}</div>
     <button class="link" style="align-self:center" data-a="go" data-v="home">Back to my job</button></div>`;
 }
 function reportView() {
@@ -291,7 +291,7 @@ async function pdf(kind) {
         if (i === 0) { doc.addPage(); y = M; label('Job photos'); } room(h + 34);
         const x = (W - ww) / 2; doc.setFillColor(...NAVY); doc.rect(x - 3, y - 3, ww + 6, h + 24, 'F');
         doc.addImage(p.data, /png/.test(p.data.slice(0, 20)) ? 'PNG' : 'JPEG', x, y, ww, h); text('Photo ' + (i + 1), W / 2, y + h + 14, { b: true, s: 10, c: [255, 255, 255], a: 'center' }); y += h + 40; });
-      name = (fin ? 'Completion Report' : 'Progress Report') + (P.name ? '_' + P.name : '');
+      name = (fin ? 'Completion Report' : 'Progress Report') + (P.full || P.name ? '_' + (P.full || P.name) : '');
     }
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.5); doc.line(M, H - 44, W - M, H - 44); text([b.name || 'Rowland Plumbing', b.phone && nicePhone(b.phone)].filter(Boolean).join('   |   '), M, H - 30, { s: 9, c: MUT }); text(`Page ${i} of ${pages}`, W - M, H - 30, { s: 9, c: MUT, a: 'right' }); }

@@ -48,4 +48,4 @@ The same app works on an iPhone and on a laptop. Phones get bottom tabs. Screens
 
 ## Customer Portal
 
-A private, view-only page for each job that the customer opens from a link. Setup and how it is kept safe: [CUSTOMER-PAGE-SETUP.md](CUSTOMER-PAGE-SETUP.md).
+A private, view-only page for each job that the customer opens from a link. Setup and how it is kept safe: [CUSTOMER-PORTAL-SETUP.md](CUSTOMER-PORTAL-SETUP.md).

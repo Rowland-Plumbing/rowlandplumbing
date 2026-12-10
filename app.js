@@ -112,7 +112,7 @@ const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 
 const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 10001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos', 'buys', 'profiles'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
-/* The customer page keeps two more lists, loaded beside the rest but left out of backups: portal (the customer-safe copy of a job) and portalx (what the page reports back). */
+/* The Customer Portal keeps two more lists, loaded beside the rest but left out of backups: portal (the customer-safe copy of a job) and portalx (what the page reports back). */
 const PORTAL_COLS = ['portal', 'portalx'];
 let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], portal: [], portalx: [], cfg: { ...DEF_CFG } };
 
@@ -1838,7 +1838,7 @@ function repDoc(id, prog) {
     /* Only the completion report starts the photo clean-up clock. A progress report leaves the photos for the final one. */
     sent: () => { const x = jobById(id), k = prog ? 'progSent' : 'repSent'; if (x && x[k] !== today()) { x[k] = today(); put('jobs', x); } }, copy: () => copyText(reportText(j, prog), 'Report copied.') };
 }
-/* When the job has a customer page, every invoice, estimate and report message also carries its link. */
+/* When the job has a Customer Portal, every invoice, estimate and report message also carries its link. */
 const docOf = key => { const [k, id] = String(key || '').split(':'), d = k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : k === 'prog' ? repDoc(id, true) : null;
   const line = d ? portalLine(k === 'inv' ? jobById(d.obj.jobId) : d.obj) : '';
   if (line) { d.msg += line; d.emailFull += line; d.textFull += line; }
@@ -2746,7 +2746,7 @@ function dropPhoto(jobId, id) {
   PHOTOS[jobId] = (PHOTOS[jobId] || []).filter(p => p.id !== id);
   write(photoPath(jobId, id), null); savePhotosLocal(jobId); afterCount(jobId);
 }
-/* The job remembers how many After photos it has, so its customer page knows when to show them. */
+/* The job remembers how many After photos it has, so its Customer Portal knows when to show them. */
 function afterCount(jobId) {
   const j = jobById(jobId), n = photosOf(jobId, 'after').length; if (!j || (num(j.afterN) === n && !(n && j.photosGone))) return;
   j.afterN = n; if (n) delete j.photosGone; put('jobs', j);
@@ -3954,18 +3954,19 @@ document.addEventListener('visibilitychange', () => {
   if (fresh) { toast('Opening directions…'); setTimeout(() => { location.href = dirHref(a); }, 400); }
 });
 
-/* ================= customer page =================
+/* ================= Customer Portal =================
    The Customer Portal: a private, view-only web page for one job (portal/#<key>): live status, the task checklist, the estimate and invoice,
    ways to pay and the reports. The customer can look and pay. They can change nothing.
 
    How it stays safe:
-   - The page never reads the database tables. It calls three database functions (supabase/customer-page.sql) that need the key.
+   - The page never reads the database tables. It calls three database functions (supabase/customer-portal.sql) that need the key.
    - This app saves a customer-safe copy of the job at portal/<job id>, built by portalSnap below. That copy is ALL the page can
      ever show, and it carries no address, phone, email, notes, costs or crew details. Add a field there only if a stranger
      holding the link could safely see it.
-   - What the page reports back (times opened, update texts yes or no, "I sent my payment") lands in portalx/<job id>,
+   - What the page reports back (times opened and "I sent my payment") lands in portalx/<job id>,
      written only by the database functions.
-   - The link closes by itself 24 hours after the job is completed and paid. Owner and Admin can turn one off at any time. */
+   - The link closes by itself 24 hours after the job is completed and paid. Owner and Admin can turn one off at any time.
+   - The link is sent once (portalMsg). The page then keeps itself up to date; the app never sends update texts. */
 const PORTAL = { q: new Set(), t: 0, sweepT: 0, health: null };
 const portalAny = jobId => (S.portal || []).find(p => p.id === jobId);
 const portalOf = jobId => { const p = portalAny(jobId); return p && p.k && !p.off ? p : null; };
@@ -4072,7 +4073,7 @@ function portalMsg(j) {
   const p = portalOf(j.id), f = firstWord(j.customer), who = firstWord(S.cfg.owner), co = S.cfg.company || 'Rowland Plumbing';
   return p ? `Hello${f ? ' ' + f : ''}, this is ${who ? who + ' from ' + co : co}, reaching out about your requested service.\n\nIf you would like to track our progress and view any applicable estimates, invoices, ways to pay and completion reports, please tap the link below to follow along:\n${portalUrl(p)}` : '';
 }
-/* The Customer page box on a job. */
+/* The Customer Portal box on a job: share the link, see whether it has been opened, turn it off. */
 function portalBox(j) {
   if (!SB.client || j.status === 'cancelled') return '';
   const id = esc(j.id), p = portalAny(j.id), live = portalOf(j.id), x = portalX(j.id), staff = isStaff();
@@ -4090,18 +4091,18 @@ function portalBox(j) {
     <p class="hint">${seen}.${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself as tasks, photos, the estimate and the invoice change. You only send the link once.</p>
     ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
       <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
-    <div class="acts"><button class="btn p" data-act="portalsend" data-id="${id}" >${ICON.share}Share Customer Portal</button></div>
+    <div class="acts"><button class="btn p" data-act="portalsend" data-id="${id}">${ICON.share}Share Customer Portal</button></div>
     ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress.</p>` : ''}
     ${staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
 }
-/* Send the link: Text, Email or Copy. */
+/* Share the link: Email, Text or More, laid out like sharing an invoice. */
 function portalSheet(jobId) {
   openSheet(() => {
     const j = jobById(jobId), p = j && portalOf(jobId); if (!p) return gone('Customer Portal');
-    const c = custOfJob(j), tel = telHref(c.phone), x = portalX(jobId), msg = portalMsg(j), id = esc(jobId);
+    const c = custOfJob(j), tel = telHref(c.phone), msg = portalMsg(j), id = esc(jobId);
     const subj = `${S.cfg.company || 'Rowland Plumbing'} Customer Portal${j.title ? ': ' + j.title : ''}`;
     return sheetHead('Customer Portal') + `<div class="sb">
-            <div class="box"><h3>Message to ${esc(j.customer || 'the customer')}</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(msg)}</p></div>
+      <div class="box"><h3>Message to ${esc(j.customer || 'the customer')}</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(msg)}</p></div>
       <div class="qacts shareacts">
         <button type="button" class="qa" data-act="portalmail" data-id="${id}" data-s="${esc(subj)}"><span class="qi">${ICON.mail}</span>Email</button>
         <button type="button" class="qa" data-act="portaltext" data-id="${id}"${tel ? '' : ' disabled'}><span class="qi">${ICON.chat}</span>Text</button>
@@ -4116,7 +4117,7 @@ function portalSheet(jobId) {
   }, { live: true });
 }
 const portalSent = jobId => { const p = portalOf(jobId); if (p && !readOnly && p.sent !== today()) put('portal', { ...p, sent: today() }); };
-/* Settings: the off switch for every customer page, and a look at wrong-link attempts. */
+/* Settings: the off switch for the whole Customer Portal, and a look at wrong-link attempts. */
 async function portalHealth() {
   if (!portalCan()) return;
   try { const { data, error } = await SB.client.rpc('portal_health'); PORTAL.health = error ? { err: /function|schema cache|does not exist/i.test(error.message || '') ? 'setup' : 'net' } : data; } catch (e) { PORTAL.health = { err: 'net' }; }
@@ -4125,7 +4126,7 @@ async function portalHealth() {
   if (h && num(h.hour) > 20 && isStaff()) {
     const id = 'portalguess-' + today();
     if (!todos().some(t => t.id === id)) { put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', who: 'owner', whoName: nameFor('owner') || 'Owner', done: false, kind: 'task', title: 'Customer Portal: many wrong links tried', due: today(), remind: '', place: '', cart: false,
-      note: `${h.hour} wrong customer-page links were tried in the last hour. The database slows guessing down by itself and no page was opened by a wrong link. If it keeps up, turn the Customer Portal off in Settings, Customer Portal, and call for help.` }); notifyPush({ kind: 'task', id }); }
+      note: `${h.hour} wrong Customer Portal links were tried in the last hour. The database slows guessing down by itself and no page was opened by a wrong link. If it keeps up, turn the Customer Portal off in Settings, Customer Portal, and call for help.` }); notifyPush({ kind: 'task', id }); }
   }
 }
 function portalSet() {
@@ -4139,7 +4140,7 @@ function portalSet() {
       <div class="box"><h3>Open links <span class="hint">${live.length}</span></h3>
         ${live.length ? `<div class="list">${live.map(p => { const j = jobById(p.id) || {}, x = portalX(p.id); return `<button class="row" data-act="job" data-id="${esc(p.id)}"><span class="grow"><span class="t">${esc(j.customer || p.name || 'Customer')}</span><span class="s">${esc([j.title, num(x.views) ? 'opened ' + plural(num(x.views), 'time') : 'not opened yet'].filter(Boolean).join(' · '))}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div><p class="hint">Open a job to turn off or replace its link.</p>` : '<p class="hint">No customer pages are open right now.</p>'}</div>
       <div class="box"><h3>Wrong links tried</h3>
-        <p class="hint">${!h ? 'Checking…' : h.err === 'setup' ? '<b>One step left:</b> run supabase/customer-page.sql in Supabase (SQL Editor) so customer pages can open. See CUSTOMER-PAGE-SETUP.md.' : h.err ? 'Couldn’t check right now.' : `${num(h.hour)} in the last hour, ${num(h.day)} in the last day. A few are normal (mistyped or old links). The database blocks guessing by itself, and the owner gets a task if this jumps.`}</p></div>
+        <p class="hint">${!h ? 'Checking…' : h.err === 'setup' ? '<b>One step left:</b> run supabase/customer-portal.sql in Supabase (SQL Editor) so customer pages can open. See CUSTOMER-PORTAL-SETUP.md.' : h.err ? 'Couldn’t check right now.' : `${num(h.hour)} in the last hour, ${num(h.day)} in the last day. A few are normal (mistyped or old links). The database blocks guessing by itself, and the owner gets a task if this jumps.`}</p></div>
       <button class="btn p big wide" data-act="saveclose">Save and Close</button></div>`;
   }, { live: true });
 }
@@ -4549,7 +4550,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-10', ['Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Reports can be saved straight to the Customer Portal without sending them', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Customer Portal: one simple message carries the link, sent once. The page keeps itself up to date, so there are no update texts to send', 'Backup files are now named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date', 'Customer Portal (optional): a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for the whole Customer Portal', 'Links close 24 hours after the job is completed and paid']],
+  ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
@@ -5096,8 +5097,6 @@ const A = {
   completeinv: el => completeAndInvoice(el.dataset.id),
   completeonly: el => { const j = jobById(el.dataset.id); if (!j) return; j.status = 'done'; j.doneOn = j.doneOn || today(); put('jobs', j); render(); refreshSheet();
     if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } toast('Job complete.'); },
-  completeclose: el => { const j = jobById(el.dataset.id); if (!j) return; j.status = 'done'; j.doneOn = j.doneOn || today(); put('jobs', j);
-    if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } closeSheet(); toast('Job complete and closed.'); },
   saveclose: el => { const m = el.dataset.inv && $('#mattot'), v = m && invById(el.dataset.inv);
     if (v && Math.abs(r2(num(m.value)) - r2(invTotals(v).mats)) > 0.004) { const b = document.querySelector('[data-act=matsave]'); if (b) A.matsave(b); }
     if (STACK.length > 1) back(); else closeSheet(); toast('Saved.'); },
@@ -5203,7 +5202,7 @@ const C = {
   invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
 };
 C.pbcat = el => { pbRead(); const c = CATALOG.find(x => x[1] === el.value); PBE.cat = el.value; PBE.sub = c ? c[2][0][0] : ''; refreshSheet(); };
-const CLERK_BLOCK = new Set(['newjob', 'editjob', 'deljob', 'calnew', 'completeinv', 'completeclose', 'completeonly', 'addtask', 'deltask', 'delmat', 'usemats', 'undouse', 'vmatuse', 'vmatskip', 'matqty', 'newitem', 'delitem', 'qty', 'level', 'move', 'restock', 'buyline', 'buyall', 'buyneed', 'newsvc', 'delsvc', 'svc', 'shiftjob', 'clock', 'photo', 'delphoto', 'addreceipt', 'delreceipt', 'newequip', 'delequip', 'pbnew', 'pbdel', 'pbreset', 'catedit', 'catadd', 'cartundo', 'newstore', 'delstore', 'editstore', 'editloc', 'delloc']);
+const CLERK_BLOCK = new Set(['newjob', 'editjob', 'deljob', 'calnew', 'completeinv', 'completeonly', 'addtask', 'deltask', 'delmat', 'usemats', 'undouse', 'vmatuse', 'vmatskip', 'matqty', 'newitem', 'delitem', 'qty', 'level', 'move', 'restock', 'buyline', 'buyall', 'buyneed', 'newsvc', 'delsvc', 'svc', 'shiftjob', 'clock', 'photo', 'delphoto', 'addreceipt', 'delreceipt', 'newequip', 'delequip', 'pbnew', 'pbdel', 'pbreset', 'catedit', 'catadd', 'cartundo', 'newstore', 'delstore', 'editstore', 'editloc', 'delloc']);
 const CLERK_CHANGE = new Set(['cartcheck', 'jobstatus', 'tasktoggle', 'jobtemplate']);
 const CHANGE_SAVES = new Set(['cartcheck', 'jobstatus', 'tasktoggle', 'jobtemplate']);
 const viewOnly = () => { toast('You have view-only access. Ask the owner for edit access to make changes.'); };
@@ -5583,12 +5582,12 @@ async function supaAuth(mode, email, pass, name) {
   SB.session = data.session; enterSupabase(); return {};
 }
 
-/* Customer page */
+/* Customer Portal */
 Object.assign(A, {
   portalset: () => isOwner() && portalSet(),
   portalnew: async el => { if (!isStaff()) return; if (!portalCan()) return toast('The Customer Portal needs the website version, signed in and online.');
     const id = el.dataset.id; if (!PORTAL.health || PORTAL.health.err) await portalHealth();   // make sure the database piece is installed before handing out a link
-    if (PORTAL.health && PORTAL.health.err === 'setup') return toast('One step left: run supabase/customer-page.sql in Supabase. See CUSTOMER-PAGE-SETUP.md.');
+    if (PORTAL.health && PORTAL.health.err === 'setup') return toast('One step left: run supabase/customer-portal.sql in Supabase. See CUSTOMER-PORTAL-SETUP.md.');
     const p = portalNew(id); if (p) { refreshSheet(); portalSheet(id, 'link'); } },
   portalrenew: el => { if (!isStaff() || !sure(el, 'Tap again: the old link stops working')) return; if (portalNew(el.dataset.id)) { refreshSheet(); portalSheet(el.dataset.id, 'link'); toast('New link made. The old one no longer works.'); } },
   portaloff: el => { if (!isStaff() || !sure(el, 'Tap again to turn off this link')) return; portalOff(el.dataset.id); refreshSheet(); toast('Link turned off. It can never be used again.'); },
@@ -5857,7 +5856,7 @@ Object.assign(F, {
   }
 });
 
-['newtodo', 'edittodo', 'ticktodo', 'deltodo', 'qapprove', 'completeclose', 'completeonly'].forEach(x => CHANGES_DATA.add(x)); CHANGE_SAVES.add('tododone');
+['newtodo', 'edittodo', 'ticktodo', 'deltodo', 'qapprove', 'completeonly'].forEach(x => CHANGES_DATA.add(x)); CHANGE_SAVES.add('tododone');
 
 /* ================= start-up ================= */
 function startLocal() {

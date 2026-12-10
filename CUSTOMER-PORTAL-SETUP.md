@@ -1,20 +1,21 @@
 # Customer Portal setup
 
-The Customer Portal is optional. Customers still get their invoice and ways to pay the usual way; the portal is there for anyone who wants a closer look. It is a private, view-only web page for one job. The customer opens it from a link you text or email and sees live progress, the task checklist, the estimate and invoice, ways to pay and the reports.
+The Customer Portal is optional. Customers still get their invoice and ways to pay the usual way; the portal is there for anyone who wants a closer look. It is a private, view-only web page for one job. The customer opens it from a link you send once and sees the job status, the estimate and invoice, ways to pay and the reports. It updates by itself.
 
 ## One-time setup (about 2 minutes)
 
 1. Open [Supabase](https://supabase.com/dashboard/project/nocsbsddrpklglxpuqjc/sql/new), SQL Editor, New query.
-2. Open [supabase/customer-page.sql](supabase/customer-page.sql), copy all of it, paste it in and click **Run**. It is safe to run more than once.
+2. Open [supabase/customer-portal.sql](supabase/customer-portal.sql), copy all of it, paste it in and click **Run**. It is safe to run more than once.
 3. In the app, open **Settings, Customer Portal**. Under "Wrong links tried" it should show numbers, not "One step left".
 
 No keys or passwords are needed, and no Edge Function changes.
 
 ## Using it
 
-- Open a job. In the **Customer Portal** box tap **Share Customer Portal**, then **Text** or **Email**.
+- Open a job. In the **Customer Portal** box tap **Share Customer Portal**, then **Email**, **Text** or **More**. Send it once; there is nothing to resend.
 - From then on the page follows the job by itself: tasks checked off, tasks added, estimate changes, the invoice, photos and payments. Owner, Admin and Crew changes all show up.
-- **I've Arrived** marks the arrival on the page and offers a ready-made text.
+- Set the job to **In Progress** when work starts. The first time, the page shows the arrival time.
+- On a Progress or Completion Report, tap **Save to Customer Portal** and the customer can open and download it there. No need to send it.
 - Invoice, estimate and report messages sent from the app include the link automatically.
 - If the customer taps **I Sent My Payment** (Zelle, Venmo, Cash App, check), the owner gets a task and a phone alert. Their page shows "Payment pending" until you record the payment on the invoice. Card payments through Square mark the invoice paid by themselves.
 
@@ -35,5 +36,5 @@ No keys or passwords are needed, and no Edge Function changes.
 ## Files
 
 - `portal/index.html`, `portal/portal.js`: the Customer Portal the customer sees, at `app.rowlandplumbing.com/portal/`.
-- `supabase/customer-page.sql`: the database functions and rules.
-- `app.js`, section "customer page": the Customer page box, sending, and the customer-safe copy (`portalSnap`).
+- `supabase/customer-portal.sql`: the database functions and rules.
+- `app.js`, section "Customer Portal": the box on a job, sharing, and the customer-safe copy (`portalSnap`).
