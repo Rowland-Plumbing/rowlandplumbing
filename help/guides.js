@@ -1,0 +1,345 @@
+/* Help Center guides. Owner only for now.
+   Each guide: id, t (title), s (one line under the title), intro, steps [[step title, text, picture]], tips, see (related guide ids).
+   Pictures live in help/img and use made-up customers and crew only. Text may use <b>. */
+window.RP_HELP = {
+  groups: [
+    { t: 'Getting Started', ids: ['nav', 'flow'] },
+    { t: 'Customers and Jobs', ids: ['cust', 'job', 'tasks'] },
+    { t: 'Money', ids: ['bill', 'pay', 'portal', 'reports'] },
+    { t: 'Services and Stock', ids: ['svc', 'pb', 'stock'] },
+    { t: 'Team', ids: ['team', 'roles', 'time'] },
+    { t: 'Settings and Data', ids: ['settings', 'exports'] }
+  ],
+  guides: {
+    nav: {
+      t: 'Getting Around the App', s: 'The tabs, the top buttons and how records open',
+      intro: 'Everything in the app lives under four tabs at the bottom. Records like jobs, invoices and customers open as a card that slides up over the screen.',
+      steps: [
+        ['The four tabs', '<b>Home</b> is today at a glance. <b>Calendar</b> shows jobs, tasks and due dates by day. <b>Work</b> holds every job and invoice. <b>Directory</b> holds customers, services and inventory.', 'nav-tabs'],
+        ['Home', 'The top of Home shows jobs today, money owed to you and how many things are on the To Buy list. Tap any number to open that list. Below it are new requests, today’s jobs, your tasks, money owed and the shopping list.', 'nav-home'],
+        ['Cart and Settings', 'The two buttons at the top right are always there. The cart opens the shopping list. The gear opens Settings, where this Help Center lives.', 'nav-top'],
+        ['Work: jobs and invoices', 'Switch between <b>Jobs</b> and <b>Invoices</b> at the top. The chips filter by status, and the search box finds a job by customer, title or address.', 'nav-work'],
+        ['Directory', 'Switch between <b>Customers</b>, <b>Services</b> and <b>Inventory</b>. The blue button at the top right always adds a new one of whatever you are looking at.', 'nav-dir'],
+        ['Records open as cards', 'Tap a job, invoice or customer and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet'],
+        ['Save and Close', 'Every record ends with a <b>Save and Close</b> bar pinned to the bottom of the screen. Most changes save the moment you make them, and this button saves anything you typed and closes the card.', 'nav-save']
+      ],
+      tips: ['Put the app on your Home Screen: in Safari tap Share, then Add to Home Screen. It opens like an app and works with no signal.', 'Pull down on Home or tap App Version in Settings if something looks out of date.'],
+      see: ['flow', 'settings']
+    },
+    flow: {
+      t: 'A Job From Start to Finish', s: 'Customer, job, estimate, work, invoice, paid',
+      intro: 'This is the whole path for a typical job. Each step links to its own guide if you want more detail.',
+      steps: [
+        ['1. Add the customer', 'Directory, Customers, <b>New Customer</b>. Or skip this and add them right inside the new job.', 'cust-new'],
+        ['2. Create the job', 'Work, <b>New Job</b>. Pick the service, pick or add the customer, and set the date. Picking a service fills in the tasks, materials and price for you.', 'job-form-svc'],
+        ['3. Send an estimate (optional)', 'In the job, under Estimate and Invoice, tap <b>Create Estimate</b>. Skip it for small jobs and tap <b>Invoice Without Estimate</b> later instead.', 'bill-start'],
+        ['4. Customer approves', 'Open the estimate, tap <b>Approved</b>, then <b>Convert to Invoice</b>. The estimate becomes the invoice with the same lines.', 'bill-approve'],
+        ['5. Head out', 'On the job, <b>On My Way</b> texts the customer your arrival time. <b>Directions</b> opens Maps.', 'job-contact'],
+        ['6. Arrive and do the work', 'Set the status to <b>In Progress</b> when you get there. The app stamps your arrival time. Check off tasks and mark materials used as you go.', 'job-status'],
+        ['7. Finish and invoice', 'At the bottom of the job, tap <b>Complete and Invoice</b>. The job is marked Completed and the invoice opens ready to send.', 'bill-complete'],
+        ['8. Share it', 'In Share with the Customer, tap <b>Invoice</b> to text or email the PDF, or <b>Customer Portal</b> to send one live link.', 'pay-share'],
+        ['9. Get paid', 'When the money comes in, open the invoice and tap <b>Paid in Full</b>, or record a part payment. Card payments through Square mark themselves paid.', 'pay-full'],
+        ['10. Done', 'The job shows Completed and the invoice shows Paid. Tap <b>Save and Close</b>. Nothing else to do.', 'job-list']
+      ],
+      see: ['job', 'bill', 'pay']
+    },
+    cust: {
+      t: 'Add a New Customer', s: 'By hand, from iPhone Contacts, or many at once',
+      intro: 'Customers hold the name, phone, email and address that print on estimates and invoices. Every job you do for them shows on their record.',
+      steps: [
+        ['Open Customers', 'Tap <b>Directory</b>, then <b>Customers</b>, then <b>New Customer</b> at the top right.', 'cust-new'],
+        ['Fill in their details', 'Only the name is required. Add a phone and email so you can text or email them paperwork. <b>Use iPhone Contact</b> fills everything in from a contact on your phone. Notes are for you, like gate codes or pets.', 'cust-form'],
+        ['Save', 'Tap <b>Save</b>. Their record opens, showing what they owe, their jobs, and Call, Text and Directions buttons. <b>New Job for This Customer</b> starts a job with them already filled in.', 'cust-record'],
+        ['Bring in many at once', 'Tap <b>Import Contacts</b> at the top of Customers to pick several people from your phone’s contacts in one go.', 'cust-import']
+      ],
+      tips: ['You can also add a new customer while making a job: pick New Customer instead of Existing.', 'Website requests come in with the customer’s details. Open the request and tap Save to Customers to keep them.'],
+      see: ['job']
+    },
+    job: {
+      t: 'Create and Schedule a Job', s: 'New jobs, statuses and website requests',
+      intro: 'A job is one visit or project for one customer. It holds the schedule, tasks, materials, photos, the estimate and the invoice.',
+      steps: [
+        ['Start a new job', 'Tap <b>Work</b>, then <b>New Job</b>. You can also tap a day in the Calendar, or New Job for This Customer on a customer.', 'job-new'],
+        ['Pick the service and customer', 'Choose a service from the list and its tasks, materials and price come with it. Pick <b>Something else</b> for a one-off. Then choose an <b>Existing</b> customer or add a <b>New Customer</b>.', 'job-form-svc'],
+        ['Address and date', 'The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
+        ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived.', 'job-status'],
+        ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> (texts your arrival time) and Directions.', 'job-contact'],
+        ['Website requests', 'Requests from your website land on Home under <b>New Requests</b> and send you a notification. Open one, call the customer, then set a date to make it Scheduled.', 'job-requests']
+      ],
+      tips: ['A job with a date shows on the Calendar and in Today’s Jobs on Home.', 'Cancelled jobs stay on record. Change the status back any time.'],
+      see: ['tasks', 'bill', 'flow']
+    },
+    tasks: {
+      t: 'Tasks and Checklists', s: 'Job checklists and to-dos for you or the crew',
+      intro: 'There are two kinds of tasks. Each job has its own checklist of work steps. Separately, you can make to-do tasks for yourself or anyone on the team, with a due date and a phone reminder.',
+      steps: [
+        ['A job’s checklist', 'Open a job and scroll to <b>Tasks</b>. Tap the box as each step is done. The count shows how far along the job is. The X removes a step.', 'task-job'],
+        ['Add steps to a job', 'Type a step under <b>Add a Task</b> and tap Add. <b>Add a Service</b> adds that service’s whole list of tasks and materials at once.', 'task-add'],
+        ['Make a to-do', 'On Home, tap <b>+ New Task</b> next to Tasks Due. You can also add one from the Calendar.', 'task-home'],
+        ['Who and when', 'Write what needs doing, choose who it is for in <b>Assign To</b>, and set the deadline. The person gets a notification on their phone.', 'task-form'],
+        ['Reminder, place and cart', 'Turn on <b>Send a Reminder Alert</b> to get a phone alert at a set time. Add where it happens, and <b>Attach the Shopping Cart</b> so they can open the cart right from the task.', 'task-remind']
+      ],
+      tips: ['Tasks due today show on Home. All tasks show on the Calendar on their due date.', 'Tap a task’s box to mark it done. It stays on the Calendar as done for that day.'],
+      see: ['job']
+    },
+    bill: {
+      t: 'Estimates and Invoices', s: 'Start either way, convert, options and terms',
+      intro: 'You can start with an estimate and convert it to an invoice once the customer says yes, or skip the estimate and go straight to an invoice. Both are tied to a job.',
+      steps: [
+        ['Start from the job', 'Open the job. Under <b>Estimate and Invoice</b>, tap <b>Create Estimate</b>, or <b>Invoice Without Estimate</b> to skip straight to billing. The bar shows where the job is: Estimate, Work, Invoice, Paid.', 'bill-start'],
+        ['Or from the Invoices list', 'Tap <b>Work</b>, then <b>Invoices</b>, then <b>New Estimate/Invoice</b>, and pick the job.', 'bill-from-work'],
+        ['Labor', 'Pick the job. Hours fill in from the job’s tasks and the rate comes from Settings. Change either one for this estimate.', 'bill-labor'],
+        ['Materials', '<b>Copy from Job</b> brings in the job’s materials with your prices. Add more from the Price Book. Change the quantity or price on any line.', 'bill-mats'],
+        ['Options for the customer', 'Give good, better, best choices with <b>Add Option</b>. The customer picks one and it goes on the invoice.', 'bill-options'],
+        ['How materials show', '<b>Separate Line Items</b> lists every part. <b>Single Line Item</b> shows one Materials total. Below this are Other Charges, a Discount, and the total.', 'bill-detail'],
+        ['Payment terms', 'On an invoice, pick <b>On Receipt</b>, <b>Net 15</b> or <b>Net 30</b>. The due date sets itself from the invoice date.', 'bill-terms'],
+        ['Send the estimate', 'Save, then use <b>Share with the Customer</b>: Estimate sends the PDF, Customer Portal sends the live link.', 'bill-share-est'],
+        ['Approve and convert', 'When the customer says yes, open the estimate, tap <b>Approved</b>, then <b>Convert to Invoice</b>.', 'bill-approve'],
+        ['Complete and Invoice', 'No estimate? When the work is done, tap <b>Complete and Invoice</b> at the bottom of the job. It marks the job complete and makes the invoice from the job’s labor and materials.', 'bill-complete'],
+        ['Change it later', 'Open any estimate or invoice and tap <b>Edit</b>.', 'bill-edit'],
+        ['See what they see', 'At the bottom of an invoice, <b>Preview What the Customer Sees</b> shows the PDF. <b>Void Invoice</b> cancels it and keeps it on record.', 'bill-preview']
+      ],
+      tips: ['Labor rate, tax, numbering, terms text and the estimate valid days are in Settings, Invoices and Estimates.', 'Extra work on the same job? Use New Estimate or New Invoice at the bottom of the Estimate and Invoice box.'],
+      see: ['pay', 'portal']
+    },
+    pay: {
+      t: 'Get Paid', s: 'Ways to Pay, payments, reminders',
+      intro: 'Every unpaid invoice shows the customer how to pay. You record payments as they come in, and card payments through Square record themselves.',
+      steps: [
+        ['Set up Ways to Pay once', 'Settings, <b>Ways to Pay</b>. Turn on card through Square, check, cash, Cash App, Venmo and Zelle, and fill in your handles. These print on every unpaid invoice.', 'pay-ways'],
+        ['Send the invoice', 'In <b>Share with the Customer</b>, tap <b>Invoice</b> to text or email the PDF.', 'pay-share'],
+        ['Record a part payment', 'Under <b>Payments</b>, enter the amount, how they paid, the date and a note like a check number. Tap <b>Record Part Payment</b>. The balance updates.', 'pay-part'],
+        ['Paid in full', 'When the rest comes in, tap <b>Paid in Full</b>. The invoice turns Paid and the paid receipt is ready to send.', 'pay-full'],
+        ['Quick mark paid from the job', 'On the job, pick how they paid next to <b>Paid by</b> and tap <b>Mark Paid</b>.', 'pay-job'],
+        ['Past due reminder', 'Past due invoices show a yellow banner. <b>Send Reminder</b> opens a text to the customer with the balance and a link.', 'pay-remind'],
+        ['See the money', 'Work, Invoices: <b>Income</b> shows money received by week, month and year. <b>QuickBooks Export</b> downloads it for your books.', 'pay-income']
+      ],
+      tips: ['If a customer taps I Sent My Payment on their portal, you get a notice on the invoice. Check your account, then mark it paid.', 'Home shows Money Owed, with past due invoices first.'],
+      see: ['bill', 'portal', 'exports']
+    },
+    portal: {
+      t: 'Customer Portal', s: 'One private link for the customer',
+      intro: 'The Customer Portal is one private page per job. The customer can follow the job, see the estimate, invoice and reports, and pay. It updates itself, so you only send the link once.',
+      steps: [
+        ['Send the link', 'Open the job or invoice. In <b>Share with the Customer</b>, tap <b>Customer Portal</b> and send it by text or email.', 'portal-tile'],
+        ['Add reports to it', 'Completion and progress reports have a <b>Save to Customer Portal</b> button, so the customer sees them there too.', 'rep-buttons'],
+        ['Turn it off or replace a link', 'Under the share box, <b>Turn Off Portal Link</b> closes that one page. <b>Replace Link</b> makes a new one if the old link went to the wrong person.', ''],
+        ['Emergency switch', 'Settings, <b>Customer Portal</b>. Turning it off closes every customer page at once. It also shows how many links are open and if anyone is guessing at links.', 'portal-setting']
+      ],
+      see: ['pay', 'reports']
+    },
+    reports: {
+      t: 'Reports and Photos', s: 'Progress and completion reports, before and after photos',
+      intro: 'A completion report shows the customer what was done, with the tasks, parts and your after photos. A progress report does the same partway through a bigger job.',
+      steps: [
+        ['Take photos', 'In the job, under <b>Photos</b>, add <b>Before</b> and <b>After</b> photos. Turn the phone sideways. After photos print on the completion report, 3 to a page.', 'rep-photos'],
+        ['Make the report', 'At the bottom of the job tap <b>Progress Report</b> or <b>Completion Report</b>.', 'rep-buttons'],
+        ['Check and send it', 'The report fills itself in from the job. Tap <b>Share</b> to send the PDF, <b>Copy as Text</b> for a message, or Save to Customer Portal.', 'rep-view']
+      ],
+      tips: ['Photos are deleted from the app after midnight on the day the report is sent, to save space. The PDF keeps them.', 'The warranty note printed on reports is in Settings, Invoices and Estimates.'],
+      see: ['portal']
+    },
+    svc: {
+      t: 'Services', s: 'What they do and how to make a new one',
+      intro: 'A service is a job you do often, like a water heater install. It holds the typical price, time, the task list and the materials. Picking it on a new job fills all of that in.',
+      steps: [
+        ['Find your services', 'Tap <b>Directory</b>, then <b>Services</b>. Each shows its price, typical time and materials cost. Tap one to change it.', 'svc-list'],
+        ['Make a new one', 'Tap <b>New Service</b>. Give it a name, the typical price and hours, and what’s included. What’s Included prints on estimates.', 'svc-form'],
+        ['Tasks and materials', 'Add each work step with how hard it is and the minutes it takes. Then add the materials it uses with quantities. These copy onto every job that uses the service.', 'svc-tasks'],
+        ['Use it on a job', 'On New Job, pick the service at the top. On an existing job, use Add a Service under Tasks.', 'job-form-svc']
+      ],
+      see: ['job', 'pb']
+    },
+    pb: {
+      t: 'Price Book and Materials', s: 'Set your own prices and categories',
+      intro: 'The Price Book is the list of parts and materials with their prices. Those prices fill in when you add an item to a job, estimate, invoice or service.',
+      steps: [
+        ['Open the Price Book', 'Tap <b>Directory</b>, then <b>Inventory</b>, then <b>Price Book</b>.', 'pb-open'],
+        ['Browse or search', 'Items are grouped by category. Search by name, like sanitary tee. <b>New Item</b> adds something that isn’t there.', 'pb-list'],
+        ['Set your price', 'Tap an item to see each size. Type your price for any size. Leave it blank to keep the standard price shown.', 'pb-item'],
+        ['Categories and types', '<b>Categories</b> lets you add a category, rename one, add types, or hide ones you don’t use. Changes show for everyone.', 'pb-cats']
+      ],
+      see: ['stock', 'svc']
+    },
+    stock: {
+      t: 'Inventory and Restocking', s: 'What’s on the truck, running low, the cart',
+      intro: 'Inventory is what you have on the truck and in the shop. The app counts it down as materials are used on jobs and tells you when to restock.',
+      steps: [
+        ['Counts', 'Directory, Inventory. The top shows how many items, their value and how many are running low. Use <b>−</b> and <b>+</b> to change a count.', 'inv-count'],
+        ['Full, Low or Out', 'Small stuff like fittings, glue and tape just uses <b>Full</b>, <b>Low</b> or <b>Out</b>. Tap the one that fits.', 'inv-flo'],
+        ['Add an item', 'Tap <b>New Item</b>. Pick the kind, how to track it, then the category, type and item from the Price Book. Add the bin or shelf and when to alert you.', 'inv-new'],
+        ['Restock List', 'Tap <b>Restock List</b> on Inventory to see everything at or under its alert level. <b>Download PDF</b> makes a checklist sorted by bin for the supply house.', 'inv-restock'],
+        ['Shopping cart', 'The cart at the top right lists what jobs need that you don’t have. Check items off as you buy them. <b>Bought</b> shows what you got, and <b>Stores</b> keeps supply houses for sending orders.', 'inv-cart']
+      ],
+      tips: ['Mark materials Used on a job and they come out of inventory by themselves.'],
+      see: ['pb']
+    },
+    team: {
+      t: 'Add a Team Member', s: 'Add, set pay, send the invite',
+      intro: 'Add each person once with their contact details, access and pay. Then send them an invite link so they can make their own sign-in.',
+      steps: [
+        ['Open Team and Time Cards', 'Tap the gear for <b>Settings</b>, then <b>Team and Time Cards</b>.', 'team-open'],
+        ['Your team', 'Everyone is listed with their access, pay and any missing paperwork.', 'team-list'],
+        ['Add Crew Member', 'Scroll down and tap <b>Add Crew Member</b>.', 'team-add'],
+        ['Name, phone and email', 'The name is required, plus a phone or an email so you can send the invite. Add their address for your records.', 'team-form'],
+        ['Access', 'Pick <b>Crew</b>, <b>Admin</b> or <b>Clerk</b>. The line underneath explains what they can see. See Roles and Permissions for the full table.', 'team-access'],
+        ['Pay', 'Pick the employment type and enter their <b>Hourly Rate</b>. Payroll totals use this. Only you see it.', 'team-pay'],
+        ['Hiring paperwork', 'Enter the hire date and check off the W-4 and I-9 for employees, or the W-9 for contractors. Keep the signed forms somewhere safe. Never type a Social Security number into the app.', 'team-papers'],
+        ['Save, then send the invite', 'Tap <b>Save and Close</b>. Their record opens with <b>Text Invite</b> and <b>Email Invite</b>. When they make an account with the link, it links to their record and pay.', 'team-invite']
+      ],
+      tips: ['To take someone’s access away, open them and tap Remove User. Their hours are kept.', 'Preview Login Page shows what they see when they open the invite.'],
+      see: ['roles', 'time']
+    },
+    roles: {
+      t: 'Roles and Permissions', s: 'What Owner, Admin, Clerk and Crew can do',
+      intro: 'There is one Owner. Everyone else is Admin, Clerk or Crew. You set this under Access when you add or edit a team member.',
+      table: {
+        head: ['', 'Owner', 'Admin', 'Clerk', 'Crew'],
+        rows: [
+          ['Jobs and Calendar', 'Yes', 'Yes', 'View', 'Yes'],
+          ['Tasks and checklists', 'Yes', 'Yes', 'Yes', 'Yes'],
+          ['Customers', 'Yes', 'Yes', 'Yes', 'No'],
+          ['Estimates, invoices, payments', 'Yes', 'Yes', 'Yes', 'No'],
+          ['Services and inventory', 'Yes', 'Yes', 'View', 'Yes'],
+          ['Reports and exports', 'Yes', 'Yes', 'Yes', 'No'],
+          ['Time cards', 'All', 'All', 'All', 'Their own'],
+          ['Settings, pay rates, Help Center', 'Yes', 'No', 'No', 'No']
+        ]
+      },
+      steps: [
+        ['Owner', 'You. Sees and changes everything, including Settings, pay rates, the team and this Help Center.', ''],
+        ['Admin', 'Office and paperwork: sees everything, including invoices, customers, books and everyone’s time cards, but not Settings. Can use a time card.', ''],
+        ['Clerk', 'Office help: invoices, estimates, payments, customers, reports and exports. Can see jobs and inventory but not change them. No Settings.', ''],
+        ['Crew', 'Their own time card, jobs, services and inventory. No invoices, customers, books or settings. When they finish a job, the invoice goes out from the office.', 'team-access']
+      ],
+      see: ['team']
+    },
+    time: {
+      t: 'Time Cards and Payroll', s: 'Clock in, pay periods, payroll files',
+      intro: 'The crew clock in and out on their phones. The app adds up hours, takes out breaks, works out overtime and gives you payroll totals each pay period.',
+      steps: [
+        ['Clock in and out', 'Each person clocks in from Home. You can see who is on the clock under <b>Crew Time Cards</b>, and clock someone in for them.', 'time-home'],
+        ['Open the time cards', 'Tap <b>View All</b> on Home, or Settings, Team and Time Cards, then <b>Time Cards</b>.', 'team-add'],
+        ['This pay period', 'Hours, overtime and gross pay for each person, with the run date and pay date at the top. Over 40 hours in a Wednesday-to-Tuesday week is time and a half.', 'time-sheet'],
+        ['Download for payroll', 'Under <b>Downloads</b>, get the last or this pay period as a file with one line per person, or every shift for any dates.', 'time-dl'],
+        ['Payday', 'In Team and Time Cards, set the <b>Next Payroll Day</b>. You and the Clerk get a reminder at 7 AM that day.', 'time-payday']
+      ],
+      tips: ['To fix a shift, open the person’s time card and tap Edit on that day.'],
+      see: ['team', 'exports']
+    },
+    settings: {
+      t: 'Settings, Button by Button', s: 'What each row in Settings does',
+      intro: 'Tap the gear at the top right to open Settings. Only the owner sees the Business section, Data and this Help Center.',
+      steps: [
+        ['Your own settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>Backup</b>: download this month’s backup. <b>App Version</b>: get the newest version. <b>Notifications</b>: turn alerts on for this phone.', 'set-top'],
+        ['Business', '<b>Business Info</b>: name, phone, email, license and review link. <b>Invoices and Estimates</b>: labor rate, tax, numbers, terms and layout. <b>One-Tap PDF</b>: send PDFs in one tap on iPhone. <b>Ways to Pay</b>: how customers pay. <b>Customer Portal</b>: the on and off switch. <b>Team and Time Cards</b>: people, pay and payday.', 'set-biz'],
+        ['Data and help', '<b>Data</b>: backup, restore, archive and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About and Help</b>: saving status and how to add the app to your Home Screen.', 'set-help']
+      ],
+      see: ['exports', 'team']
+    },
+    exports: {
+      t: 'Reports and Exports', s: 'Backups, QuickBooks, payroll and more', list: true,
+      intro: 'Pick what you want to get out of the app. Each one shows where the button is and what the file has in it.',
+      kids: ['x-backup', 'x-qb', 'x-cust', 'x-inv', 'x-pays', 'x-income', 'x-payroll', 'x-time', 'x-jobs', 'x-excel', 'x-archive']
+    },
+    'x-backup': {
+      t: 'Backup Everything', s: 'One file with all your data, once a month',
+      intro: 'A backup is one file with every job, invoice, customer and stock item. Download one each month and keep them all. Home reminds you when it’s time.',
+      steps: [
+        ['Download it', 'Settings, <b>Backup</b>, then <b>Download Backup</b>. The file is named with the date, like 2026-12-10_RPM Data Export.json.', 'data-backup'],
+        ['Save it to iCloud', 'One time: in the Files app make a folder in iCloud Drive called RP Management Backups. Each month, save the backup there when iPhone asks.', ''],
+        ['Restore one', 'Settings, <b>Data</b>, then <b>Restore a Backup</b>, and pick the file. It asks for your password first.', 'data-restore']
+      ],
+      tips: ['Photos aren’t in the backup. Completion report PDFs keep them.'],
+      see: ['x-archive']
+    },
+    'x-qb': {
+      t: 'QuickBooks Export', s: 'Customers and invoices to import into QuickBooks',
+      intro: 'Two files that QuickBooks can import: customers first, then invoices.',
+      steps: [
+        ['Open it', 'Work, Invoices, <b>QuickBooks Export</b>. Pick the dates. The totals show what was invoiced, collected and still owed.', 'data-qb'],
+        ['Download in order', 'Tap <b>1. Customers (CSV)</b>, then <b>2. Invoices (CSV)</b>, and import them into QuickBooks in that order. How to Import, Step by Step walks you through it.', 'data-qb-files'],
+        ['No repeats', 'Downloading the invoice file marks those invoices as sent, so next month’s file won’t repeat them. Uncheck <b>Only Invoices Not Sent to QuickBooks Yet</b> to get them again.', '']
+      ],
+      see: ['x-pays', 'x-excel']
+    },
+    'x-cust': {
+      t: 'Customer List', s: 'Every customer with contact details',
+      intro: 'Your customer list comes out as a spreadsheet file with names, phones, emails, addresses and customer numbers.',
+      steps: [
+        ['Download it', 'Work, Invoices, <b>QuickBooks Export</b>, then <b>1. Customers (CSV)</b>. Set the dates to All Time to get everyone.', 'data-qb-files']
+      ],
+      tips: ['CSV files open in Excel, Numbers or Google Sheets.', 'Customers are also a tab in Everything in Excel.'],
+      see: ['x-excel']
+    },
+    'x-inv': {
+      t: 'Invoice List', s: 'Every invoice with totals and balance',
+      intro: 'Two ways to get invoices out, depending on what you need.',
+      steps: [
+        ['For checking totals', 'QuickBooks Export, <b>Invoice Totals (CSV)</b>: one line per invoice with number, customer, labor, materials, tax, total, paid and balance.', 'data-qb-more'],
+        ['For QuickBooks', '<b>2. Invoices (CSV)</b> has every line of every invoice, laid out for QuickBooks to import.', 'data-qb-files']
+      ],
+      see: ['x-qb']
+    },
+    'x-pays': {
+      t: 'Payments Received', s: 'Every payment with date, method and amount',
+      intro: 'A list of every payment in the dates you pick: date, invoice, customer, how they paid, note and amount.',
+      steps: [
+        ['Download it', 'Work, Invoices, QuickBooks Export, pick the dates, then <b>Payments Received (CSV)</b>.', 'data-qb-more']
+      ],
+      see: ['x-income']
+    },
+    'x-income': {
+      t: 'Income Report', s: 'Money in by week, month and year',
+      intro: 'A quick look at money received by the date it came in. Nothing to download, it’s right on screen.',
+      steps: [
+        ['Open it', 'Work, Invoices, <b>Income</b>.', 'pay-income'],
+        ['Weekly, monthly, year to date', 'Switch at the top. Each row is one week or month with the number of payments and the total.', 'data-income']
+      ],
+      see: ['x-pays']
+    },
+    'x-payroll': {
+      t: 'Payroll', s: 'Hours, overtime and gross pay per person',
+      intro: 'One line per person for a pay period: regular hours, overtime, rate and gross pay. Hand it to whoever runs payroll.',
+      steps: [
+        ['Download it', 'Settings, Team and Time Cards, Time Cards. Under <b>Downloads</b>, tap <b>Last Pay Period (CSV)</b> or <b>This Pay Period (CSV)</b>.', 'time-dl']
+      ],
+      see: ['x-time', 'time']
+    },
+    'x-time': {
+      t: 'Time Entries', s: 'Every shift with clock in, clock out and breaks',
+      intro: 'Every shift for the dates you pick, with clock in, clock out, breaks and hours.',
+      steps: [
+        ['Download it', 'Time Cards, under Downloads, pick the <b>Dates</b>, then tap <b>Time Entries (CSV)</b>.', 'time-dl']
+      ],
+      see: ['x-payroll']
+    },
+    'x-jobs': {
+      t: 'Jobs', s: 'Job records come out in the backup and the archive',
+      intro: 'There isn’t a separate jobs spreadsheet. Jobs come out two ways.',
+      steps: [
+        ['Every job', 'The monthly <b>Backup</b> has every job with its tasks, materials, notes and dates.', 'data-backup'],
+        ['Old finished jobs', 'The <b>Archive</b> download has a jobs list you can open in Excel, plus their invoices and photos.', 'data-archive']
+      ],
+      see: ['x-backup', 'x-archive']
+    },
+    'x-excel': {
+      t: 'Everything in Excel', s: 'One workbook for your accountant',
+      intro: 'One Excel file with a tab for each: invoices, payments, payroll hours, customers, material receipts and sales tax by month.',
+      steps: [
+        ['Download it', 'Work, Invoices, QuickBooks Export, pick the dates, then <b>Everything in Excel</b>.', 'data-qb-more']
+      ],
+      tips: ['This is the easiest file to send your accountant at tax time. Pick Last Year for the dates.'],
+      see: ['x-qb']
+    },
+    'x-archive': {
+      t: 'Archive Old Jobs', s: 'Save and clear jobs older than 18 months',
+      intro: 'Jobs finished more than 18 months ago with nothing owed can be archived to keep the app fast. Customers are never deleted.',
+      steps: [
+        ['Download the archive', 'Settings, <b>Data</b>, then <b>Archive Old Records</b>. Tap Download Archive and save the file to iCloud Drive.', 'data-archive'],
+        ['Then delete them here', 'After the download, confirm the delete. The archive file keeps the jobs, invoices and photos.', '']
+      ],
+      see: ['x-backup']
+    }
+  }
+};

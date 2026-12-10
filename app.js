@@ -1152,7 +1152,7 @@ function pkChange(el) {
 function matRow(j, m) {
   const h = onHand(m.name, m.size), short = round(num(m.qty) - h.qty);
   const have = haveText(h);
-  const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill paid">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
+  const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill used">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
     : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty && !h.level ? `Short ${short}` : 'Out of stock'}</button>`;
   return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc([szTxt(m.size), m.used ? `${m.qty} ${m.unit || ''}`.trim() : have].filter(Boolean).join(' · '))}</div></div>
@@ -1432,7 +1432,7 @@ function jobCustTyped(el) {
 function lineRow(v, j, l) {
   const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size));
   const h = onHand(l.name, l.size), short = round(num(l.qty) - h.qty);
-  const state = isQuote(v) || v.status === 'void' ? '' : m && m.used ? '<span class="pill paid">Used on job</span>' : short <= 0 ? '<span class="pill paid">In stock</span>'
+  const state = isQuote(v) || v.status === 'void' ? '' : m && m.used ? '<span class="pill used">Used on job</span>' : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="btn sm cu" data-act="buyline" data-id="${esc(v.id)}" data-l="${esc(l.id)}">Bought ${short}</button>`;
   return `<div class="mline"><div class="tx"><div class="t">${esc(l.name)}</div><div class="s">${l.size ? esc(szTxt(l.size)) + ' · ' : ''}${esc(l.qty)} ${esc(l.unit || '')} at ${usd(l.price)} = <b class="num">${usd(num(l.qty) * num(l.price))}</b>${m && m.used ? '' : ` · ${haveText(h)}`}</div></div><div class="mact">${state}</div></div>`;
 }
@@ -4573,7 +4573,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -4676,7 +4676,7 @@ function settings() {
       ${setRow('setdata', '🗄️', 'Data', 'Backup, restore, archive, clear')}
       ${setRow('usage', '📊', 'Data Usage', 'How much is stored and how long it’s kept')}
     </div>` : ''}
-    <div class="list" style="margin-top:12px">${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
+    <div class="list" style="margin-top:12px">${owner ? setRow('helpcenter', '📘', 'Help Center', 'Step-by-step guides with pictures') : ''}${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
     ${SB.client && SB.session ? '<div class="acts end"><button type="button" class="btn" data-act="signout">Sign Out</button></div>' : ''}
   </div>`, { live: true, tag: 'settings' });
 }
@@ -4842,6 +4842,75 @@ function backupSheet() {
   </div>`, { live: true, tag: 'backup' });
 }
 const addDaysFrom = (day, n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
+/* ================= Help Center =================
+   Owner-only how-to guides with pictures. The words and pictures load on first open from help/, so the app itself stays small.
+   Each step is text on the left and a small cropped picture on the right. Tap a picture to see it full size. */
+const HELP = { q: '' };
+function helpLoad(then) {
+  if (window.RP_HELP) return then();
+  const sc = document.createElement('script'); sc.src = 'help/guides.js?v=' + (appVerId() || Date.now());
+  sc.onload = then; sc.onerror = () => { sc.remove(); toast('Couldn’t load the guides. Check the connection and try again.'); };
+  document.head.appendChild(sc);
+}
+const helpImg = n => n ? `help/img/${n}.webp?v=${appVerId()}` : '';
+const helpRow = (k, g) => `<button class="row setrow hrow" data-act="helpguide" data-k="${esc(k)}" data-find="${esc((g.t + ' ' + g.s + ' ' + (g.intro || '') + ' ' + (g.steps || []).map(x => x[0] + ' ' + x[1]).join(' ')).replace(/<[^>]+>/g, '').toLowerCase())}"><span class="grow"><span class="t">${esc(g.t)}</span><span class="s">${esc(g.s)}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
+function helpCenter() {
+  helpLoad(() => {
+    HELP.q = '';
+    openSheet(() => {
+      const H = window.RP_HELP, all = H.guides;
+      return sheetHead('Help Center') + `<div class="sb helpc">
+        <p class="hint">How-to guides for every part of the app, with pictures. Start with A Job From Start to Finish for the big picture.</p>
+        <div class="search">${ICON.search}<input id="helpq" type="search" placeholder="Search, like invoice or payroll" autocomplete="off" aria-label="Search the guides"></div>
+        ${H.groups.map(gr => `<div class="hgrp"><h3 class="subh">${esc(gr.t)}</h3><div class="list">${gr.ids.map(k => helpRow(k, all[k])).join('')}</div></div>`).join('')}
+        <div class="hgrp hkids" hidden><h3 class="subh">Reports and Exports</h3><div class="list">${(all.exports.kids || []).map(k => helpRow(k, all[k])).join('')}</div></div>
+        <p class="hint hnone" hidden>No guides match that. Try a shorter word.</p>
+      </div>`;
+    }, { tag: 'help' });
+  });
+}
+/* Search: hide the rows that don't match. Export guides only show while searching, so a search for "payroll" finds the file too. */
+document.addEventListener('input', e => {
+  if (!e.target || e.target.id !== 'helpq') return;
+  const q = e.target.value.trim().toLowerCase(), root = $('#sheet'); HELP.q = q;
+  const words = q.split(/\s+/).filter(Boolean);
+  $$('.hgrp', root).forEach(gr => {
+    let any = false;
+    $$('.hrow', gr).forEach(r => { const hit = !words.length || words.every(w => r.dataset.find.includes(w)); r.hidden = !hit; any = any || hit; });
+    gr.hidden = gr.classList.contains('hkids') ? !words.length || !any : !any;
+  });
+  const none = $('.hnone', root); if (none) none.hidden = $$('.hrow', root).some(r => !r.hidden && !r.closest('[hidden]'));
+});
+function helpGuide(k) {
+  const H = window.RP_HELP, g = H && H.guides[k]; if (!g) return;
+  openSheet(() => {
+    const steps = g.steps || [], n = steps.length;
+    const body = g.list
+      ? `<div class="list">${(g.kids || []).map(x => helpRow(x, H.guides[x])).join('')}</div>`
+      : `${g.table ? `<div class="htable"><table><thead><tr>${g.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${g.table.rows.map(r => `<tr>${r.map((c, i) => i ? `<td class="${c === 'No' ? 'no' : c === 'Yes' || c === 'All' ? 'yes' : ''}">${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+        <ol class="hsteps">${steps.map(([t, d, img], i) => `<li class="hstep${img ? '' : ' noimg'}">
+          <div class="htx"><div class="hnum">${n > 1 ? `<span>${i + 1}</span>` : ''}<b>${esc(t.replace(/^\d+\.\s*/, ''))}</b></div><p>${d}</p></div>
+          ${img ? `<button type="button" class="himg" data-act="helpzoom" data-src="${esc(helpImg(img))}" aria-label="See the picture for ${esc(t)} full size"><img src="${esc(helpImg(img))}" alt="" loading="lazy" decoding="async"></button>` : ''}
+        </li>`).join('')}</ol>`;
+    return sheetHead(esc(g.t)) + `<div class="sb helpg">
+      <p class="hintro">${g.intro}</p>
+      ${body}
+      ${(g.tips || []).length ? `<div class="box htips"><h3>Good to Know</h3><ul>${g.tips.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}
+      ${(g.see || []).length ? `<h3 class="subh">Related Guides</h3><div class="list">${g.see.filter(x => H.guides[x]).map(x => helpRow(x, H.guides[x])).join('')}</div>` : ''}
+    </div>`;
+  }, { tag: 'helpguide' });
+}
+/* Full-size picture over everything. Tap anywhere or press Escape to close. */
+function helpZoom(el) {
+  const src = el.dataset.src; if (!src) return;
+  const z = document.createElement('div'); z.className = 'hzoom'; z.setAttribute('role', 'dialog'); z.setAttribute('aria-label', 'Picture, tap to close');
+  z.innerHTML = `<img src="${esc(src)}" alt=""><button type="button" class="ib" aria-label="Close">${ICON.close}</button>`;
+  const shut = () => { z.remove(); document.removeEventListener('keydown', key, true); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); shut(); } };
+  z.addEventListener('click', e => { e.stopPropagation(); shut(); });
+  document.addEventListener('keydown', key, true);
+  document.body.appendChild(z);
+}
 function setAbout() {
   const sc = $('script[src^="app.js"]'), v = sc ? sc.getAttribute('src') || '' : '';
   openSheet(() => sheetHead('About and Help') + `<div class="sb">
@@ -4858,6 +4927,7 @@ const CHANGES_DATA = new Set(['sqtake', 'startfresh', 'delstore', 'convertquote'
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
+  helpcenter: () => isOwner() && helpCenter(), helpguide: el => isOwner() && helpGuide(el.dataset.k), helpzoom: el => helpZoom(el),
   setbiz: () => isOwner() && setBiz(), setinv: () => isOwner() && setInv(), setteam: () => isOwner() && setTeam(), setdata: () => isOwner() && setData(),
   themepick: el => { try { localStorage.setItem('rp-theme', el.dataset.v); } catch (e) { /* ok */ } applyTheme(); refreshSheet(); },
   pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: () => isStaff() && priceBook(), sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
