@@ -232,14 +232,20 @@ function replaceAll(next) {
 }
 
 /* ================= derived data ================= */
-const JOB_STATUS = { request: 'New Request', scheduled: 'Scheduled', cancelled: 'Cancelled', done: 'Completed' };
+const JOB_STATUS = { request: 'New Request', scheduled: 'Scheduled', progress: 'In Progress', cancelled: 'Cancelled', done: 'Completed' };
 const isLive = j => j.status !== 'done' && j.status !== 'cancelled';
-/* Four statuses: New Request, Scheduled, Cancelled, Completed. The status picked is kept as is.
-   Older statuses fold in: In progress and On hold become Scheduled; Open becomes Scheduled with a date, New Request without. */
+/* Five statuses: New Request, Scheduled, In Progress, Cancelled, Completed. The status picked is kept as is.
+   Older statuses fold in: the old In progress and On hold become Scheduled; Open becomes Scheduled with a date, New Request without. */
 function jobAuto(j) {
   if (j.status === 'active' || j.status === 'hold') j.status = 'scheduled';
   if (!JOB_STATUS[j.status]) j.status = j.start ? 'scheduled' : 'request';
   if (j.status === 'scheduled' && !j.start) j.status = 'request';   // Scheduled needs a date
+  return j;
+}
+/* The first time a job is set to In Progress is the arrival time the Customer Portal shows. Moving it back before the work starts clears it. */
+function stampArrival(j) {
+  if (j.status === 'progress') { if (!j.arrivedAt) j.arrivedAt = new Date().toISOString(); }
+  else if (j.status === 'request' || j.status === 'scheduled') delete j.arrivedAt;
   return j;
 }
 const INV_STATUS = { quote: 'Estimate', unpaid: 'Unpaid', paid: 'Paid', void: 'Voided' };
@@ -611,7 +617,7 @@ function sqReturn() {
 function vHome() {
   const t = today();
   const open = S.jobs.filter(isLive);
-  const sched = open.filter(j => j.status === 'scheduled' && j.start), unsched = open.filter(j => !j.start);
+  const sched = open.filter(j => (j.status === 'scheduled' || j.status === 'progress') && j.start), unsched = open.filter(j => !j.start);
   const onToday = sched.filter(j => dayOf(j.start) <= t && dayOf(j.end || j.start) >= t);
   const upcoming = sched.filter(j => dayOf(j.end || j.start) >= t).sort(byStart).slice(0, 5);
   const unpaid = S.invoices.filter(v => v.status === 'unpaid'), overdue = unpaid.filter(isOverdue);
@@ -760,7 +766,7 @@ function bizCard() {
   </div>`;
 }
 
-const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.status === 'request'], scheduled: ['Scheduled', j => j.status === 'scheduled'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'] };
+const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.status === 'request'], scheduled: ['Scheduled', j => j.status === 'scheduled'], progress: ['In Progress', j => j.status === 'progress'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'] };
 /* Job summary used on Home and Jobs. Left: status, service, customer, address. Right: date and time, invoice number and status. */
 function invTag(j) {
   const invs = invoicesOf(j.id), v = invs.find(x => !isQuote(x) && x.status !== 'void') || invs.find(x => x.status !== 'void') || invs[0];
@@ -4078,7 +4084,7 @@ function portalBox(j) {
     ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
       <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
     <div class="acts"><button class="btn p" data-act="portalsend" data-id="${id}" >${ICON.share}Share Customer Portal</button></div>
-    ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}. <button class="link" data-act="portalunarrive" data-id="${id}">Undo</button></p>` : isLive(j) ? `<p class="hint">Optional: <button class="link" data-act="portalarrive" data-id="${id}">Mark as arrived</button> to show the customer you’re on site.</p>` : ''}
+    ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress.</p>` : ''}
     ${staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
 }
 /* Send the link: Text, Email or Copy. */
@@ -4536,7 +4542,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-10', ['Customer Portal: one simple message carries the link, sent once. The page keeps itself up to date, so there are no update texts to send', 'Backup files are now named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date', 'Customer Portal (optional): a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'Optional Mark as arrived link on the job', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for the whole Customer Portal', 'Links close 24 hours after the job is completed and paid']],
+  ['2026-12-10', ['Customer Portal: one simple message carries the link, sent once. The page keeps itself up to date, so there are no update texts to send', 'Backup files are now named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date', 'Customer Portal (optional): a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for the whole Customer Portal', 'Links close 24 hours after the job is completed and paid']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
@@ -5126,7 +5132,7 @@ const C = {
   jobstatus: el => {
     const j = jobById(el.dataset.id); if (!j) return;
     if (el.value === 'scheduled' && !j.start) { el.value = j.status; toast('Add a date first. Tap Edit to set one.'); return; }
-    j.status = el.value; jobAuto(j); const msg = `Status set to ${JOB_STATUS[j.status]}.`;
+    j.status = el.value; jobAuto(j); stampArrival(j); const msg = `Status set to ${JOB_STATUS[j.status]}.`;
     if (j.status === 'done') j.doneOn = j.doneOn || today(); else delete j.doneOn;
     put('jobs', j); refreshSheet();
     if (j.status === 'done' && (j.mats || []).some(m => !m.used)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
@@ -5301,6 +5307,7 @@ const F = {
     if (ex && $('#jt') && $('#jt').value && $('#jt').value !== ($('#jt').dataset.was || '')) swapService(j, $('#jt').value);
     if (!$('#jstat').dataset.touched && j.status === 'request' && start && start !== hadStart) j.status = 'scheduled';   // adding a date schedules a request, unless the status was picked
     if (!start && j.status === 'scheduled') j.status = 'request';   // no date, not scheduled (date cleared, status not picked)
+    stampArrival(j);
     if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
     linkCustomer(j, $('#jcid').value);
     const em = ($('#jemail') || {}).value ? $('#jemail').value.trim() : '', jc = j.customerId && S.customers.find(x => x.id === j.customerId);
@@ -5577,13 +5584,10 @@ Object.assign(A, {
   portalmore: async el => { const j = jobById(el.dataset.id); if (!j || !portalOf(j.id)) return; const msg = portalMsg(j);
     if (navigator.share) { try { await navigator.share({ text: msg }); portalSent(j.id); } catch (e) { if (e && e.name !== 'AbortError') copyText(msg, 'Message copied.'); } }
     else { copyText(msg, 'Message copied.'); portalSent(j.id); } },
-  portalarrive: el => { const j = jobById(el.dataset.id); if (!j) return; j.arrivedAt = new Date().toISOString(); put('jobs', j); refreshSheet();
-    toast('Marked as arrived. The Customer Portal shows it.'); },
-  portalunarrive: el => { const j = jobById(el.dataset.id); if (!j) return; delete j.arrivedAt; put('jobs', j); refreshSheet(); },
   portalsaidx: el => { if (!isStaff() || !sure(el, 'Tap again to clear')) return; portalSaidClear(el.dataset.id); refreshSheet(); toast('Cleared. Their page shows the balance as due again.'); }
 });
 Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff = !el.checked; putCfg(); refreshSheet(); toast(el.checked ? 'The Customer Portal is on.' : 'The Customer Portal is off. Every link now shows “please call us”.'); } });
-['portalnew', 'portalrenew', 'portaloff', 'portalarrive', 'portalunarrive', 'portalsaidx'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
+['portalnew', 'portalrenew', 'portaloff', 'portalsaidx'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
 Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
