@@ -176,7 +176,7 @@ function docView() {
 }
 function payView() {
   const d = (P.docs || []).find(x => x.id === docId && !x.q && num(x.bal) > 0.004) || dueBill(); if (!d) { view = 'home'; return home(); }
-  const card = https(d.card), fee = (P.cardFee || '').replace(/\.$/, '');
+  const card = https(d.card), fee = /^\d+(\.\d+)?% \+ \$0\.\d\d card fee applies\.?$/i.test((P.cardFee || '').trim()) ? '' : (P.cardFee || '').trim().replace(/\.$/, '');
   const way = w => {
     if (w.k === 'Cash') return `<div class="way" style="cursor:default"><span><b>Cash</b><small>In person, with a receipt.</small></span></div>`;
     if (w.k === 'Check') return `<div class="way" style="cursor:default"><span><b>Check</b><small>Payable to ${esc(w.to)}.${w.mail ? ' Mail to ' + esc(w.mail) + '.' : ''} Write ${esc(d.num)} on the memo line.</small></span></div>`;
