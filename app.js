@@ -251,6 +251,8 @@ function stampArrival(j) {
   return j;
 }
 const INV_STATUS = { quote: 'Estimate', unpaid: 'Unpaid', paid: 'Paid', void: 'Voided' };
+/* Unpaid with some money in shows as Partly paid. */
+const invWord = v => { const s = invState(v); if (s === 'unpaid') { const t = invTotals(v); if (t.paid > 0.005 && t.balance > 0.005) return 'Partly paid'; } return INV_STATUS[s] || ''; };
 const isOverdue = v => (v.status === 'unpaid' || v.status === 'draft') && !!v.due && v.due < today();
 const PAY_METHODS = ['Check', 'Cash', 'Card', 'Zelle', 'Venmo', 'Bank transfer', 'Other'];
 const DIFF = { e: { label: 'Easy', hrs: 0.5 }, m: { label: 'Medium', hrs: 1.5 }, h: { label: 'Hard', hrs: 4 } };
@@ -667,7 +669,7 @@ function vHome() {
     <div class="kpis k3">
       <button class="kpi" data-tab="jobs"><b>${onToday.length}</b><span>Jobs Today</span></button>
       <button class="kpi" data-owner data-tab="invoices"><b>${usd0(sumDue(unpaid))}</b><span>Owed to You</span>${overdue.length ? `<em>${overdue.length} past due</em>` : ''}</button>
-      <button class="kpi" data-act="shopping"><b>${need.length}</b><span>To Buy</span></button>
+      <button class="kpi" data-act="shopping"><b>${cartCount()}</b><span>To Buy</span></button>
     </div>
   </div></section>
   ${payCard}
@@ -690,7 +692,7 @@ function vHome() {
     <div class="kpis">
       <button class="kpi" data-tab="jobs"><b>${open.length}</b><span>Open jobs</span><em>${sched.length} scheduled${unsched.length ? `, ${unsched.length} not scheduled yet` : ''}</em></button>
       <button class="kpi" data-owner data-tab="invoices"><b>${usd0(sumDue(unpaid))}</b><span>Unpaid</span><em>${plural(unpaid.length, 'invoice')}${overdue.length ? `, ${overdue.length} overdue` : ''}</em></button>
-      <button class="kpi" data-act="shopping"><b>${need.length}</b><span>Materials to buy</span><em>short for open jobs</em></button>
+      <button class="kpi" data-act="shopping"><b>${cartCount()}</b><span>Materials to buy</span><em>short for open jobs</em></button>
       <button class="kpi" data-act="lowlist"><b>${low.length}</b><span>Running low</span><em>at or under alert level</em></button>
     </div>
   </div></section>
@@ -792,7 +794,7 @@ function invTag(j) {
   if (!v) return '<span class="ist none" data-owner><i></i>No invoice</span>';
   if (!isStaff()) return isQuote(v) || !v.num ? '' : `<span class="ist none"><i></i>${esc(numTxt(v.num))}</span>`;
   const st = invState(v), late = !isQuote(v) && isOverdue(v), cls = isQuote(v) ? 'est' : st === 'paid' ? 'ok' : st === 'void' ? 'none' : 'due';
-  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? numTxt(v.num) : 'Invoice')} • ${isQuote(v) ? (v.approved === true ? 'Approved' : v.approved === false ? 'Not approved' : v.qSent ? 'Sent' : 'Not sent') : late ? 'Past due' : INV_STATUS[st] || ''}</span>`;
+  return `<span class="ist ${cls}" data-owner><i></i>${isQuote(v) ? 'Estimate' : esc(v.num ? numTxt(v.num) : 'Invoice')} • ${isQuote(v) ? (v.approved === true ? 'Approved' : v.approved === false ? 'Not approved' : v.qSent ? 'Sent' : 'Not sent') : late ? 'Past due' : invWord(v)}</span>`;
 }
 function jobSum(j) {
   const when = j.start ? `<b>${esc(shortDay(j.start))}</b>${fmtTime(j.start) ? `<span>${esc(fmtTime(j.start))}</span>` : ''}` : '<b class="mute">Not scheduled</b>';
@@ -837,11 +839,11 @@ function vCalTab() {
 const INV_FILTERS = { all: ['All', () => true], unpaid: ['Unpaid', v => invState(v) === 'unpaid'], quote: ['Estimates', v => isQuote(v)], paid: ['Paid', v => v.status === 'paid'], void: ['Voided', v => v.status === 'void'] };
 function invRow(v, withShare) {
   const j = jobById(v.jobId), s = invState(v);
-  const late = s === 'unpaid' && isOverdue(v), cls = isQuote(v) ? 'est' : s === 'paid' ? 'ok' : s === 'void' ? 'none' : 'due';
-  const main = `<span class="grow"><span class="ist ${cls}">${esc(v.num ? numTxt(v.num) : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? (v.approved === true ? 'Approved' : v.approved === false ? 'Not approved' : v.qSent ? 'Estimate sent' : 'Not sent') : INV_STATUS[s]}</span>
+  const t = invTotals(v), part = s === 'unpaid' && t.paid > 0.005 && t.balance > 0.005, late = s === 'unpaid' && isOverdue(v), cls = isQuote(v) ? 'est' : s === 'paid' ? 'ok' : s === 'void' ? 'none' : 'due';
+  const main = `<span class="grow"><span class="ist ${cls}">${esc(v.num ? numTxt(v.num) : isQuote(v) ? 'Estimate' : 'No number')} • ${late ? 'Past due' : isQuote(v) ? (v.approved === true ? 'Approved' : v.approved === false ? 'Not approved' : v.qSent ? 'Estimate sent' : 'Not sent') : part ? 'Partly paid' : INV_STATUS[s]}</span>
     <span class="t">${esc(j ? j.customer || 'No customer' : 'Job removed')}</span>
     ${j ? `<span class="s ijob">${esc(j.title)}</span>` : ''}</span>
-    <span class="amt num">${usd(invTotals(v).total)}</span>`;
+    <span class="amt num">${usd(part ? t.balance : t.total)}${part ? `<small class="of">left of ${usd(t.total)}</small>` : ''}</span>`;
   if (!withShare) return `<button class="row" data-act="inv" data-id="${esc(v.id)}">${main}</button>`;
   return `<div class="row" style="padding:0 6px 0 0"><button class="row" style="border:0" data-act="inv" data-id="${esc(v.id)}">${main}</button>${v.status === 'void' ? '' : `<button class="ib" data-act="shareinv" data-id="${esc(v.id)}" aria-label="Share ${isQuote(v) ? 'quote' : 'invoice'} ${esc(invLabel(v))} as a PDF">${ICON.share}</button>`}</div>`;
 }
@@ -1170,7 +1172,7 @@ function autoInvoice(j) {
   if (est && !(est.options || []).length) { approveQuote(est); return est; }
   if (est) return est;
   const f = j.svcId && S.flat.find(x => x.id === j.svcId);
-  const v = { id: uid(), ts: Date.now(), num: nextNum(false), jobId: j.id, date: today(), due: addDays(14), status: 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [], fees: [], options: [], discount: '', discType: 'amt', detail: 'items', payments: [], sentOn: today() };
+  const v = { id: uid(), ts: Date.now(), num: nextNum(false), jobId: j.id, date: today(), due: addDays(15), status: 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [], fees: [], options: [], discount: '', discType: 'amt', detail: 'items', payments: [], sentOn: today() };
   if (f && num(f.price)) v.fees.push({ id: uid(), name: f.name, amount: r2(f.price) });
   else {
     const clocked = Math.round(clockedHrs(j) * 4) / 4; v.hours = clocked || progress(j).hrs || '';
@@ -1465,7 +1467,7 @@ function invSheet(id) {
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
   return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">
-    <div class="acts"><span class="pill big ${s}">${INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
+    <div class="acts"><span class="pill big ${s}">${s === 'unpaid' && t.paid > 0.005 && t.balance > 0.005 ? 'Partly paid' : INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`}</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">Did the customer approve it?</span><span class="qapp" role="group" aria-label="Customer decision"><button class="btn sm${v.approved === true ? ' ok on' : ''}" data-act="qapprove" data-id="${e}" data-v="yes" aria-pressed="${v.approved === true}">Approved</button><button class="btn sm${v.approved === false ? ' d on' : ''}" data-act="qapprove" data-id="${e}" data-v="no" aria-pressed="${v.approved === false}">Not Approved</button></span>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
@@ -1504,7 +1506,7 @@ function paintTerms() { const n = $('#vdate') && $('#vdue') && termsOf($('#vdate
 function invForm(id, jobId, kind) {
   if (!S.jobs.length) { toast('Create a job first. Every estimate and invoice belongs to a job.'); return; }
   const ex = id && invById(id), q = ex ? isQuote(ex) : kind === 'quote';
-  DRAFT = ex ? clone(ex) : { id: uid(), ts: Date.now(), num: '', jobId: jobId || '', date: today(), due: addDays(q ? Math.max(1, num(S.cfg.quoteDays)) || 30 : 14), status: q ? 'quote' : 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [] };
+  DRAFT = ex ? clone(ex) : { id: uid(), ts: Date.now(), num: '', jobId: jobId || '', date: today(), due: addDays(q ? Math.max(1, num(S.cfg.quoteDays)) || 30 : 15), status: q ? 'quote' : 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [] };
   Object.assign(DRAFT, { fees: DRAFT.fees || [], options: DRAFT.options || [], discount: DRAFT.discount || '', discType: DRAFT.discType || 'amt', detail: DRAFT.detail || 'items', payments: DRAFT.payments || [] });
   pkInit('inv');
   PKCB.inv = val => {
@@ -1516,7 +1518,7 @@ function invForm(id, jobId, kind) {
   openSheet(() => sheetHead((ex ? 'Edit ' : 'New ') + (q ? 'Estimate' : 'Invoice')) + `<form class="sb" id="invform" data-new="${ex ? '' : '1'}">
     <div class="f"><label for="vjob">Job <b>*</b></label><select id="vjob" required data-change="invjob"><option value="">Choose a job…</option>${options(jobs.map(j => [j.id, j.customer ? `${j.customer}: ${j.title}` : j.title]), DRAFT.jobId)}</select></div>
     ${q ? `<div class="f"><label for="vnum">Estimate #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="Auto: ${esc(nextNum(true))}" autocomplete="off"><input type="hidden" id="vstat" value="quote"></div>`
-      : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : 'Auto: ' + esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status === 'draft' ? 'unpaid' : DRAFT.status)}</select></div></div>`}
+      : `<div class="two"><div class="f"><label for="vnum">Invoice #</label><input id="vnum" value="${esc(DRAFT.num)}" placeholder="${ex ? 'None yet' : esc(nextNum(false))}" autocomplete="off"></div><div class="f"><label for="vstat">Status</label><select id="vstat">${options([['unpaid', 'Unpaid'], ['paid', 'Paid']], DRAFT.status === 'draft' ? 'unpaid' : DRAFT.status)}</select></div></div>`}
     <div class="two"><div class="f"><label for="vdate">${q ? 'Estimate date' : 'Invoice date'}</label><input id="vdate" type="date" data-change="invdate" value="${esc(DRAFT.date)}"></div><div class="f"><label for="vdue">${q ? 'Valid until' : 'Due date'}</label><input id="vdue" type="date" data-change="invdue" value="${esc(DRAFT.due)}"></div></div>
     ${q ? '' : `<div class="f"><span class="lab">Payment terms</span><div class="authseg" id="vterms" role="group" aria-label="Payment terms">${TERMS.map(([l, n]) => `<button type="button" data-act="terms" data-n="${n}" aria-pressed="${termsOf(DRAFT.date, DRAFT.due) === n}">${l}</button>`).join('')}</div></div>`}
     <div class="box"><h3>Labor</h3>
@@ -2571,7 +2573,7 @@ function custSheet(id) {
     return `<button class="row" data-act="job" data-id="${esc(j.id)}"><span class="grow"><span class="t">${esc(j.title)} <span class="pill ${esc(j.status)}">${JOB_STATUS[j.status] || ''}</span></span>
       <span class="s">${esc(j.start ? fmtDay(j.start) : 'No date')}${(j.crew || []).length ? ' · ' + esc(j.crew.join(', ')) : ''}</span>
       ${used.length ? `<span class="s">Installed: ${esc(used.slice(0, 4).join(', '))}${used.length > 4 ? ` and ${used.length - 4} more` : ''}</span>` : ''}</span>
-      ${v ? `<span class="rt num"><b>${usd0(invTotals(v).total)}</b><span class="s">${INV_STATUS[invState(v)]}</span></span>` : ''}</button>`;
+      ${v ? `<span class="rt num"><b>${usd0(invTotals(v).total)}</b><span class="s">${invWord(v)}</span></span>` : ''}</button>`;
   };
   return sheetHead('<span data-no-tc>' + esc(c.name) + '</span>') + `<div class="sb">
     ${c.no ? `<p class="hint">Customer No. <b>${esc(c.no)}</b></p>` : ''}
@@ -3121,7 +3123,7 @@ function approveQuote(v, optId) {
   const j = jobById(v.jobId), was = v.num, o = (v.options || []).find(x => x.id === optId);
   if (o) { v.fees = (v.fees || []).concat({ id: uid(), name: o.name, amount: num(o.amount) }); v.chosen = o.name; }
   delete v.options;
-  Object.assign(v, { status: 'unpaid', approvedOn: today(), quoteNum: was || '', date: today(), due: addDays(14), num: nextNum(false) });
+  Object.assign(v, { status: 'unpaid', approvedOn: today(), quoteNum: was || '', date: today(), due: addDays(15), num: nextNum(false) });
   logInv(v, `Estimate${was ? ' #' + was : ''} approved, became invoice ${numTxt(v.num)}`); put('invoices', v);
   if (j) { syncJobMats(j, v); put('jobs', j); }
 }
@@ -3620,7 +3622,7 @@ function bkExpenses(y) {
     ${byCat.size ? `<div class="box"><h3>By category</h3><div class="tot">${EXP_CATS.filter(([k]) => byCat.has(k)).map(([k, n]) => `<div><span>${esc(n)}</span><span class="num">${usd(byCat.get(k))}</span></div>`).join('')}<div class="g"><span>Total</span><span class="num">${usd(total)}</span></div></div>
       ${job.total ? `<p class="hint">Job materials include ${usd(job.total)} from ${plural(job.n, 'receipt')} added on jobs.</p>` : ''}</div>` : ''}
     <div class="list">${list.map(e => `<button class="row" data-act="expform" data-id="${esc(e.id)}"><span class="grow"><span class="t">${esc(e.vendor || EXP_CAT[e.cat] || 'Expense')}</span><span class="s">${esc(EXP_CAT[e.cat] || 'Other')}</span><span class="s">${esc(fmtDay(e.date))}${e.paidWith ? ', ' + esc(e.paidWith.toLowerCase()) : ''}${e.photo ? ', receipt photo saved' : ''}</span></span><span class="rt num"><b>${usd(e.amount)}</b></span></button>`).join('')
-      || '<div class="empty">No expenses yet. Add each business purchase that isn’t for one job: tools, fuel, insurance, phone, license fees. Add materials for a job on that job.</div>'}</div>`;
+      || `<div class="empty">${job.n ? 'No other expenses yet. Add' : 'No expenses yet. Add'} each business purchase that isn’t for one job: tools, fuel, insurance, phone, license fees. Add materials for a job on that job.</div>`}</div>`;
 }
 function jobRcpts(y) { let total = 0, n = 0; S.jobs.forEach(j => (j.receipts || []).forEach(r => { if (String(r.date || '').slice(0, 4) === String(y)) { total += num(r.amount); n++; } })); return { total: r2(total), n }; }
 function expForm(id) {
@@ -4789,7 +4791,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -4954,7 +4956,7 @@ function setInv() {
     </div>
     <div class="box"><h3>Printed on invoices</h3>
       <div class="f"><label for="cih">Header layout</label><select id="cih">${options(Object.entries(INV_HEADS), invHeadStyle())}</select><span class="hint">How your logo, business info, customer and job sit at the top of invoices and estimates. Business info comes from Settings, Business.</span></div>
-      <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 14 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
+      <div class="f"><label for="cpn">Payment terms, printed under the list</label><textarea id="cpn" rows="3" placeholder="Payment due within 15 days. Deposit and late fee terms.">${esc(c.payNote)}</textarea></div>
       <div class="f"><label for="cpv">Privacy note, small print under everything else</label><textarea id="cpv" rows="3" placeholder="Left blank, nothing prints.">${esc(c.privacy == null ? PRIVACY : c.privacy)}</textarea></div></div>
     <div class="box"><h3>Estimates and reports</h3>
       <div class="f"><label for="cqd">Estimates are good for, days</label><input id="cqd" type="number" inputmode="numeric" min="1" step="any" value="${esc(c.quoteDays)}"></div>
