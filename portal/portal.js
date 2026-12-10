@@ -183,7 +183,7 @@ function payView() {
     const open = openWay === w.k;
     return `<button class="way" data-a="way" data-k="${esc(w.k)}" aria-expanded="${open}"><span><b>${esc(w.k)}</b><small>No fee. Send from ${w.k === 'Zelle' ? 'your bank app' : 'the ' + esc(w.k) + ' app'}.</small></span><span class="chev" aria-hidden="true">${open ? '&#8964;' : '&rsaquo;'}</span></button>
       ${open ? `<div class="sendbox"><div class="fine" style="font-size:13px">Send your payment to${w.as ? ` (shows as ${esc(w.as)})` : ''}</div>
-        <div class="row"><div class="handle">${esc(w.to)}</div><button class="btn sec" style="width:auto;min-width:76px" data-a="copy" data-t="${esc(w.to)}">Copy</button></div>
+        <div class="row"><div class="handle">${esc(w.to).replace(/@/, '@<wbr>')}</div><button class="btn sec" style="width:auto;min-width:76px" data-a="copy" data-t="${esc(w.to)}">Copy</button></div>
         ${https(w.link) ? `<a class="btn sec" href="${esc(https(w.link))}" target="_blank" rel="noopener noreferrer">Open ${esc(w.k)}</a>` : ''}
         <label class="fine" for="amt" style="font-size:13px;font-weight:600">Amount you sent</label><input class="amt" id="amt" inputmode="decimal" autocomplete="off" value="${esc(num(d.bal).toFixed(2))}">
         <button class="btn" data-a="sent" data-k="${esc(w.k)}">I Sent My Payment</button>
