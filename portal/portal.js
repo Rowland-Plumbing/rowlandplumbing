@@ -268,7 +268,7 @@ async function pdf(kind) {
     const label = t => { room(30); text(t.toUpperCase(), M, y, { b: true, s: 9, c: NAVY }); y += 6; doc.setDrawColor(...NAVY); doc.setLineWidth(1); doc.line(M, y, W - M, y); y += 16; };
     const line = (l, r, o = {}) => { const rows = doc.setFont('helvetica', o.b ? 'bold' : 'normal').setFontSize(o.s || 10.5).splitTextToSize(String(l), W - 2 * M - 110); room(rows.length * 14 + (o.sub ? 12 : 0) + 4);
       rows.forEach((t, i) => text(t, M + (o.in || 0), y + i * 14, o)); if (r != null) text(r, W - M, y, { ...o, a: 'right' }); y += rows.length * 14; if (o.sub) { text(o.sub, M + (o.in || 0), y - 1, { s: 9, c: MUT }); y += 12; } y += 4; };
-    let name = 'Rowland-Plumbing';
+    let name = '';   // Estimate_EST-100234, Invoice_INV-100356, Completion_Report_Dana: the same names the office sends
     if (kind === 'doc') {
       const d = (P.docs || []).find(x => x.id === docId); if (!d) return;
       const paid = !d.q && num(d.bal) <= 0.004;
@@ -280,7 +280,7 @@ async function pdf(kind) {
       text(d.q ? 'Estimate total' : paid ? 'Paid in full' : 'Balance due', W / 2, y + 2, { b: true, c: [255, 255, 255] }); text(usd(d.q || paid ? d.total : d.bal), W - M - 8, y + 2, { b: true, c: [255, 255, 255], a: 'right' }); y += 34;
       if ((d.opts || []).length) { label('Options'); d.opts.forEach(o => line(o[0], o[1])); }
       if (d.terms) { y += 6; doc.setFont('helvetica', 'normal').setFontSize(9); doc.splitTextToSize(d.terms, W - 2 * M).forEach(t => { room(12); text(t, M, y, { s: 9, c: MUT }); y += 12; }); }
-      name += '-' + (d.num || (d.q ? 'estimate' : 'invoice'));
+      name = (d.q ? 'Estimate' : num(d.bal) <= 0.004 ? 'Paid Receipt' : 'Invoice') + (d.num ? '_' + d.num : '');
     } else {
       const tasks = P.tasks || [], fin = P.rep === 'done' || isDone();
       head(fin ? 'COMPLETION REPORT' : 'PROGRESS REPORT', '', fin && P.doneOn ? 'Completed ' + fmtDay(P.doneOn) : 'As of ' + new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
@@ -291,11 +291,11 @@ async function pdf(kind) {
         if (i === 0) { doc.addPage(); y = M; label('Job photos'); } room(h + 34);
         const x = (W - ww) / 2; doc.setFillColor(...NAVY); doc.rect(x - 3, y - 3, ww + 6, h + 24, 'F');
         doc.addImage(p.data, /png/.test(p.data.slice(0, 20)) ? 'PNG' : 'JPEG', x, y, ww, h); text('Photo ' + (i + 1), W / 2, y + h + 14, { b: true, s: 10, c: [255, 255, 255], a: 'center' }); y += h + 40; });
-      name += fin ? '-completion-report' : '-progress-report';
+      name = (fin ? 'Completion Report' : 'Progress Report') + (P.name ? '_' + P.name : '');
     }
     const pages = doc.getNumberOfPages();
     for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setDrawColor(222, 227, 236); doc.setLineWidth(0.5); doc.line(M, H - 44, W - M, H - 44); text([b.name || 'Rowland Plumbing', b.phone && nicePhone(b.phone)].filter(Boolean).join('   |   '), M, H - 30, { s: 9, c: MUT }); text(`Page ${i} of ${pages}`, W - M, H - 30, { s: 9, c: MUT, a: 'right' }); }
-    doc.save(name.replace(/[^\w.-]+/g, '-') + '.pdf'); toast('PDF ready.');
+    doc.save(name.replace(/[^\w.-]+/g, '_').replace(/_+/g, '_') + '.pdf'); toast('PDF ready.');
   } catch (e) { toast('Couldn’t make the PDF here. Call or text us and we’ll send it.'); }
 }
 
