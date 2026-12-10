@@ -4089,10 +4089,17 @@ function portalSheet(jobId) {
     const subj = `${S.cfg.company || 'Rowland Plumbing'} Customer Portal${j.title ? ': ' + j.title : ''}`;
     return sheetHead('Customer Portal') + `<div class="sb">
             <div class="box"><h3>Message to ${esc(j.customer || 'the customer')}</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(msg)}</p></div>
-      ${tel ? `<button type="button" class="btn p big wide" data-act="portaltext" data-id="${id}">${ICON.chat}Text ${esc(c.first || 'Customer')}</button>` : '<p class="hint">No phone number on this job. Add one with Edit to text the link.</p>'}
-      ${c.email ? `<button type="button" class="btn big wide" data-act="portalmail" data-id="${id}" data-s="${esc(subj)}">${ICON.mail}Email ${esc(c.first || 'Customer')}</button>` : ''}
-      <button type="button" class="btn big wide" data-act="portalcopy" data-id="${id}">${ICON.copy}Copy Link</button>
-      <p class="hint">Send this once. The same link keeps updating by itself, so there is nothing to resend. Messages or Mail opens with this filled in. Tap Send there. The link works only for this job, shows no address or phone number, and closes 24 hours after the job is completed and paid.</p></div>`;
+      <div class="qacts shareacts">
+        <button type="button" class="qa" data-act="portalmail" data-id="${id}" data-s="${esc(subj)}"><span class="qi">${ICON.mail}</span>Email</button>
+        <button type="button" class="qa" data-act="portaltext" data-id="${id}"${tel ? '' : ' disabled'}><span class="qi">${ICON.chat}</span>Text</button>
+        <button type="button" class="qa" data-act="portalmore" data-id="${id}"><span class="qi">${ICON.more}</span>More</button>
+      </div>
+      <ul class="sharehints">
+        <li><b>Email:</b> opens Mail to ${c.email ? esc(c.email) : 'the customer'} with this message.</li>
+        <li><b>Text:</b> ${tel ? `opens Messages to ${esc(fmtPhone(c.phone) || tel)} with this message.` : 'add a phone number to the customer to text them.'}</li>
+        <li><b>More:</b> ${navigator.share ? 'your share menu, to copy the message or send it another way.' : 'copies the message.'}</li>
+      </ul>
+      <p class="hint">Send this once. The same link keeps updating by itself, so there is nothing to resend. It works only for this job, shows no address or phone number, and closes 24 hours after the job is completed and paid.</p></div>`;
   }, { live: true });
 }
 const portalSent = jobId => { const p = portalOf(jobId); if (p && !readOnly && p.sent !== today()) put('portal', { ...p, sent: today() }); };
@@ -5566,8 +5573,10 @@ Object.assign(A, {
   portaloff: el => { if (!isStaff() || !sure(el, 'Tap again to turn off this link')) return; portalOff(el.dataset.id); refreshSheet(); toast('Link turned off. It can never be used again.'); },
   portalsend: el => portalSheet(el.dataset.id),
   portaltext: el => { const j = jobById(el.dataset.id), tel = j && telHref(custOfJob(j).phone); if (!tel || !portalOf(j.id)) return; const msg = portalMsg(j); portalSent(j.id); location.href = `sms:${tel}?&body=${encodeURIComponent(msg)}`; },
-  portalmail: el => { const j = jobById(el.dataset.id), to = j && custOfJob(j).email; if (!to || !portalOf(j.id)) return; const msg = portalMsg(j); portalSent(j.id); location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(el.dataset.s || '')}&body=${encodeURIComponent(msg)}`; },
-  portalcopy: el => { const p = portalOf(el.dataset.id); if (p) copyText(portalUrl(p), 'Link copied.'); },
+  portalmail: el => { const j = jobById(el.dataset.id), to = (j && custOfJob(j).email) || ''; if (!j || !portalOf(j.id)) return; const msg = portalMsg(j); portalSent(j.id); location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(el.dataset.s || '')}&body=${encodeURIComponent(msg)}`; },
+  portalmore: async el => { const j = jobById(el.dataset.id); if (!j || !portalOf(j.id)) return; const msg = portalMsg(j);
+    if (navigator.share) { try { await navigator.share({ text: msg }); portalSent(j.id); } catch (e) { if (e && e.name !== 'AbortError') copyText(msg, 'Message copied.'); } }
+    else { copyText(msg, 'Message copied.'); portalSent(j.id); } },
   portalarrive: el => { const j = jobById(el.dataset.id); if (!j) return; j.arrivedAt = new Date().toISOString(); put('jobs', j); refreshSheet();
     toast('Marked as arrived. The Customer Portal shows it.'); },
   portalunarrive: el => { const j = jobById(el.dataset.id); if (!j) return; delete j.arrivedAt; put('jobs', j); refreshSheet(); },
