@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your job with Rowland Plumbing</title>
+<!-- The customer page. A private link (c.html#<key>) shows one job, view only. Nothing here can change a job or an invoice.
+     Locked down on purpose: scripts and styles only from this site, data only from the Rowland Plumbing database,
+     no outside trackers or fonts, and search engines are told to stay out. The logic is in c.js. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://nocsbsddrpklglxpuqjc.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#1d417d">
+<link rel="icon" href="icons/favicon-32.png">
+<style>
+:root{--navy:#1d417d;--navy2:#16325f;--ink:#14213a;--mut:#4a5670;--line:#dee3ec;--soft:#e6eaf1;--bg:#f3f5f9;--tint:#e4ecf8;--ok:#14613a;--okbg:#e2f4ea;--warn:#8a4b00;--warnbg:#fdf0dc;--red:#a32018;--redbg:#fdecea}
+*{box-sizing:border-box}
+html{background:#dfe4ec}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);-webkit-text-size-adjust:100%;line-height:1.35}
+#app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg);box-shadow:0 0 0 1px var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.top{background:#fff;padding:16px 20px 14px;border-bottom:4px solid var(--navy);display:flex;justify-content:center}
+.top img{display:block;height:52px;width:auto;max-width:100%}
+.stage{background:#fff;border-bottom:1px solid var(--line);padding:16px 14px 14px}
+.stage .now{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 6px 14px}
+.stage .now b{font-size:13px;font-weight:600;color:var(--mut)}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.step{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;font-size:11px;font-weight:600;color:var(--mut);text-align:center}
+.step:before{content:"";position:absolute;top:12px;right:50%;width:100%;height:4px;background:var(--soft)}
+.step:first-child:before{display:none}
+.step.done:before,.step.cur:before{background:var(--navy)}
+.step i{position:relative;z-index:1;width:28px;height:28px;border-radius:999px;background:#fff;border:3px solid #c3cde0;display:flex;align-items:center;justify-content:center}
+.step.done i{background:var(--navy);border-color:var(--navy)}
+.step.cur i{border-color:var(--navy);box-shadow:0 0 0 4px var(--tint)}
+.step.cur i:after{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:999px;background:var(--navy)}
+.step.cur,.step.done{color:var(--ink)}.step.cur{font-weight:700}
+.pad{padding:20px;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:24px;font-weight:700;text-wrap:balance}
+h2{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.6px}
+.sub{font-size:14px;color:var(--mut);line-height:1.45}
+.fine{font-size:12px;color:var(--mut);line-height:1.5}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px}
+.card.p{padding:18px;display:flex;flex-direction:column;gap:12px}
+.card.p.tight{padding:16px;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.lab{font-size:13px;font-weight:600;color:var(--mut)}
+.pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.pill.blue{color:var(--navy);background:var(--tint)}.pill.ok{color:var(--ok);background:var(--okbg)}.pill.warn{color:var(--warn);background:var(--warnbg)}
+.big{font-size:36px;font-weight:700;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;padding:0 14px;background:var(--navy);color:#fff;border:0;border-radius:12px;font-size:16px;font-weight:700;text-align:center;text-decoration:none}
+.btn:hover{background:var(--navy2)}
+.btn.sec{min-height:46px;background:#fff;color:var(--navy);border:1px solid #c9d2e3;font-size:15px;font-weight:600}
+.btn.sec:hover{background:#f3f6fb}
+.btn.off{background:var(--soft);color:#6b7690;cursor:default}
+.btn[disabled]{opacity:.6;cursor:default}
+.btn svg{flex-shrink:0}
+.link{background:none;border:0;padding:0;min-height:44px;display:inline-flex;align-items:center;font-size:14px;font-weight:600;color:var(--navy);text-align:left;text-decoration:none}
+.link:hover{text-decoration:underline}
+:focus-visible{outline:3px solid #7aa2e3;outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bar{height:10px;background:var(--soft);border-radius:999px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--navy);border-radius:999px;transition:width .5s}
+.task{padding:12px 16px;display:flex;gap:12px;align-items:flex-start;border-bottom:1px solid var(--soft)}
+.task:last-child,.li:last-child{border-bottom:0}
+.dot{width:22px;height:22px;border-radius:999px;flex-shrink:0;border:2px solid #b6c1d6;display:flex;align-items:center;justify-content:center}
+.dot.on{background:var(--navy);border-color:var(--navy)}
+.task b{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.task .s{display:block;margin-top:3px;font-size:13px;color:var(--mut)}
+.task.todo b{color:var(--mut)}
+.tag{font-size:11px;font-weight:700;color:var(--navy);background:var(--tint);padding:3px 8px;border-radius:999px;white-space:nowrap}
+.flash{animation:fl 1.8s ease-out}
+@keyframes fl{0%{background:#dbe7fb}100%{background:transparent}}
+.ln{display:flex;justify-content:space-between;gap:12px;font-size:14px;font-weight:500}
+.ln span:first-child{overflow-wrap:anywhere}
+.ln span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ln small{display:block;font-size:12px;color:var(--mut);font-weight:400}
+.ln.b{font-weight:700;font-size:15px}
+.rule{border-top:1px solid var(--soft);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.li{width:100%;background:none;border:0;border-bottom:1px solid var(--soft);padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;min-height:60px}
+.li:hover{background:#f6f8fc}
+.li b{display:block;font-size:15px;font-weight:600}.li small{display:block;margin-top:3px;font-size:13px;color:var(--mut)}
+.li .amt{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.way{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;padding:10px 16px;border:1px solid #c9d2e3;border-radius:12px;background:#fff;text-align:left;text-decoration:none;color:var(--ink)}
+.way:hover{background:#f6f8fc}
+.way b{display:block;font-size:16px;font-weight:600}.way small{display:block;margin-top:2px;font-size:12px;color:var(--mut);line-height:1.4}
+.way.cardway{background:var(--navy);border-color:var(--navy);color:#fff;min-height:64px}.way.cardway:hover{background:var(--navy2)}
+.way.cardway b{font-weight:700}.way.cardway small{color:#d6e0f0}
+.chev{font-size:20px;color:var(--navy)}.cardway .chev{color:#fff}
+.sendbox{border:1px solid #c9d2e3;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;background:#f8fafd}
+.handle{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+input.amt{width:100%;min-height:50px;border:1px solid #c9d2e3;border-radius:12px;padding:0 14px;font-size:18px;font-weight:600;background:#fff}
+.paper{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.paper .hd{background:var(--navy);color:#fff;padding:16px 18px}
+.paper .hd .t{font-size:20px;font-weight:800;letter-spacing:1.5px}
+.paper .hd small{font-size:13px;color:#d6e0f0}
+.paper .bd{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ph{border:2px solid var(--navy);border-radius:8px;overflow:hidden;background:#fff}
+.ph img{display:block;width:100%;height:auto}
+.ph div{background:var(--navy);color:#fff;font-size:11px;font-weight:700;text-align:center;padding:3px 0}
+.center{align-items:center;text-align:center}
+.msg{min-height:60vh;display:flex;flex-direction:column;justify-content:center;gap:14px;text-align:center;padding:32px 24px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:360px;width:calc(100% - 40px);background:#14213a;color:#fff;font-size:14px;line-height:1.4;padding:12px 16px;border-radius:12px;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s;z-index:5}
+#toast.on{opacity:1}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div id="app"><div class="top"><img src="logo/rp-logo.svg" alt="Rowland Plumbing" width="203" height="52"></div><div class="msg"><div class="sub">Loading your job…</div></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:24px;text-align:center">This page needs JavaScript. Please call Rowland Plumbing at (717) 577-6929.</p></noscript>
+<script src="c.js?v=202612100115"></script>
+</body>
+</html>

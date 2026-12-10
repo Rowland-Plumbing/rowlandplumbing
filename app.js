@@ -112,7 +112,9 @@ const OLD_CARD_FEE = '2.9% + $0.30 card fee applies.', CARD_FEE = '3.3% + $0.30 
 const DEF_CFG = { simple: true, cardFee: CARD_FEE, privacy: PRIVACY, email: 'mikerowlandplumbing@gmail.com', company: BIZ.company, owner: BIZ.owner, phone: BIZ.phone, web: BIZ.web, area: BIZ.area, rate: 125, tax: 7, crew: [], sample: false, quoteDays: 30, quoteTerms: QUOTE_TERMS, warranty: '', invStart: 10001, license: '', payNote: 'Thank you for your business.', payLink: '', wage: '', zelle: '', venmo: 'Mike-Rowland-21', cashapp: 'michaellrowland', checkTo: 'Rowland Plumbing', checkMail: '234 Cambridge Dr, Longwood, FL 32779', team: [] };
 const COLS = ['jobs', 'invoices', 'locs', 'items', 'customers', 'flat', 'equip', 'punches', 'todos', 'buys', 'profiles'];
 const DATA_KEY = 'rp-mgmt-data-v1', UI_KEY = 'rp-mgmt-ui-v1';
-let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], cfg: { ...DEF_CFG } };
+/* The customer page keeps two more lists, loaded beside the rest but left out of backups: portal (the customer-safe copy of a job) and portalx (what the page reports back). */
+const PORTAL_COLS = ['portal', 'portalx'];
+let S = { jobs: [], invoices: [], locs: [], items: [], customers: [], flat: [], equip: [], punches: [], books: [], portal: [], portalx: [], cfg: { ...DEF_CFG } };
 
 let UPD_T = 0;
 let mode = 'loading';            // loading | cloud | local
@@ -197,8 +199,11 @@ function put(col, obj) {
   const list = S[col], i = list.findIndex(x => x.id === obj.id);
   if (i < 0) list.push(obj); else list[i] = obj;
   write(`${col}/${obj.id}`, obj); saveLocal();
+  if (col === 'jobs') portalQueue(obj.id); else if (col === 'invoices') portalQueue(obj.jobId);   // keep the customer page in step
 }
 function drop(col, id) {
+  const inv = col === 'invoices' && invById(id);
+  if (inv) setTimeout(() => portalQueue(inv.jobId), 0);
   S[col] = S[col].filter(x => x.id !== id);
   write(`${col}/${id}`, null); saveLocal();
 }
@@ -1152,7 +1157,7 @@ function invoiceJob(j) {
 function completeAndInvoice(id) {
   const j = jobById(id); if (!j) return;
   if (j.status !== 'done') { j.status = 'done'; j.doneOn = j.doneOn || today(); put('jobs', j); }
-  if (!isStaff()) { refreshSheet(); render(); if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } toast('Job complete. The invoice goes out from the office.'); return; }
+  if (!isStaff()) { refreshSheet(); render(); if ((j.mats || []).some(m => !m.used && !m.skip)) { openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; } if (!portalNudge(j, 'done', 'Job complete. The invoice goes out from the office.')) toast('Job complete. The invoice goes out from the office.'); return; }
   if ((j.mats || []).some(m => !m.used && !m.skip)) { AFTER_VERIFY = j.id; openSheet(() => verifyMatsSheet(j.id), { tag: 'verify' }); return; }
   invoiceJob(j);
 }
@@ -1261,6 +1266,7 @@ function jobSheet(id) {
       ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
     </div>
     ${j.source === 'web' ? reqBox(j, cid) : ''}
+    ${portalBox(j)}
     ${isStaff() ? billBox(j, invs) : (v => v ? `<div class="box"><h3>Invoice <span class="num">${esc(numTxt(v.num))}</span></h3></div>` : '')(invs.find(x => !isQuote(x) && x.status !== 'void' && x.num))}
     <div class="box">
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
@@ -1821,7 +1827,11 @@ function repDoc(id, prog) {
     /* Only the completion report starts the photo clean-up clock. A progress report leaves the photos for the final one. */
     sent: () => { const x = jobById(id), k = prog ? 'progSent' : 'repSent'; if (x && x[k] !== today()) { x[k] = today(); put('jobs', x); } }, copy: () => copyText(reportText(j, prog), 'Report copied.') };
 }
-const docOf = key => { const [k, id] = String(key || '').split(':'); return k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : k === 'prog' ? repDoc(id, true) : null; };
+/* When the job has a customer page, every invoice, estimate and report message also carries its link. */
+const docOf = key => { const [k, id] = String(key || '').split(':'), d = k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : k === 'prog' ? repDoc(id, true) : null;
+  const line = d ? portalLine(k === 'inv' ? jobById(d.obj.jobId) : d.obj) : '';
+  if (line) { d.msg += line; d.emailFull += line; d.textFull += line; }
+  return d; };
 /* Save the PDF online (Supabase storage, bucket "invoices") under a long random name, so a Shortcut can attach it. */
 async function docLink(d) {
   const id = d.key; if (PDFL.busy.has(id) || !canLink()) return;
@@ -2717,12 +2727,18 @@ function addPhoto(jobId, kind, img) {
   const p = { id: uid(), kind, ts: Date.now(), data: img.data, w: img.w, h: img.h };
   PHOTOS[jobId] = (PHOTOS[jobId] || []).concat(p);
   write(photoPath(jobId, p.id), p);
+  if (kind === 'after') afterCount(jobId);
   if (!savePhotosLocal(jobId)) toast('This browser is out of room for photos, so this one won’t be kept after you close the app.');
   return p;
 }
 function dropPhoto(jobId, id) {
   PHOTOS[jobId] = (PHOTOS[jobId] || []).filter(p => p.id !== id);
-  write(photoPath(jobId, id), null); savePhotosLocal(jobId);
+  write(photoPath(jobId, id), null); savePhotosLocal(jobId); afterCount(jobId);
+}
+/* The job remembers how many After photos it has, so its customer page knows when to show them. */
+function afterCount(jobId) {
+  const j = jobById(jobId), n = photosOf(jobId, 'after').length; if (!j || (num(j.afterN) === n && !(n && j.photosGone))) return;
+  j.afterN = n; if (n) delete j.photosGone; put('jobs', j);
 }
 async function dropJobPhotos(jobId) {
   delete PHOTOS[jobId]; delete RC[jobId];
@@ -2765,6 +2781,7 @@ async function onPhotoPick(el) {
     try { const img = kind === 'receipt' ? await shrinkPhoto(f) : await shrinkPhoto(f, 960, 95000); if (kind === 'receipt') RC[jobId] = img; else addPhoto(jobId, kind, img); good++; } catch (e) { bad++; }
   }
   refreshSheet();
+  if (!bad && kind === 'after' && portalNudge(jobById(jobId), 'photos', `Added ${plural(good, 'photo')}. They show on the customer page.`)) return;
   toast(bad ? `Couldn’t read ${plural(bad, 'photo')}. Try a JPG or PNG.` : kind === 'receipt' ? 'Receipt photo attached. Enter the total and tap Add receipt.' : `Added ${plural(good, 'photo')}.`);
 }
 const photoBtn = (jobId, kind, label, multi) => `<label class="btn sm">${ICON.plus}${label}<input type="file" accept="image/*"${multi ? ' multiple' : ''} hidden data-photo="${kind}" data-id="${esc(jobId)}"></label>`;
@@ -2959,12 +2976,14 @@ async function prunePhotos() {
     const sentCut = addDays(-PHOTO_KEEP_DAYS), doneCut = addDays(-PHOTO_DONE_DAYS), gone = new Set();
     rows.filter(r => r.kind !== 'receipt').forEach(r => {
       const jobId = r.path.split('/')[1], j = jobById(jobId);
-      const old = !j || (j.repSent && j.repSent <= sentCut) || (j.status === 'done' && j.doneOn && j.doneOn <= doneCut) || j.status === 'cancelled' && dayOf(j.end || j.start || '') <= doneCut;
+      /* A job with an open customer page keeps its photos until the page closes, so the report there still has them. Never past 14 days after completion. */
+      const held = j && portalOf(jobId) && !(j.status === 'done' && j.doneOn && j.doneOn <= doneCut);
+      const old = !j || (!held && j.repSent && j.repSent <= sentCut) || (j.status === 'done' && j.doneOn && j.doneOn <= doneCut) || j.status === 'cancelled' && dayOf(j.end || j.start || '') <= doneCut;
       if (!old) return;
       write(r.path, null); gone.add(jobId);
       if (PHOTOS[jobId]) PHOTOS[jobId] = PHOTOS[jobId].filter(p => p.id !== r.path.split('/').pop());
     });
-    gone.forEach(id => { const j = jobById(id); if (j && !j.photosGone) { j.photosGone = today(); put('jobs', j); } });
+    gone.forEach(id => { const j = jobById(id); if (j && !j.photosGone) { j.photosGone = today(); j.afterN = 0; put('jobs', j); } });
     if (gone.size) console.log('RP removed photos on', gone.size, 'jobs');
   } catch (e) { console.log('RP photo clean-up:', e); }
 }
@@ -3897,7 +3916,7 @@ function omwEta(id) {
 }
 function omwMsg(j) {
   const first = (j.customer || '').trim().split(/\s+/)[0], n = OMW.mins || 30;
-  return `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I’m on my way${j.title ? ' for your appointment (' + j.title + ')' : ''} and should arrive around ${omwArrive(n)}, in about ${n === 60 ? 'an hour' : n + ' minutes'}.`;
+  return `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I’m on my way${j.title ? ' for your appointment (' + j.title + ')' : ''} and should arrive around ${omwArrive(n)}, in about ${n === 60 ? 'an hour' : n + ' minutes'}.${portalLine(j)}`;
 }
 function omwSheet(id) {
   const j0 = jobById(id); Object.assign(OMW, { who: (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '', id, mins: 0, gps: false, busy: false });
@@ -3922,6 +3941,208 @@ document.addEventListener('visibilitychange', () => {
   const a = OMW.go, fresh = Date.now() - OMW.goAt < 10 * 60000; OMW.go = '';
   if (fresh) { toast('Opening directions…'); setTimeout(() => { location.href = dirHref(a); }, 400); }
 });
+
+/* ================= customer page =================
+   A private, view-only web page for one job (c.html#<key>): live status, the task checklist, the estimate and invoice,
+   ways to pay and the reports. The customer can look and pay. They can change nothing.
+
+   How it stays safe:
+   - The page never reads the database tables. It calls three database functions (supabase/customer-page.sql) that need the key.
+   - This app saves a customer-safe copy of the job at portal/<job id>, built by portalSnap below. That copy is ALL the page can
+     ever show, and it carries no address, phone, email, notes, costs or crew details. Add a field there only if a stranger
+     holding the link could safely see it.
+   - What the page reports back (times opened, update texts yes or no, "I sent my payment") lands in portalx/<job id>,
+     written only by the database functions.
+   - The link closes by itself 24 hours after the job is completed and paid. Owner and Admin can turn one off at any time. */
+const PORTAL = { q: new Set(), t: 0, sweepT: 0, why: 'link', health: null };
+const portalAny = jobId => (S.portal || []).find(p => p.id === jobId);
+const portalOf = jobId => { const p = portalAny(jobId); return p && p.k && !p.off ? p : null; };
+const portalX = jobId => (S.portalx || []).find(p => p.id === jobId) || {};
+const portalCan = () => !!(SB.client && mode === 'cloud' && !readOnly);
+const portalUrl = p => new URL('c.html', location.href.split(/[?#]/)[0]).href + '#' + p.k;
+/* 32 random bytes from the phone's secure generator, as 43 letters, digits, - and _. Far too many to guess. */
+function portalKey() { const b = new Uint8Array(32); crypto.getRandomValues(b); return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+const firstWord = s => String(s || '').trim().split(/\s+/)[0] || '';
+const whenTxt = iso => { const d = new Date(iso); return isNaN(d) ? '' : (ymd(d) === today() ? 'today' : fmtDay(ymd(d))) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
+
+/* The customer-safe copy. old is the copy already saved, so first-seen times carry over. */
+function portalSnap(j, old) {
+  const c = S.cfg, now = new Date().toISOString(), staff = isStaff();
+  const oldTasks = new Map((old.tasks || []).map(t => [t.id, t])), oldDocs = new Map((old.docs || []).map(d => [d.id, d]));
+  const tasks = (j.tasks || []).map(t => { const o = oldTasks.get(t.id);
+    return { id: t.id, n: String(t.name || '').slice(0, 140), d: !!t.done, at: t.done ? t.doneAt || (o && o.d && o.at) || now : '', add: o ? o.add || '' : old.made ? now : '' }; });
+  /* Crew can't see invoices or every setting, so a crew phone updates the job part and leaves the money part as the office saved it. */
+  let docs = old.docs || [], ways = old.ways || [], cardFee = old.cardFee || '', biz = old.biz || {};
+  if (staff) {
+    docs = invoicesOf(j.id).filter(v => v.status !== 'void').sort((a, b) => num(a.ts) - num(b.ts)).map(v => {
+      const m = docModel(v), o = oldDocs.get(v.id), same = o && o.q === m.q, moved = same && Math.abs(num(o.total) - m.t.total) > 0.004;
+      return { id: v.id, q: m.q, num: v.num ? numTxt(v.num) : '', date: v.date || '', due: v.due || '', status: invState(v), rows: m.rows, sums: m.sums, pays: m.pays,
+        total: m.t.total, paid: m.t.paid, bal: m.t.balance, paidOn: v.paidOn || '', how: m.stamp ? m.stamp.how : '', opts: m.opts, terms: m.q ? m.terms : '',
+        card: !m.q && sqWanted(v) && payOn(c, 'card') ? payUrl(v) : '',
+        was: moved ? num(o.total) : same ? o.was || 0 : 0, chg: moved ? now : same ? o.chg || '' : '' };
+    });
+    const vh = (c.venmo || '').trim().replace(/^@/, ''), ct = (c.cashapp || '').trim().replace(/^\$/, ''), to = (c.checkTo || c.company || '').trim();
+    ways = [];
+    if (payOn(c, 'zelle') && (c.zelle || '').trim()) ways.push({ k: 'Zelle', to: c.zelle.trim(), as: (c.zelleName || '').trim() });
+    if (payOn(c, 'venmo') && vh) ways.push({ k: 'Venmo', to: '@' + vh, link: 'https://venmo.com/u/' + encodeURIComponent(vh) });
+    if (payOn(c, 'cashapp') && ct) ways.push({ k: 'Cash App', to: '$' + ct, link: 'https://cash.app/$' + encodeURIComponent(ct) });
+    if (payOn(c, 'check') && to) ways.push({ k: 'Check', to, mail: (c.checkMail || '').trim() });
+    if (payOn(c, 'cash')) ways.push({ k: 'Cash' });
+    cardFee = (c.cardFee || '').trim();
+    biz = { name: c.company || 'Rowland Plumbing', phone: c.phone || '', email: c.email || '', review: reviewUrl(), warranty: (c.warranty || '').trim(), license: c.license || '' };
+  }
+  return { id: j.id, k: old.k, v: 1, made: old.made || now, by: old.by || '', sent: old.sent || '', off: false,
+    name: firstWord(j.customer), full: String(j.customer || '').trim().slice(0, 80), title: String(j.title || '').slice(0, 120), status: j.status,
+    start: j.start || '', end: j.end || '', tech: firstWord((j.crew || [])[0] || c.owner), omwAt: j.omwAt || '', eta: j.omwEta || '', arrivedAt: j.arrivedAt || '', doneOn: j.doneOn || '',
+    tasks, docs, ways, cardFee, biz, rep: j.repSent ? 'done' : j.progSent ? 'prog' : '', photos: num(j.afterN) > 0 && !j.photosGone, pn: num(j.afterN), upd: old.upd || now };
+}
+/* Save the copy again when what the customer sees has changed. Every phone works out the same copy, so two phones never fight. */
+function portalSync(jobId) {
+  const p = portalOf(jobId); if (!p || !portalCan()) return;
+  const j = jobById(jobId); if (!j) return;
+  /* Compared with keys in a fixed order: the database hands records back with their keys rearranged. */
+  const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => { o[k] = sorted(v[k]); return o; }, {}) : v;
+  const next = portalSnap(j, p), flat = o => JSON.stringify(sorted({ ...o, upd: '' }));
+  if (flat(next) === flat(p)) return;
+  next.upd = new Date().toISOString(); put('portal', next);
+}
+function portalQueue(jobId) {
+  if (!jobId || !(S.portal || []).length || !portalOf(jobId)) return;
+  PORTAL.q.add(jobId); clearTimeout(PORTAL.t);
+  PORTAL.t = setTimeout(() => { const ids = [...PORTAL.q]; PORTAL.q.clear(); ids.forEach(portalSync); portalSweep(); }, 500);
+}
+/* A change arrived from another phone or from Square: bring every live page up to date, and clear out pages that have closed. */
+function portalSweep() {
+  clearTimeout(PORTAL.sweepT);
+  PORTAL.sweepT = setTimeout(() => {
+    if (!portalCan()) return;
+    const now = Date.now(), cut90 = addDays(-90);
+    (S.portal || []).slice().forEach(p => {
+      const j = jobById(p.id), x = portalX(p.id), closed = x.closeAt && Date.parse(x.closeAt) < now;
+      const paid = j && invoicesOf(j.id).some(v => !isQuote(v) && v.status !== 'void') && invoicesOf(j.id).every(v => isQuote(v) || v.status === 'void' || v.status === 'paid');
+      /* Closed for good: the job is gone or cancelled, its 24 hours are up, or it passed the 90-day backstop. Nothing is kept. */
+      if (isStaff() && (!j || j.status === 'cancelled' || (closed && j.status === 'done' && paid) || (j.status === 'done' && j.doneOn && j.doneOn < cut90))) return portalDrop(p.id);
+      if (p.k && !p.off) portalSync(p.id);
+      /* The confirm-payment task ticks itself off once a payment has been recorded since the customer said they sent it. */
+      if (isStaff() && j && (!x.said || sumDue(invoicesOf(j.id)) < num(x.said.bal) - 0.004)) portalTaskDone(p.id);
+    });
+  }, 1500);
+}
+function portalDrop(jobId) {
+  if (portalAny(jobId)) drop('portal', jobId);
+  if ((S.portalx || []).some(x => x.id === jobId)) drop('portalx', jobId);
+}
+/* Clear "I sent my payment": by hand when the money didn't arrive. (Once a payment is recorded, the database clears it by itself.) */
+function portalSaidClear(jobId) {
+  const x = (S.portalx || []).find(r => r.id === jobId); if (!x || !x.said || !portalCan()) return;
+  delete x.said; SB.client.rpc('portal_said_clear', { p_job: jobId }).then(({ error }) => { if (error) toast('Couldn’t clear that. Check your connection and try again.'); });
+  portalTaskDone(jobId);
+}
+const portalTaskDone = jobId => { const t = todos().find(r => r.id === 'portalpay-' + jobId); if (t && !t.done) { t.done = true; t.doneOn = today(); put('todos', t); } };
+/* Make the link (or a fresh one, which kills the old key at the same moment). */
+function portalNew(jobId) {
+  const j = jobById(jobId); if (!j || !portalCan() || !isStaff()) return null;
+  if ((S.portalx || []).some(x => x.id === jobId)) drop('portalx', jobId);
+  const p = portalSnap(j, { k: portalKey(), by: meId() });
+  put('portal', p); return p;
+}
+function portalOff(jobId) {
+  const p = portalAny(jobId); if (!p) return;
+  /* The key is thrown away, so the old link can never work again, even if the page is turned back on later. */
+  put('portal', { id: p.id, k: '', off: true, offOn: today(), offBy: me().name || '', name: p.name, made: p.made });
+  if ((S.portalx || []).some(x => x.id === jobId)) drop('portalx', jobId);
+}
+/* The line added to texts and emails the app already sends, so the customer always has the link at hand. */
+const portalLine = j => { const p = j && !S.cfg.portalOff && portalOf(j.id); return p ? `\n\nFollow your job, see your paperwork and pay online on your private page:\n${portalUrl(p)}` : ''; };
+
+const PORTAL_MSG = {
+  link: ['Send the link', (j, f, co, u) => `Hi${f}, this is ${co}. Here is your private page for ${j.title || 'your job'}. It shows live progress, your estimate and invoice, and ways to pay:\n${u}`],
+  arrived: ['Arrived', (j, f, co, u, tech) => `Hi${f}, ${tech || 'your plumber'} with ${co} has arrived and is getting started. You can follow along here:\n${u}`],
+  update: ['Progress update', (j, f, co, u) => `Hi${f}, this is ${co}. There’s a new update on ${j.title || 'your job'}. See it here:\n${u}`],
+  photos: ['New photos', (j, f, co, u) => `Hi${f}, this is ${co}. We added photos of the work on ${j.title || 'your job'}. See them here:\n${u}`],
+  invoice: ['Invoice ready', (j, f, co, u) => `Hi${f}, this is ${co}. Your invoice for ${j.title || 'your job'} is ready. You can view it and pay here:\n${u}`],
+  done: ['Job complete', (j, f, co, u) => `Hi${f}, this is ${co}. Your job${j.title ? ' (' + j.title + ')' : ''} is complete. Your report and invoice are here:\n${u}\n\nThank you!`]
+};
+function portalMsg(j, why) {
+  const p = portalOf(j.id), f = firstWord(j.customer);
+  return p ? (PORTAL_MSG[why] || PORTAL_MSG.link)[1](j, f ? ' ' + f : '', S.cfg.company || 'Rowland Plumbing', portalUrl(p), firstWord((j.crew || [])[0] || S.cfg.owner)) : '';
+}
+/* The Customer page box on a job. */
+function portalBox(j) {
+  if (!SB.client || j.status === 'cancelled') return '';
+  const id = esc(j.id), p = portalAny(j.id), live = portalOf(j.id), x = portalX(j.id), staff = isStaff();
+  if (S.cfg.portalOff) return staff ? `<div class="box"><h3>Customer page</h3><p class="hint">Customer pages are turned off for everyone.${isOwner() ? ' <button class="link" data-act="portalset">Open the setting</button>' : ''}</p></div>` : '';
+  if (!live) {
+    if (!staff) return '';
+    return `<div class="box"><h3>Customer page ${p && p.off ? '<span class="pill">Turned off</span>' : ''}</h3>
+      <p class="hint">${p && p.off ? `The link was turned off${p.offOn ? ' ' + esc(fmtDay(p.offOn)) : ''}${p.offBy ? ' by ' + esc(p.offBy) : ''}. It can never be used again. A new link gets a new address.`
+        : 'A private, view-only page for this customer: live progress, the task checklist, the estimate and invoice, ways to pay and the reports. It closes by itself 24 hours after the job is completed and paid.'}</p>
+      <div class="acts"><button class="btn p" data-act="portalnew" data-id="${id}">${p && p.off ? 'Make a New Link' : 'Create and Send Link'}</button></div></div>`;
+  }
+  const said = x.said, closes = x.closeAt && Date.parse(x.closeAt) > Date.now() ? whenTxt(x.closeAt) : '';
+  const seen = num(x.views) ? `Opened ${plural(num(x.views), 'time')}, last ${esc(whenTxt(x.seen))}` : live.sent ? 'Sent, not opened yet' : 'Not sent yet';
+  const pref = x.notify === 'yes' ? '<span class="pill paid">Wants update texts</span>' : x.notify === 'no' ? '<span class="pill">No update texts</span>' : '';
+  return `<div class="box"><h3>Customer page <span class="pill paid">Live</span> ${pref}</h3>
+    <p class="hint">${seen}.${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself as tasks, photos, the estimate and the invoice change.</p>
+    ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
+      <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
+    <div class="acts">${isLive(j) && !j.arrivedAt ? `<button class="btn ok" data-act="portalarrive" data-id="${id}">I’ve Arrived</button>` : ''}<button class="btn p" data-act="portalsend" data-id="${id}" data-k="${live.sent ? 'update' : 'link'}">${live.sent ? 'Text an Update' : 'Send Link'}</button><a class="btn" href="${esc(portalUrl(live))}" target="_blank" rel="noopener">View Page</a></div>
+    ${j.arrivedAt ? `<p class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}. <button class="link" data-act="portalunarrive" data-id="${id}">Undo</button></p>` : ''}
+    ${staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
+}
+/* Send the link, or a short update with it: Text, Email or Copy. */
+function portalSheet(jobId, why) {
+  PORTAL.why = PORTAL_MSG[why] ? why : 'link';
+  openSheet(() => {
+    const j = jobById(jobId), p = j && portalOf(jobId); if (!p) return gone('Customer page');
+    const c = custOfJob(j), tel = telHref(c.phone), x = portalX(jobId), msg = portalMsg(j, PORTAL.why), id = esc(jobId);
+    const subj = `${S.cfg.company || 'Rowland Plumbing'}: your job page${j.title ? ', ' + j.title : ''}`;
+    return sheetHead('Customer Page') + `<div class="sb">
+      ${x.notify === 'no' && PORTAL.why !== 'link' ? `<div class="notice">${esc(c.first || 'This customer')} asked not to get update texts. Send one only if they need it.</div>` : ''}
+      <div class="f"><label>What to send</label><div class="acts">${Object.entries(PORTAL_MSG).map(([k, [label]]) => `<button type="button" class="chip" data-act="portalwhy" data-k="${k}" aria-pressed="${PORTAL.why === k}">${label}</button>`).join('')}</div></div>
+      <div class="box"><h3>Message to ${esc(j.customer || 'the customer')}</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(msg)}</p></div>
+      ${tel ? `<button type="button" class="btn p big wide" data-act="portaltext" data-id="${id}">${ICON.chat}Text ${esc(c.first || 'Customer')}</button>` : '<p class="hint">No phone number on this job. Add one with Edit to text the link.</p>'}
+      ${c.email ? `<button type="button" class="btn big wide" data-act="portalmail" data-id="${id}" data-s="${esc(subj)}">${ICON.mail}Email ${esc(c.first || 'Customer')}</button>` : ''}
+      <button type="button" class="btn big wide" data-act="portalcopy" data-id="${id}">${ICON.copy}Copy Link</button>
+      <p class="hint">Messages or Mail opens with this filled in. Tap Send there. The link works only for this job, shows no address or phone number, and closes 24 hours after the job is completed and paid.</p></div>`;
+  }, { live: true });
+}
+const portalSent = jobId => { const p = portalOf(jobId); if (p && !readOnly && p.sent !== today()) put('portal', { ...p, sent: today() }); };
+/* After a big step, offer the text in one tap, unless the customer said no to update texts. */
+function portalNudge(j, why, msg) {
+  if (!j || S.cfg.portalOff || !portalOf(j.id) || portalX(j.id).notify === 'no' || !telHref(custOfJob(j).phone)) return false;
+  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span><button type="button" class="tundo">Text Customer</button>`; t.classList.add('on', 'act');
+  t.querySelector('.tundo').onclick = () => { clearTimeout(toastTimer); t.classList.remove('on', 'act'); portalSheet(j.id, why); };
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on', 'act'), 8000);
+  return true;
+}
+/* Settings: the off switch for every customer page, and a look at wrong-link attempts. */
+async function portalHealth() {
+  if (!portalCan()) return;
+  try { const { data, error } = await SB.client.rpc('portal_health'); PORTAL.health = error ? { err: /function|schema cache|does not exist/i.test(error.message || '') ? 'setup' : 'net' } : data; } catch (e) { PORTAL.health = { err: 'net' }; }
+  refreshSheet();
+  const h = PORTAL.health;
+  if (h && num(h.hour) > 20 && isStaff()) {
+    const id = 'portalguess-' + today();
+    if (!todos().some(t => t.id === id)) { put('todos', { id, ts: Date.now(), by: 'owner', byName: 'RP Management', who: 'owner', whoName: nameFor('owner') || 'Owner', done: false, kind: 'task', title: 'Customer pages: many wrong links tried', due: today(), remind: '', place: '', cart: false,
+      note: `${h.hour} wrong customer-page links were tried in the last hour. The database slows guessing down by itself and no page was opened by a wrong link. If it keeps up, turn customer pages off in Settings, Customer Pages, and call for help.` }); notifyPush({ kind: 'task', id }); }
+  }
+}
+function portalSet() {
+  PORTAL.health = null; setTimeout(portalHealth, 0);
+  openSheet(() => {
+    const on = !S.cfg.portalOff, live = (S.portal || []).filter(p => p.k && !p.off), h = PORTAL.health;
+    return sheetHead('Customer Pages') + `<div class="sb">
+      <div class="box"><h3>Customer pages ${on ? '<span class="pill paid">On</span>' : '<span class="pill overdue">Off</span>'}</h3>
+        <p class="hint">Each job can have a private, view-only page for its customer. This switch is the emergency stop: off closes every customer page at once, and each one shows “please call us” instead. The app itself keeps working as usual.</p>
+        <label class="pon"><input type="checkbox" data-change="portalonoff"${on ? ' checked' : ''}> Customer pages are on</label></div>
+      <div class="box"><h3>Open links <span class="hint">${live.length}</span></h3>
+        ${live.length ? `<div class="list">${live.map(p => { const j = jobById(p.id) || {}, x = portalX(p.id); return `<button class="row" data-act="job" data-id="${esc(p.id)}"><span class="grow"><span class="t">${esc(j.customer || p.name || 'Customer')}</span><span class="s">${esc([j.title, num(x.views) ? 'opened ' + plural(num(x.views), 'time') : 'not opened yet'].filter(Boolean).join(' · '))}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div><p class="hint">Open a job to turn off or replace its link.</p>` : '<p class="hint">No customer pages are open right now.</p>'}</div>
+      <div class="box"><h3>Wrong links tried</h3>
+        <p class="hint">${!h ? 'Checking…' : h.err === 'setup' ? '<b>One step left:</b> run supabase/customer-page.sql in Supabase (SQL Editor) so customer pages can open. See CUSTOMER-PAGE-SETUP.md.' : h.err ? 'Couldn’t check right now.' : `${num(h.hour)} in the last hour, ${num(h.day)} in the last day. A few are normal (mistyped or old links). The database blocks guessing by itself, and the owner gets a task if this jumps.`}</p></div>
+      <button class="btn p big wide" data-act="saveclose">Save and Close</button></div>`;
+  }, { live: true });
+}
 
 /* ================= flat-rate price list ================= */
 const sortedFlat = () => [...S.flat].sort((a, b) => a.name.localeCompare(b.name));
@@ -4328,6 +4549,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
+  ['2026-12-10', ['Customer page: a private, view-only link for each job with live progress, the checklist, estimate, invoice, ways to pay and reports', 'Send the link by text or email from the job; invoice, estimate and report messages include it', 'I’ve Arrived button, with a ready-made text to the customer', 'Customers can choose update texts and tap I Sent My Payment; the owner gets a task to confirm it', 'Owner and Admin can turn off or replace any link; Settings has an off switch for all customer pages', 'Links close 24 hours after the job is completed and paid']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
   ['2026-12-07', ['Website service request form and New Request alerts', 'New Job customer search; Income report by week or month', 'Clerk role and Take Card Payment in Square', 'Desktop and laptop layout with a left sidebar', '37 standard services with tasks and priced materials', 'Fill a new customer from iPhone Contacts']]
@@ -4396,6 +4618,7 @@ function settings() {
       ${setRow('setinv', '🧾', 'Invoices and Estimates', 'Labor rate, tax, numbers, terms')}
       ${isIOS() && isStaff() ? setRow('sendscset', '📎', 'One-Tap PDF', `Email ${useSendSc() ? 'on' : 'off'} · Text ${useTextSc() ? 'on' : 'off'} for this iPhone`) : ''}
       ${setRow('ways', '💳', 'Ways to Pay', 'Card, Zelle, Venmo, check and cash')}
+      ${SB.client ? setRow('portalset', '🔗', 'Customer Pages', (S.cfg.portalOff ? 'Off for everyone' : 'On') + ' · ' + plural((S.portal || []).filter(x => x.k && !x.off).length, 'open link')) : ''}
       ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
     </div>
     <div class="list" style="margin-top:12px">
@@ -4696,7 +4919,9 @@ const A = {
   tomtext: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; if (!readOnly) { j.tomSent = today(); put('jobs', j); } location.href = `sms:${tel}?&body=${encodeURIComponent(tomMsg(j))}`; },
   checkintext: el => { const t = todos().find(x => x.id === el.dataset.id), j = t && jobById(t.jobId), tel = j && telHref(j.phone); if (!tel) return; location.href = `sms:${tel}?&body=${encodeURIComponent(checkinMsg(j))}`; },
   omwpick: el => { OMW.mins = num(el.dataset.n); OMW.gps = false; OMW.busy = false; refreshSheet(); },
-  omwgo: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; OMW.go = j.address || ''; OMW.goAt = Date.now(); location.href = `sms:${tel}?&body=${encodeURIComponent(omwMsg(j))}`; },
+  omwgo: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; OMW.go = j.address || ''; OMW.goAt = Date.now();
+    if (!readOnly) { j.omwAt = new Date().toISOString(); j.omwEta = omwArrive(OMW.mins || 30); put('jobs', j); }   // the customer page shows "on the way"
+    location.href = `sms:${tel}?&body=${encodeURIComponent(omwMsg(j))}`; },
   clock: el => {
     const j = jobById(el.dataset.id), who = el.dataset.who; if (!j) return;
     j.time = j.time || []; const open = j.time.find(t => t.who === who && !t.out);
@@ -4791,7 +5016,7 @@ const A = {
   buymat: el => { const j = jobById(el.dataset.id), m = j && j.mats.find(x => x.id === el.dataset.m); if (!m) return; const short = round(num(m.qty) - onHand(m.name, m.size).qty); if (short > 0) buy(locById(j.loc) ? j.loc : (sortedLocs()[0] || {}).id, m, short); refreshSheet(); },
   usemats: el => { const j = jobById(el.dataset.id); if (!j) return; const r = useMaterials(j); refreshSheet(); toast(r.used ? `Took ${plural(r.used, 'material')} out of inventory.` : 'Nothing in stock to use yet.'); },
   undouse: el => { const j = jobById(el.dataset.id); if (!j) return; undoUse(j, el.dataset.m); refreshSheet(); toast('Put back in inventory.'); },
-  deljob: el => { if (!sure(el, 'Tap again to delete this job')) return; dropJobPhotos(el.dataset.id); invoicesOf(el.dataset.id).forEach(v => drop('invoices', v.id)); drop('jobs', el.dataset.id); closeSheet(); toast('Job deleted.'); },
+  deljob: el => { if (!sure(el, 'Tap again to delete this job')) return; dropJobPhotos(el.dataset.id); portalDrop(el.dataset.id); invoicesOf(el.dataset.id).forEach(v => drop('invoices', v.id)); drop('jobs', el.dataset.id); closeSheet(); toast('Job deleted.'); },
 
   terms: el => { $('#vdue').value = addDays(num(el.dataset.n), $('#vdate').value || today()); },
   copymats: () => copyFromJob(false),
@@ -4925,6 +5150,7 @@ const C = {
   tasktoggle: el => {
     const j = jobById(el.dataset.id), t = j && j.tasks.find(x => x.id === el.dataset.t); if (!t) return;
     const undo = el.checked ? snap(['jobs']) : null; t.done = el.checked;
+    if (t.done) t.doneAt = new Date().toISOString(); else delete t.doneAt;   // the customer page shows when each task was finished
     put('jobs', j); refreshSheet();
     if (t.done && progress(j).pct === 100 && j.status !== 'done') toastUndo('All tasks done. Set the job to Completed to wrap it up.', undo);
     else if (undo) toastUndo('Task checked off.', undo);
@@ -5349,6 +5575,27 @@ async function supaAuth(mode, email, pass, name) {
   SB.session = data.session; enterSupabase(); return {};
 }
 
+/* Customer page */
+Object.assign(A, {
+  portalset: () => isOwner() && portalSet(),
+  portalnew: async el => { if (!isStaff()) return; if (!portalCan()) return toast('Customer pages need the website version, signed in and online.');
+    const id = el.dataset.id; if (!PORTAL.health || PORTAL.health.err) await portalHealth();   // make sure the database piece is installed before handing out a link
+    if (PORTAL.health && PORTAL.health.err === 'setup') return toast('One step left: run supabase/customer-page.sql in Supabase. See CUSTOMER-PAGE-SETUP.md.');
+    const p = portalNew(id); if (p) { refreshSheet(); portalSheet(id, 'link'); } },
+  portalrenew: el => { if (!isStaff() || !sure(el, 'Tap again: the old link stops working')) return; if (portalNew(el.dataset.id)) { refreshSheet(); portalSheet(el.dataset.id, 'link'); toast('New link made. The old one no longer works.'); } },
+  portaloff: el => { if (!isStaff() || !sure(el, 'Tap again to turn off this link')) return; portalOff(el.dataset.id); refreshSheet(); toast('Link turned off. It can never be used again.'); },
+  portalsend: el => portalSheet(el.dataset.id, el.dataset.k),
+  portalwhy: el => { PORTAL.why = el.dataset.k; refreshSheet(); },
+  portaltext: el => { const j = jobById(el.dataset.id), tel = j && telHref(custOfJob(j).phone); if (!tel || !portalOf(j.id)) return; const msg = portalMsg(j, PORTAL.why); portalSent(j.id); location.href = `sms:${tel}?&body=${encodeURIComponent(msg)}`; },
+  portalmail: el => { const j = jobById(el.dataset.id), to = j && custOfJob(j).email; if (!to || !portalOf(j.id)) return; const msg = portalMsg(j, PORTAL.why); portalSent(j.id); location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(el.dataset.s || '')}&body=${encodeURIComponent(msg)}`; },
+  portalcopy: el => { const p = portalOf(el.dataset.id); if (p) copyText(portalUrl(p), 'Link copied.'); },
+  portalarrive: el => { const j = jobById(el.dataset.id); if (!j) return; j.arrivedAt = new Date().toISOString(); put('jobs', j); refreshSheet();
+    if (portalOf(j.id) && portalX(j.id).notify !== 'no' && telHref(custOfJob(j).phone)) portalSheet(j.id, 'arrived'); else toast('Marked as arrived. The customer page shows it.'); },
+  portalunarrive: el => { const j = jobById(el.dataset.id); if (!j) return; delete j.arrivedAt; put('jobs', j); refreshSheet(); },
+  portalsaidx: el => { if (!isStaff() || !sure(el, 'Tap again to clear')) return; portalSaidClear(el.dataset.id); refreshSheet(); toast('Cleared. Their page shows the balance as due again.'); }
+});
+Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff = !el.checked; putCfg(); refreshSheet(); toast(el.checked ? 'Customer pages are on.' : 'Customer pages are off. Every link now shows “please call us”.'); } });
+['portalnew', 'portalrenew', 'portaloff', 'portalarrive', 'portalunarrive', 'portalsaidx'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
 Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
@@ -5612,6 +5859,7 @@ function startLocal() {
   DB = null; PEND.clear(); mode = 'local'; loadSlow = false;
   S = loadLocal(); S.cfg = { ...DEF_CFG, ...(S.cfg || {}) };
   COLS.forEach(c => { if (!Array.isArray(S[c])) S[c] = []; });
+  PORTAL_COLS.forEach(c => { S[c] = []; });
   if (!Array.isArray(S.books)) S.books = [];
   saveLocal(); render();
 }
@@ -5627,7 +5875,7 @@ function startCloud(db) {
       if (!all.every(k => k in got)) return;
       entered = true; clearTimeout(slow); DB = db; mode = 'cloud'; loadSlow = false;
       COLS.forEach(c => applySnap(c, got[c]));
-    } else if (key !== 'meta') applySnap(key, got[key]);
+    } else if (key !== 'meta') { applySnap(key, got[key]); if (key === 'jobs' || key === 'invoices') portalSweep(); }
     if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list, ...PRIV_DOC } : {}) };
     if (SB.client && isOwner() && got.meta && PRIV_KEYS.some(k => k in got.meta) && !PRIV_MOVED) { PRIV_MOVED = true; setTimeout(putCfg, 0); }   // move older saved IDs out of the shared settings
     cloudFresh = all.every(k => fresh[k]);
@@ -5640,6 +5888,12 @@ function startCloud(db) {
     got[c] = snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id }));
     update(c, !snap.metadata.fromCache);
   }, failed)));
+  /* Customer pages: loaded on the side, so a hiccup here never holds up the app. */
+  PORTAL_COLS.forEach(c => UNSUB.push(db.collection(c).onSnapshot(snap => {
+    applySnap(c, snap.docs.map(d => ({ ...clone(d.data() || {}), id: d.id })));
+    portalSweep();
+    if (entered && !UPD_T) UPD_T = setTimeout(() => { UPD_T = 0; refreshSheet(); }, 40);
+  }, () => { /* the page's own setup may not be run yet */ })));
   UNSUB.push(db.doc('meta/settings').onSnapshot(snap => {
     got.meta = snap.exists ? clone(snap.data()) : null;
     if (SB.client && got.meta) got.meta.team = TEAM_DOC.list;
@@ -5797,6 +6051,7 @@ function pruneOld() {
   if (n) console.log('RP cleared', n, 'old records');
   setTimeout(prunePhotos, 3000);
   setTimeout(storageCheck, 8000);
+  setTimeout(() => { portalSweep(); if (isStaff() && (S.portal || []).some(x => x.k && !x.off)) portalHealth(); }, 5000);
 }
 /* Once a day: when storage reaches 85% of the free plan, the owner and every Admin get a task on Home and a phone alert (once a month). */
 const STORAGE_WARN = 85;

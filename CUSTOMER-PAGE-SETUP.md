@@ -1,0 +1,39 @@
+# Customer page setup
+
+The customer page is a private, view-only web page for one job. The customer opens it from a link you text or email and sees live progress, the task checklist, the estimate and invoice, ways to pay and the reports.
+
+## One-time setup (about 2 minutes)
+
+1. Open [Supabase](https://supabase.com/dashboard/project/nocsbsddrpklglxpuqjc/sql/new), SQL Editor, New query.
+2. Open [supabase/customer-page.sql](supabase/customer-page.sql), copy all of it, paste it in and click **Run**. It is safe to run more than once.
+3. In the app, open **Settings, Customer Pages**. Under "Wrong links tried" it should show numbers, not "One step left".
+
+No keys or passwords are needed, and no Edge Function changes.
+
+## Using it
+
+- Open a job. In the **Customer page** box tap **Create and Send Link**, then **Text** or **Email**.
+- From then on the page follows the job by itself: tasks checked off, tasks added, estimate changes, the invoice, photos and payments. Owner, Admin and Crew changes all show up.
+- **I've Arrived** marks the arrival on the page and offers a ready-made text.
+- Invoice, estimate and report messages sent from the app include the link automatically.
+- If the customer taps **I Sent My Payment** (Zelle, Venmo, Cash App, check), the owner gets a task and a phone alert. Their page shows "Payment pending" until you record the payment on the invoice. Card payments through Square mark the invoice paid by themselves.
+
+## Turning a link off
+
+- **One job:** open the job, Customer page box, **Turn Off Link** (Owner or Admin). The old link can never work again. **Replace Link** makes a new one and kills the old one in the same step.
+- **Everything at once:** Settings, Customer Pages, untick "Customer pages are on" (Owner). Every link shows "please call us" until you turn it back on.
+
+## What keeps it safe
+
+- Each link holds a 43-character random key. A wrong, turned-off or expired key gets the same "not active" answer.
+- The page cannot read the database. It can only ask three database functions for the customer-safe copy of that one job, and that copy never contains the address, phone, email, notes, costs or other customers.
+- The page cannot change a job or an invoice. A customer can only choose update texts and tap "I Sent My Payment", which a person then confirms.
+- Wrong keys are counted. Eight from one connection in ten minutes locks that connection out for a while, and the owner gets a task if attempts spike.
+- A link closes by itself 24 hours after the job is completed and every invoice on it is paid, or 90 days after completion if an invoice is never paid.
+- Card numbers are typed only on Square's checkout page.
+
+## Files
+
+- `c.html`, `c.js`: the customer page.
+- `supabase/customer-page.sql`: the database functions and rules.
+- `app.js`, section "customer page": the Customer page box, sending, and the customer-safe copy (`portalSnap`).
