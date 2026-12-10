@@ -854,7 +854,7 @@ function invList() {
 function vInvoices() {
   if (!INV_FILTERS[UI.invFilter]) UI.invFilter = 'all';
   const unpaid = S.invoices.filter(INV_FILTERS.unpaid[1]), overdue = S.invoices.filter(isOverdue), paid30 = S.invoices.filter(v => v.status === 'paid' && (v.paidOn || v.date) >= addDays(-30));
-  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="income">Income</button>${isStaff() ? '<button class="btn" data-act="taxreport">QuickBooks Export</button>' : ''}`)}
+  return `${pageHead('Invoices', `<button class="btn p" data-act="newpick">${ICON.plus}New Estimate/Invoice</button>`, `<button class="btn" data-act="income">Income</button>${isStaff() ? '<button class="btn" data-act="taxreport">QuickBooks Export</button><button class="btn" data-act="books" data-k="month">Books</button>' : ''}`)}
   <div class="sum"><div><b>${usd0(sumDue(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div><b${overdue.length ? ' class="lowdot"' : ''}>${usd0(sumDue(overdue))}</b><span>${overdue.length} past due</span></div><div><b>${usd0(sumTotals(paid30))}</b><span>Paid, 30 days</span></div></div>
   <div class="seg">${Object.entries(INV_FILTERS).filter(([k]) => k !== 'quote' || UI.invFilter === 'quote').map(([k, [label, f]]) => `<button class="chip" data-act="invfilter" data-k="${k}" aria-pressed="${UI.invFilter === k}">${label} <span class="c">${S.invoices.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="invq" type="search" placeholder="Search invoice #, customer, job" value="${esc(invQuery)}" autocomplete="off" aria-label="Search invoices"></div>
@@ -3483,6 +3483,7 @@ const EXP_CATS = [
   ['rent', 'Rent and storage', 'Shop or storage unit.'],
   ['meals', 'Business meals', 'Usually only half is deductible.'],
   ['train', 'Training and dues', 'Continuing education, trade association dues.'],
+  ['wages', 'Wages and payroll service', 'Paychecks, payroll taxes and the payroll company’s fee.'],
   ['other', 'Other', '']
 ];
 const EXP_CAT = Object.fromEntries(EXP_CATS.map(([k, n]) => [k, n]));
@@ -3600,11 +3601,11 @@ function booksSheet(tab) {
   if (!isStaff()) return toast('Only the owner and admin can see the books.');
   if (tab) BK.tab = tab;
   openSheet(() => {
-    const y = BK.year, tabs = [['exp', 'Expenses'], ['mile', 'Mileage'], ['pay', 'Payroll'], ['dates', 'Tax Dates']];
+    const y = BK.year, tabs = [['exp', 'Expenses'], ['month', 'Monthly Report'], ['mile', 'Mileage'], ['pay', 'Payroll'], ['dates', 'Tax Dates']];
     return sheetHead('Taxes and Books') + `<div class="sb">
       <div class="seg bkseg">${tabs.map(([k, l]) => `<button class="chip" data-act="bktab" data-k="${k}" aria-pressed="${BK.tab === k}">${l}</button>`).join('')}</div>
-      ${BK.tab === 'dates' ? '' : `<div class="f"><label for="bkyear">Year</label><select id="bkyear" data-change="bkyear">${options(bkYears().map(n => [String(n), String(n)]), String(y))}</select></div>`}
-      ${BK.tab === 'exp' ? bkExpenses(y) : BK.tab === 'mile' ? bkMiles(y) : BK.tab === 'pay' ? bkPayroll(y) : bkDates()}
+      ${BK.tab === 'dates' || BK.tab === 'month' ? '' : `<div class="f"><label for="bkyear">Year</label><select id="bkyear" data-change="bkyear">${options(bkYears().map(n => [String(n), String(n)]), String(y))}</select></div>`}
+      ${BK.tab === 'exp' ? bkExpenses(y) : BK.tab === 'month' ? bkMonth() : BK.tab === 'mile' ? bkMiles(y) : BK.tab === 'pay' ? bkPayroll(y) : bkDates()}
       <p class="hint">Only you can see these records. They are a record for your accountant, not tax advice. Download everything for the year from Invoices, then QuickBooks Export, then Everything in Excel.</p>
     </div>`;
   }, { live: true });
@@ -3614,7 +3615,7 @@ function bkExpenses(y) {
   const byCat = new Map(); list.forEach(e => byCat.set(e.cat, (byCat.get(e.cat) || 0) + num(e.amount)));
   if (job.total) byCat.set('mats', (byCat.get('mats') || 0) + job.total);
   return `<div class="sum" style="margin:0"><div><b>${usd0(total)}</b><span>Expenses in ${y}</span></div><div><b>${plural(list.length + job.n, 'receipt')}</b><span>Recorded</span></div></div>
-    <div class="acts">${S.cfg.bankImport ? '<label class="btn">Import Bank Statement<input type="file" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel" hidden data-bankfile="1"></label>' : ''}<button class="btn p" data-act="expform">${ICON.plus}Add Expense</button></div>
+    <div class="acts">${BANK_BTN}<button class="btn p" data-act="expform">${ICON.plus}Add Expense</button></div>
     ${byCat.size ? `<div class="box"><h3>By category</h3><div class="tot">${EXP_CATS.filter(([k]) => byCat.has(k)).map(([k, n]) => `<div><span>${esc(n)}</span><span class="num">${usd(byCat.get(k))}</span></div>`).join('')}<div class="g"><span>Total</span><span class="num">${usd(total)}</span></div></div>
       ${job.total ? `<p class="hint">Job materials include ${usd(job.total)} from ${plural(job.n, 'receipt')} added on jobs.</p>` : ''}</div>` : ''}
     <div class="list">${list.map(e => `<button class="row" data-act="expform" data-id="${esc(e.id)}"><span class="grow"><span class="t">${esc(e.vendor || EXP_CAT[e.cat] || 'Expense')}</span><span class="s">${esc(EXP_CAT[e.cat] || 'Other')}</span><span class="s">${esc(fmtDay(e.date))}${e.paidWith ? ', ' + esc(e.paidWith.toLowerCase()) : ''}${e.photo ? ', receipt photo saved' : ''}</span></span><span class="rt num"><b>${usd(e.amount)}</b></span></button>`).join('')
@@ -3730,10 +3731,58 @@ function savePaychecks(f) {
   BK.tab = 'pay'; BK.year = y; back(); refreshSheet(); toast(n ? `${plural(n, 'paycheck')} saved.` : 'Nothing to save. Enter a gross pay amount.');
 }
 
+/* ----- monthly report -----
+   One month, reconciled against the bank: money in split the way the invoices split it, money out by category,
+   what moved without being income or an expense, and anything that still needs a look. */
+const bkMonths = () => { const s = new Set([today().slice(0, 7)]); books().forEach(b => { if (b.bank && b.date) s.add(b.date.slice(0, 7)); }); return [...s].sort().reverse(); };
+const bkMonthName = m => new Date(m + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+function monthData(m) {
+  const inM = b => String(b.date || '').slice(0, 7) === m, c = n => Math.round(n * 100) / 100;
+  const deps = books().filter(b => b.kind === 'dep' && inM(b)), income = { labor: 0, mats: 0, fees: 0, tax: 0 }, rows = [];
+  deps.filter(d => d.how === 'inv').forEach(d => (d.pays || []).forEach(x => {
+    const v = invById(x.inv), t = v ? invTotals(v) : null, base = t ? t.labor + t.mats + t.fees + t.tax : 0, k = base ? num(x.amount) / base : 0;
+    if (!t || !base) { income.fees += num(x.amount); } else { income.labor += t.labor * k; income.mats += t.mats * k; income.fees += t.fees * k; income.tax += t.tax * k; }
+    rows.push([d.date, 'Money in', 'Invoice payment', v ? numTxt(v.num || '') + ' ' + ((jobById(v.jobId) || {}).customer || '') : d.vendor, c(num(x.amount))]);
+  }));
+  Object.keys(income).forEach(k => { income[k] = c(income[k]); });
+  const sales = c(income.labor + income.mats + income.fees), otherIn = new Map(), moves = new Map();
+  deps.filter(d => d.how !== 'inv').forEach(d => { const biz = d.how === 'otherin' || d.how === 'refund'; (biz ? otherIn : moves).set(d.how, c(((biz ? otherIn : moves).get(d.how) || 0) + num(d.amount))); rows.push([d.date, biz ? 'Money in' : 'Not income or expense', BANK_NX_NAME[d.how] || d.how, d.vendor, c(num(d.amount))]); });
+  /* Expenses: everything from the statement, plus cash and personal-card purchases typed in by hand, which never reach the statement. */
+  const exps = books().filter(b => b.kind === 'exp' && inM(b) && (b.bank || /cash|personal/i.test(b.paidWith || ''))), byCat = new Map();
+  exps.forEach(e => { byCat.set(e.cat, c((byCat.get(e.cat) || 0) + num(e.amount))); rows.push([e.date, 'Money out', EXP_CAT[e.cat] || 'Other', e.vendor || '', -c(num(e.amount))]); });
+  books().filter(b => b.kind === 'bankx' && inM(b)).forEach(b => { moves.set(b.cat, c((moves.get(b.cat) || 0) + num(b.amount))); rows.push([b.date, 'Not income or expense', BANK_NX_NAME[b.cat] || b.cat, b.vendor || '', -c(num(b.amount))]); });
+  const out = c([...byCat.values()].reduce((a, n) => a + n, 0)), other = c([...otherIn.values()].reduce((a, n) => a + n, 0));
+  /* Payments recorded this month that no deposit has confirmed. Cash is left out: it may never be banked. */
+  const loose = openPays().filter(x => String(x.date || '').slice(0, 7) === m && !/cash/i.test(x.method));
+  return { income, sales, otherIn, other, byCat, out, moves, profit: c(sales + other - out), loose, n: deps.length + exps.length, rows: rows.sort((a, b) => a[0].localeCompare(b[0])) };
+}
+function bkMonth() {
+  const months = bkMonths(); if (!BK.month || !months.includes(BK.month)) BK.month = months.find(m => books().some(b => b.bank && String(b.date || '').slice(0, 7) === m)) || months[0];
+  const m = BK.month, d = monthData(m), line = (a, b, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${esc(a)}</span><span class="num">${b}</span></div>`;
+  return `<div class="f"><label for="bkmonth">Month</label><select id="bkmonth" data-change="bkmonth">${options(months.map(x => [x, bkMonthName(x)]), m)}</select></div>
+    <div class="acts">${BANK_BTN}${d.n ? `<button class="btn" data-act="monthcsv">Download (CSV)</button>` : ''}</div>
+    ${!d.n ? `<div class="empty">Nothing imported for ${esc(bkMonthName(m))} yet. Download the month’s activity from your bank as a CSV file, then tap Import Bank Statement.</div>` : `
+    <div class="sum" style="margin:0"><div><b>${usd0(d.sales + d.other)}</b><span>Money in</span></div><div><b>${usd0(d.out)}</b><span>Money out</span></div><div><b${d.profit < 0 ? ' class="lowdot"' : ''}>${d.profit < 0 ? '-' : ''}${usd0(Math.abs(d.profit))}</b><span>Profit</span></div></div>
+    <div class="box"><h3>Money in</h3><div class="tot">
+      ${line('Labor', usd(d.income.labor))}${line('Materials', usd(d.income.mats))}${d.income.fees ? line('Other charges', usd(d.income.fees)) : ''}
+      ${[...d.otherIn].map(([k, n]) => line(BANK_NX_NAME[k], usd(n))).join('')}
+      ${line('Total income', usd(d.sales + d.other), 'g')}</div>
+      ${d.income.tax ? `<p class="hint">Plus ${usd(d.income.tax)} sales tax collected. That is owed to the state, so it isn’t income.</p>` : ''}</div>
+    <div class="box"><h3>Money out</h3><div class="tot">${EXP_CATS.filter(([k]) => d.byCat.has(k)).map(([k, n]) => line(n, usd(d.byCat.get(k)))).join('') || line('No expenses', usd(0))}${line('Total expenses', usd(d.out), 'g')}</div>
+      <p class="hint">From the bank statement, plus cash and personal-card purchases added by hand.</p></div>
+    ${d.moves.size ? `<div class="box"><h3>Not income or expense</h3><div class="tot">${[...d.moves].map(([k, n]) => line(BANK_NX_NAME[k] || k, usd(n))).join('')}</div><p class="hint">Listed for your accountant. These don’t change profit.</p></div>` : ''}
+    ${d.loose.length ? `<div class="box"><h3>Needs a look</h3><p class="hint">Payments recorded in the app this month that no bank deposit matches yet. They may land on next month’s statement.</p><div class="list">${d.loose.map(x => `<button class="row" data-act="inv" data-id="${esc(x.inv)}"><span class="grow"><span class="t">${esc(x.num + ' ' + x.who)}</span><span class="s">${esc(fmtDay(x.date))}${x.method ? ', ' + esc(x.method.toLowerCase()) : ''}</span></span><span class="rt num"><b>${usd(x.amount)}</b></span></button>`).join('')}</div></div>` : ''}`}`;
+}
+
 /* ----- monthly bank statement import -----
    Mike downloads last month's statement as a CSV from the bank's website, opens it here, and gives each line a category.
    Lines already imported are spotted and skipped. Vendors he has categorized before are filled in for him. */
 const BANK = { rows: null, flip: false, name: '' };
+const BANK_BTN = '<label class="btn">Import Bank Statement<input type="file" accept=".csv,text/csv,text/comma-separated-values,application/vnd.ms-excel" hidden data-bankfile="1"></label>';
+/* Money out that is not a business expense, and money in that is not an invoice payment. Kept for the accountant, never counted as profit. */
+const BANK_NX = [['xfer', 'Transfer between your accounts'], ['cardpay', 'Credit card payment'], ['loan', 'Loan payment'], ['taxpay', 'Tax payment'], ['draw', 'Owner draw or personal']];
+const BANK_IN = [['otherin', 'Other business income'], ['refund', 'Refund from a store or vendor'], ['ownerin', 'Owner money put in'], ['xferin', 'Transfer from your other account'], ['loanin', 'Loan money received']];
+const BANK_NX_NAME = Object.fromEntries([...BANK_NX, ...BANK_IN]);
 function csvParse(text) {
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -3790,7 +3839,12 @@ function bankLines(text) {
 }
 const vendorKey = d => String(d || '').toUpperCase().replace(/^(POS|DEBIT CARD PURCHASE|CHECKCARD|CHECK CARD|PURCHASE AUTHORIZED ON \S+|PURCHASE|RECURRING|DEBIT|CARD|ACH|ONLINE|SQ \*|TST\*|PAYPAL \*)\s*/g, '').replace(/[#*]\s*\d+.*$/, '').replace(/\d{2}\/\d{2}.*$/, '').replace(/[^A-Z&' ]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' ');
 const BANK_GUESS = [
-  [/TRANSFER|XFER|CREDIT CARD|CARD PAYMENT|PAYMENT THANK|AUTOPAY|EFTPS|IRS |US TREASURY|FLA DEPT REV|PAYROLL|OWNER DRAW|ATM /, 'skip'],
+  [/PAYROLL|GUSTO|\bADP\b|PAYCHEX|PAYCOM|ONPAY|SUREPAYROLL/, 'wages'],
+  [/EFTPS|IRS |US TREASURY|FLA DEPT REV|DEPT OF REVENUE/, 'taxpay'],
+  [/CREDIT CARD|CARD PAYMENT|PAYMENT THANK|AUTOPAY|EPAY/, 'cardpay'],
+  [/LOAN|FINANCIAL SERV|AUTO FIN/, 'loan'],
+  [/OWNER DRAW|ATM /, 'draw'],
+  [/TRANSFER|XFER/, 'xfer'],
   [/SHELL|EXXON|CHEVRON|WAWA|RACETRAC|RACEWAY|\bBP\b|SUNOCO|CIRCLE K|MARATHON|SPEEDWAY|CITGO|7-ELEVEN|MURPHY|QUICK ?TRIP|\bQT\b|MOBIL|VALERO|BUC-?EE/, 'fuel'],
   [/FERGUSON|HOME DEPOT|LOWE'?S|HUGHES|HD SUPPLY|SUPPLYHOUSE|WINSUPPLY|WINNELSON|CONSOLIDATED PIPE|MORRISON SUPPLY|HAJOCA|PLUMB(ING)? SUPPLY|ACE HARDWARE|MENARDS|GRAINGER|ZORO/, 'mats'],
   [/AUTOZONE|ADVANCE AUTO|O'?REILLY|NAPA|FIRESTONE|GOODYEAR|JIFFY|TIRE|DISCOUNT TIRE|VALVOLINE|TAKE 5|MIDAS|PEP BOYS|CAR WASH|SUNPASS|E-?PASS|TOLL/, 'truck'],
@@ -3818,42 +3872,104 @@ async function onBankFile(el) {
   const done = new Set([...books().filter(b => b.bank).map(b => b.bank), ...((books().find(b => b.id === 'bankrules') || {}).skipped || [])]), seen = new Map();
   BANK.name = f.name; BANK.flip = false;
   BANK.rows = lines.map((x, i) => { const h = bankHash(x), n = (seen.get(h) || 0) + 1; seen.set(h, n); const key = n > 1 ? h + '#' + n : h; return { ...x, i, key, dup: done.has(key), cat: guessCat(x.desc) }; });
+  bankMatch();
   if (!BANK.rows.length) return toast('No transactions found in that file.');
   bankSheet();
 }
+/* ----- deposits -----
+   Every payment recorded on an invoice that no bank deposit has confirmed yet. */
+function openPays() {
+  const used = new Set(); books().filter(b => b.kind === 'dep').forEach(d => (d.pays || []).forEach(x => used.add(x.inv + '|' + x.pay)));
+  const out = [];
+  S.invoices.filter(v => !isQuote(v) && v.status !== 'void').forEach(v => {
+    const j = jobById(v.jobId) || {};
+    (v.payments || []).forEach(pm => { if (!used.has(v.id + '|' + pm.id)) out.push({ inv: v.id, pay: pm.id, amount: r2(pm.amount), date: pm.date || v.date, method: pm.method || '', num: numTxt(v.num || ''), who: j.customer || '' }); });
+    if (v.status === 'paid' && !(v.payments || []).length && !used.has(v.id + '|full')) out.push({ inv: v.id, pay: 'full', amount: invTotals(v).total, date: v.paidOn || v.date, method: '', num: numTxt(v.num || ''), who: j.customer || '' });
+  });
+  return out;
+}
+const dayGap = (a, b) => Math.round((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
+/* Give each new deposit its best guess: one payment of the same amount, a card payment less the card fee,
+   a few payments banked together, or an unpaid invoice with exactly that balance. Each payment is offered once. */
+function bankMatch() {
+  const pays = openPays(), taken = new Set(), free = () => pays.filter(x => !taken.has(x.inv + '|' + x.pay));
+  const near = (x, d) => { const g = dayGap(d.date, x.date); return g >= -3 && g <= 12; };
+  const deps = BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) < 0);
+  deps.forEach(d => { d.amount = r2(Math.abs(d.amt)); d.opts = []; d.pick = ''; });
+  const take = (d, list, fee) => { list.forEach(x => taken.add(x.inv + '|' + x.pay)); d.match = { pays: list, fee: r2(fee || 0) }; d.pick = 'match'; };
+  deps.forEach(d => { const c = free().filter(x => near(x, d) && Math.abs(x.amount - d.amount) < 0.005).sort((a, b) => Math.abs(dayGap(d.date, a.date)) - Math.abs(dayGap(d.date, b.date)))[0]; if (c) take(d, [c]); });
+  deps.filter(d => !d.match).forEach(d => {   // several payments banked together, up to four
+    const c = free().filter(x => near(x, d) && x.amount < d.amount).slice(0, 14); let hit = null;
+    const walk = (i, left, set) => { if (hit || set.length > 4) return; if (Math.abs(left) < 0.005 && set.length > 1) { hit = set.slice(); return; } if (left < 0 || i >= c.length) return; walk(i + 1, r2(left - c[i].amount), set.concat(c[i])); walk(i + 1, left, set); };
+    walk(0, d.amount, []); if (hit) take(d, hit);
+  });
+  deps.filter(d => !d.match).forEach(d => {   // a card payment arrives less the card fee, up to about 4%
+    const c = free().filter(x => near(x, d) && /card|square/i.test(x.method) && x.amount > d.amount && x.amount - d.amount <= x.amount * 0.04 + 0.6)[0]; if (c) take(d, [c], c.amount - d.amount);
+  });
+  const due = S.invoices.filter(v => !isQuote(v) && v.status !== 'void' && invTotals(v).balance > 0.005);
+  deps.filter(d => !d.match).forEach(d => {
+    d.opts = due.filter(v => Math.abs(invTotals(v).balance - d.amount) < 0.005).map(v => ['due:' + v.id, `Payment for ${numTxt(v.num || '')} ${(jobById(v.jobId) || {}).customer || ''}, not recorded yet`]);
+    if (d.opts.length === 1) d.pick = d.opts[0][0];
+    else if (/TRANSFER|XFER/i.test(d.desc)) d.pick = 'xferin';
+    else if (!d.opts.length && bankRules()['IN ' + vendorKey(d.desc)]) d.pick = bankRules()['IN ' + vendorKey(d.desc)];
+  });
+}
+const matchLabel = m => m.pays.map(x => `${x.num} ${x.who}`.trim()).join(' + ') + (m.fee ? `, less ${usd(m.fee)} card fee` : '');
 function bankSheet() {
   openSheet(() => {
     const out = BANK.rows.filter(x => (BANK.flip ? -x.amt : x.amt) > 0), fresh = out.filter(x => !x.dup), inn = BANK.rows.length - out.length;
-    const picked = fresh.filter(x => x.cat && x.cat !== 'skip'), sum = picked.reduce((a, x) => a + Math.abs(x.amt), 0);
-    const dates = out.map(x => x.date).sort(), cats = [['', 'Choose a category…'], ['skip', 'Skip: personal or not an expense'], ...EXP_CATS.map(([k, n]) => [k, n])];
+    const picked = fresh.filter(x => x.cat && x.cat !== 'skip' && !BANK_NX_NAME[x.cat]), sum = picked.reduce((a, x) => a + Math.abs(x.amt), 0);
+    const dates = out.map(x => x.date).sort(), cats = [['', 'Choose a category…'], ...EXP_CATS.map(([k, n]) => [k, n]), ...BANK_NX.map(([k, n]) => [k, 'Not an expense: ' + n]), ['skip', 'Skip: leave it out']];
+    const deps = BANK.rows.filter(x => (BANK.flip ? -x.amt : x.amt) < 0), dnew = deps.filter(x => !x.dup), dsure = dnew.filter(x => x.pick);
     return sheetHead('Bank Statement') + `<form class="sb" id="bankform">
-      <p class="hint">${esc(BANK.name)}: ${plural(out.length, 'charge')}${dates.length ? ` from ${esc(fmtDay(dates[0]))} to ${esc(fmtDay(dates[dates.length - 1]))}` : ''}. Money coming in (${plural(inn, 'deposit')}) is left out, since income comes from your invoices. <button type="button" class="link" data-act="bankflip">Money in and out look backwards?</button></p>
-      <div class="sum" style="margin:0"><div><b id="bkpicked">${picked.length}</b><span>To add</span></div><div><b id="bksum">${usd0(sum)}</b><span>Total</span></div>${out.length - fresh.length ? `<div><b>${out.length - fresh.length}</b><span>Added before</span></div>` : ''}</div>
-      <p class="hint">Pick a category for each business charge and Skip anything personal. Categories you choose are remembered for next month. Payroll, tax payments and transfers are skipped for you.</p>
+      <p class="hint">${esc(BANK.name)}: ${plural(out.length, 'charge')}${dates.length ? ` from ${esc(fmtDay(dates[0]))} to ${esc(fmtDay(dates[dates.length - 1]))}` : ''}. Money coming in (${plural(inn, 'deposit')}) is matched to your invoice payments further down. <button type="button" class="link" data-act="bankflip">Money in and out look backwards?</button></p>
+      <div class="sum" style="margin:0"><div><b id="bkpicked">${picked.length}</b><span>Expenses</span></div><div><b id="bksum">${usd0(sum)}</b><span>Total</span></div>${out.length - fresh.length ? `<div><b>${out.length - fresh.length}</b><span>Added before</span></div>` : ''}</div>
+      <p class="hint">Pick a category for each charge. Categories you choose are remembered for next month. Transfers, card payments, tax payments and owner draws go under Not an expense, so they’re kept for your accountant without counting against profit.</p>
       <div class="list">${out.map(x => `<div class="row bkline${x.dup ? ' past' : ''}"><span class="grow"><span class="t">${esc(x.desc || 'No description')}</span><span class="s">${esc(fmtDay(x.date))}, ${usd(Math.abs(x.amt))}</span>
         ${x.dup ? '<span class="s">Already done</span>' : `<select class="bkcat" data-i="${x.i}" data-change="bankcat" aria-label="Category for ${esc(x.desc)}">${options(cats, x.cat)}</select>`}</span></div>`).join('')}</div>
-      <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Add Expenses</button></div>
+      ${deps.length ? `<h3 class="subh">Money In</h3>
+      <p class="hint">${plural(dnew.length, 'new deposit')}, ${dsure.length} matched for you. A match marks that invoice payment as confirmed by the bank. Check each one, and pick for the rest.</p>
+      <div class="list">${deps.map(x => `<div class="row bkline${x.dup ? ' past' : ''}"><span class="grow"><span class="t">${esc(x.desc || 'Deposit')}</span><span class="s">${esc(fmtDay(x.date))}, ${usd(Math.abs(x.amt))}</span>
+        ${x.dup ? '<span class="s">Already done</span>' : `<select class="bkcat" data-i="${x.i}" data-change="bankdep" aria-label="What ${esc(x.desc)} is">${options([['', 'Choose what this is…'], ...(x.match ? [['match', matchLabel(x.match)]] : []), ...x.opts, ...BANK_IN, ['skip', 'Skip: leave it out']], x.pick)}</select>`}</span></div>`).join('')}</div>` : ''}
+      <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Statement</button></div>
     </form>`;
   }, { form: true });
 }
 function bankTally() {
-  const out = BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) > 0 && x.cat && x.cat !== 'skip');
+  const out = BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) > 0 && x.cat && x.cat !== 'skip' && !BANK_NX_NAME[x.cat]);
   const a = $('#bkpicked'), b = $('#bksum'); if (a) a.textContent = out.length; if (b) b.textContent = usd0(out.reduce((s, x) => s + Math.abs(x.amt), 0));
 }
 function saveBank() {
   const rules = { ...bankRules() }, out = BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) > 0), skipped = [...((books().find(b => b.id === 'bankrules') || {}).skipped || [])];
-  let n = 0, left = 0, y = 0;
+  let n = 0, left = 0, y = 0, moved = 0, dn = 0;
   out.forEach(x => {
     if (x.cat) rules[vendorKey(x.desc)] = x.cat;
     if (!x.cat) { left++; return; }
     if (x.cat === 'skip') { skipped.push(x.key); return; }
+    if (BANK_NX_NAME[x.cat]) { putBook({ id: uid(), ts: Date.now() + n, kind: 'bankx', date: x.date, amount: r2(Math.abs(x.amt)), cat: x.cat, vendor: x.desc.slice(0, 80), bank: x.key }); moved++; return; }
     putBook({ id: uid(), ts: Date.now() + n, kind: 'exp', date: x.date, amount: r2(Math.abs(x.amt)), cat: x.cat, vendor: x.desc.slice(0, 80), paidWith: 'Business bank', jobId: '', note: '', photo: false, bank: x.key });
     n++; y = Math.max(y, +x.date.slice(0, 4));
   });
+  BANK.rows.filter(x => !x.dup && (BANK.flip ? -x.amt : x.amt) < 0).forEach(d => {
+    if (!d.pick) { left++; return; }
+    if (d.pick === 'skip') { skipped.push(d.key); return; }
+    const rec = { id: uid(), ts: Date.now() + n + dn, kind: 'dep', date: d.date, amount: d.amount, vendor: d.desc.slice(0, 80), bank: d.key, how: 'inv', pays: [], fee: 0 };
+    if (d.pick === 'match') { rec.pays = d.match.pays.map(x => ({ inv: x.inv, pay: x.pay, amount: x.amount })); rec.fee = d.match.fee; }
+    else if (d.pick.startsWith('due:')) {   // the payment wasn't on the invoice yet: record it now, dated the day it reached the bank
+      const v = invById(d.pick.slice(4)); if (!v) { left++; return; }
+      const pm = { id: uid(), amount: d.amount, date: d.date, method: 'Bank deposit', note: 'From the bank statement' };
+      if (v.status === 'draft') { v.status = 'unpaid'; v.sentOn = v.sentOn || today(); if (!v.num) v.num = nextNum(false); }
+      v.payments = (v.payments || []).concat(pm); settle(v); logInv(v, `Payment of ${usd(d.amount)} found on the bank statement`); put('invoices', v);
+      rec.pays = [{ inv: v.id, pay: pm.id, amount: d.amount }];
+    } else { rec.how = d.pick; rules['IN ' + vendorKey(d.desc)] = d.pick; }
+    if (rec.fee) putBook({ id: uid(), ts: Date.now() + n + dn, kind: 'exp', date: d.date, amount: rec.fee, cat: 'fees', vendor: 'Card fee on ' + d.desc.slice(0, 60), paidWith: 'Business bank', jobId: '', note: '', photo: false, bank: d.key + '#fee' });
+    putBook(rec); dn++; y = Math.max(y, +d.date.slice(0, 4));
+  });
   const kept = Object.fromEntries(Object.entries(rules).filter(([k]) => k).slice(-500));
   putBook({ id: 'bankrules', kind: 'rules', ts: Date.now(), map: kept, skipped: skipped.slice(-3000) });
-  BANK.rows = null; if (y) BK.year = y; BK.tab = 'exp'; back(); refreshSheet();
-  toast(`${plural(n, 'expense')} added.${left ? ` ${left} without a category ${left === 1 ? 'was' : 'were'} left out. Import the file again to add ${left === 1 ? 'it' : 'them'}.` : ''}`);
+  const last = BANK.rows.filter(x => !x.dup).map(x => x.date).sort().pop(); if (last) BK.month = last.slice(0, 7);
+  BANK.rows = null; if (y) BK.year = y; BK.tab = 'month'; back(); refreshSheet(); render();
+  toast(`${plural(n, 'expense')}${dn ? ' and ' + plural(dn, 'deposit') : ''} saved.${moved ? ` ${moved} not counted as expenses.` : ''}${left ? ` ${left} without a category ${left === 1 ? 'was' : 'were'} left out. Import the file again to add ${left === 1 ? 'it' : 'them'}.` : ''}`);
 }
 
 /* ----- books in the yearly report ----- */
@@ -4576,7 +4692,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -5729,6 +5845,7 @@ Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff 
 Object.assign(A, CAT_ACTS, {
   books: el => booksSheet(el.dataset.k),
   bktab: el => { BK.tab = el.dataset.k; refreshSheet(); },
+  monthcsv: el => { if (!isStaff()) return; const m = BK.month, d = monthData(m); download(el, async () => csvBlob([['Date', 'Group', 'Category', 'Description', 'Amount'], ...d.rows, [], ['', '', 'Labor income', '', d.income.labor], ['', '', 'Materials income', '', d.income.mats], ['', '', 'Other charges', '', d.income.fees], ['', '', 'Other income', '', d.other], ['', '', 'Sales tax collected', '', d.income.tax], ['', '', 'Total expenses', '', -d.out], ['', '', 'Profit', '', d.profit]]), `Monthly-report-${m}.csv`); },
   expform: el => expForm(el.dataset.id),
   paysheet: el => paySheet(num(el.dataset.k)),
   bankflip: () => { if (!BANK.rows) return; BANK.flip = !BANK.flip; back(); bankSheet(); },
@@ -5740,6 +5857,8 @@ Object.assign(C, {
   tcper: el => { TC.per = el.value; refreshSheet(); },
   excat: el => { const h = $('#excathint'); if (h) h.textContent = (EXP_CATS.find(c => c[0] === el.value) || [])[2] || ''; },
   paycalc: () => payCalc(),
+  bkmonth: el => { BK.month = el.value; refreshSheet(); },
+  bankdep: el => { const x = BANK.rows && BANK.rows[+el.dataset.i]; if (x) x.pick = el.value; },
   bankcat: el => { const x = BANK.rows && BANK.rows[+el.dataset.i]; if (x) { x.cat = el.value; bankTally(); } },
   rtrate: el => { S.cfg.rtRate = el.value === '' ? '' : num(el.value); putCfg(); refreshSheet(); },
   taxdateshome: el => { S.cfg.taxDatesOff = !el.checked; putCfg(); render(); }

@@ -8,7 +8,7 @@ window.RP_HELP = {
     { t: 'Money', ids: ['bill', 'pay', 'portal', 'reports'] },
     { t: 'Services and Stock', ids: ['svc', 'pb', 'stock'] },
     { t: 'Team', ids: ['team', 'roles', 'time'] },
-    { t: 'Settings and Data', ids: ['settings', 'exports'] }
+    { t: 'Settings and Data', ids: ['settings', 'books', 'exports'] }
   ],
   guides: {
     nav: {
@@ -236,6 +236,20 @@ window.RP_HELP = {
         ['Data and help', '<b>Data</b>: backup, restore, archive and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About and Help</b>: saving status and how to add the app to your Home Screen.', 'set-help']
       ],
       see: ['exports', 'team']
+    },
+    books: {
+      t: 'Monthly Books', s: 'Import the bank statement and get the monthly report',
+      intro: 'Once a month, bring in the bank statement. The app sorts every charge into a category, matches every deposit to its invoice payment, and gives you one report with money in, money out and profit.',
+      steps: [
+        ['Download from the bank', 'Sign in to the bank, open the business account, and choose Download Account Activity. Pick last month’s dates and the Comma Delimited (CSV) format.', ''],
+        ['Import it', 'Work, Invoices, <b>Books</b>, then <b>Import Bank Statement</b>, and pick the file. Lines you imported before are skipped, so overlapping dates are fine.', ''],
+        ['Check the charges', 'Each charge has a category picked for you when the app knows the store. Pick one for the rest. Transfers, card payments, tax payments and owner draws go under Not an expense.', ''],
+        ['Check the deposits', 'Under Money In, each deposit shows the invoice payment it matches. If a payment was never recorded, pick the invoice and the app records it for you. Pick Other income, Refund or Transfer for the rest.', ''],
+        ['Save and read the report', 'Tap <b>Save Statement</b>. The <b>Monthly Report</b> opens: money in with labor and materials apart, money out by category, profit, and any recorded payment the bank hasn’t shown yet.', ''],
+        ['Send it on', '<b>Download (CSV)</b> gives a spreadsheet of the month, every line with its category, for your accountant.', '']
+      ],
+      tips: ['The app remembers your choice for each store, so the second month goes faster.', 'Cash purchases never reach the bank. Add those with Add Expense and pick Cash.'],
+      see: ['exports', 'pay']
     },
     exports: {
       t: 'Reports and Exports', s: 'Backups, QuickBooks, payroll and more', list: true,
