@@ -5493,7 +5493,10 @@ const A = {
     if (!isStaff() || !sure(el, 'Tap again to end the plan')) return; const c = realCust(el.dataset.id); if (!c || !c.plan) return;
     c.plan = { ...c.plan, on: false, ended: today() }; put('customers', c); back(); refreshSheet(); render(); portalSweep(); toast('Plan ended. Past visits and invoices stay as they are.');
   },
-  planvisit: el => { const c = isStaff() && realCust(el.dataset.id), p = planOf(c); if (!p) return; const v = planVisit(c); if (v) return openJob(v.id); jobForm(null, c.id, undefined, { plan: p.next, svc: (planSvc() || {}).id || '' }); },
+  planvisit: el => { const c = isStaff() && realCust(el.dataset.id), p = planOf(c); if (!p) return; const v = planVisit(c); if (v) return openJob(v.id);
+    /* The visit service arrives the first time the owner opens this version. If the office gets here first, add it now (the owner's copy won't double it). */
+    let svc = planSvc(); if (!svc && !readOnly) { svc = tplServices().find(f => f.id === PLAN_SVC); if (svc) put('flat', svc); }
+    jobForm(null, c.id, undefined, { plan: p.next, svc: (svc || {}).id || '' }); },
   plantext: el => { const c = isStaff() && realCust(el.dataset.id), tel = c && planOf(c) && telHref(c.phone); if (tel) location.href = `sms:${tel}?&body=${encodeURIComponent(planMsg(c))}`; },
   reftext: el => { const t = todos().find(x => x.id === el.dataset.id), c = isStaff() && t && realCust(t.custId), x = t && realCust(t.refId), tel = c && telHref(c.phone); if (tel && x) location.href = `sms:${tel}?&body=${encodeURIComponent(refMsg(c, x))}`; },
   vdeal: el => {
