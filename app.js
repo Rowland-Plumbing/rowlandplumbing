@@ -136,11 +136,11 @@ function tplServices() {
     return { id: 'svc-std-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), ts: 100 + i, name, price: Math.round((hrs * num(S.cfg.rate || DEF_CFG.rate) + matCost) / 5) * 5, hrs, note: '', tasks, mats };
   });
 }
-const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true, tplVer: 2 } }; d.flat = d.flat.concat(tplServices()); return d; };
+const sampleData = () => { const d = { ...window.RP_TEST_SAMPLE_FN({ at, addDays, today, catalogItem, priceOf }), cfg: { ...DEF_CFG, crew: ['Mike', 'John', 'Luis'], sample: true, tplSeeded: true, tplVer: 3 } }; d.flat = d.flat.concat(tplServices()); return d; };
 if (window.RP_TEST_SAMPLE) window.RP_DBG = { get S() { return S; }, FLAT, archTask: () => archTask(), archJobs: () => archJobs(), render: () => render(), invoicePDF: v => invoicePDF(v) };
 /* Existing data gets the templates once, as services. */
 let TPL_BUSY = false;
-const TPL_VER = 2;   /* bump to add new standard services to existing data (never duplicates a name) */
+const TPL_VER = 3;   /* bump to add new standard services to existing data (never duplicates a name) */
 function seedServices() {
   if (TPL_BUSY || num(S.cfg.tplVer) >= TPL_VER || mode === 'loading' || readOnly || cloudEmpty || !isOwner()) return;
   TPL_BUSY = true;
@@ -229,6 +229,7 @@ function put(col, obj) {
   REV++;
   write(`${col}/${obj.id}`, obj); saveLocal();
   if (col === 'jobs') portalQueue(obj.id); else if (col === 'invoices') portalQueue(obj.jobId);   // keep the customer page in step
+  if (col === 'jobs' || col === 'invoices' || col === 'customers') planQueue();
 }
 function drop(col, id) {
   const inv = col === 'invoices' && invById(id);
@@ -293,7 +294,7 @@ function idx() {
   const J = S.jobs || [], V = S.invoices || [], C = S.customers || [], n = J.length + V.length + C.length;
   if (IDX.rev === REV && IDX.j === J && IDX.v === V && IDX.c === C && IDX.n === n) return IDX;
   const first = list => { const m = new Map(); list.forEach(x => { if (x && !m.has(x.id)) m.set(x.id, x); }); return m; };
-  Object.assign(IDX, { rev: REV, j: J, v: V, c: C, n, job: first(J), inv: first(V), cust: first(C), invOf: new Map(), jobsOf: null });
+  Object.assign(IDX, { rev: REV, j: J, v: V, c: C, n, job: first(J), inv: first(V), cust: first(C), invOf: new Map(), jobsOf: null, refs: null });
   V.forEach(v => { const a = IDX.invOf.get(v.jobId); if (a) a.push(v); else IDX.invOf.set(v.jobId, [v]); });
   return IDX;
 }
@@ -598,7 +599,7 @@ function render() {
   if (SQ_BACK) setTimeout(sqReturn, 0);
   if (!PDFL.cleaned && mode === 'cloud' && cloudFresh && canLink()) { PDFL.cleaned = true; setTimeout(cleanPdfs, 4000); }
   if (!ARCH.pruned && isStaff() && !readOnly && mode === 'cloud' && cloudFresh) { ARCH.pruned = true; setTimeout(pruneOld, 6000); }
-  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); setTimeout(checkinTasks, 2000); setTimeout(bankTasks, 2600); }
+  if (!ARCH.bk && isStaff() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.bk = true; setTimeout(backupTask, 1200); setTimeout(checkinTasks, 2000); setTimeout(bankTasks, 2600); setTimeout(planTasks, 3200); }
   if (!ARCH.checked && isOwner() && !readOnly && (mode === 'local' || (mode === 'cloud' && cloudFresh))) { ARCH.checked = true; setTimeout(archTask, 800); }
   document.body.classList.toggle('lockedout', removedMe());
   payHandles();
@@ -958,7 +959,7 @@ function vInventory() {
     services: isStaff() ? `<button class="btn p" data-act="newsvc">${ICON.plus}New Service</button>` : '',
     inventory: `<button class="btn p" data-act="newitem">${ICON.plus}New Item</button>`
   }[d];
-  return `${pageHead(DIRS.length > 1 ? `<span class="mobonly">Directory</span><span class="deskonly">${(DIRS.find(x => x[0] === d) || [, 'Directory'])[1]}</span>` : 'Inventory', main, d === 'customers' ? '<button class="btn" data-act="importcust">Import Contacts</button>' : '')}
+  return `${pageHead(DIRS.length > 1 ? `<span class="mobonly">Directory</span><span class="deskonly">${(DIRS.find(x => x[0] === d) || [, 'Directory'])[1]}</span>` : 'Inventory', main, d === 'customers' ? '<button class="btn" data-act="planlist">Maintenance Plans</button><button class="btn" data-act="importcust">Import Contacts</button>' : '')}
   ${DIRS.length > 1 ? `<div class="dirtabs" role="tablist" aria-label="Directory">${DIRS.map(([k, l]) => `<button role="tab" data-act="dirtab" data-k="${k}" aria-selected="${d === k}">${l}</button>`).join('')}</div>` : ''}
   ${d === 'customers' ? dirCustomers() : d === 'services' ? dirServices() : dirInventory()}`;
 }
@@ -1028,10 +1029,13 @@ function svcMatsHTML() {
 
 /* ================= sheets ================= */
 const STACK = [];
+/* Search opens at the top of the screen, so its box is in view above the keyboard the moment it opens. Every other card rises from the bottom. */
+const scrimMode = () => $('#scrim').classList.toggle('find', !!STACK.length && STACK[STACK.length - 1].tag === 'find');
 function openSheet(renderFn, opts = {}) {
   const el = $('#sheet');
   if (STACK.length) STACK[STACK.length - 1].y = el.scrollTop;
   STACK.push({ render: renderFn, live: !!opts.live, form: !!opts.form, tag: opts.tag || '' }); REV++;
+  scrimMode();
   el.innerHTML = renderFn(); tidySheet(el); el.scrollTop = 0;
   $('#scrim').classList.add('open'); document.body.classList.add('locked');
   el.focus({ preventScroll: true });
@@ -1096,11 +1100,12 @@ function back() {
   STACK.pop(); REV++;
   const top = STACK[STACK.length - 1];
   if (!top) return closeSheet();
+  scrimMode();
   const el = $('#sheet'); el.innerHTML = top.render(); tidySheet(el); el.scrollTop = top.y || 0;
 }
 function closeSheet() {
   STACK.length = 0;
-  $('#scrim').classList.remove('open'); document.body.classList.remove('locked');
+  $('#scrim').classList.remove('open', 'find'); document.body.classList.remove('locked');
   render();
   /* Empty the closed card once it has slid away, so the next form never reads an old field by its id. */
   setTimeout(() => { if (!STACK.length) $('#sheet').innerHTML = ''; }, 400);
@@ -1245,6 +1250,7 @@ function autoInvoice(j) {
     const clocked = Math.round(clockedHrs(j) * 4) / 4; v.hours = clocked || progress(j).hrs || '';
     v.lines = (j.mats || []).filter(m => m.used).map(m => ({ id: uid(), name: m.name, size: m.size || '', qty: num(m.qty), unit: m.unit || 'ea', price: priceOf(m.name, m.size) }));
   }
+  setDeal(v, planDeal(j, v.id));
   settle(v); logInv(v, `Invoice ${numTxt(v.num)} created with Complete and Invoice`); put('invoices', v);
   return v;
 }
@@ -1364,6 +1370,7 @@ function jobSheet(id) {
       <div><b>${esc(jobSpan(j))}</b>${j.arrivedAt ? `<div class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress</div>` : ''}${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
+      ${planJobLine(j)}
     </div>
     ${j.source === 'web' ? reqBox(j, cid) : ''}
     ${shareBox(j, !isStaff() ? null : invs.find(v => !isQuote(v) && v.status !== 'void') || invs.find(v => isQuote(v) && v.status !== 'void'))}
@@ -1448,18 +1455,22 @@ function swapService(j, id) {
 const svcOptions = () => sortedFlat().map(f => [f.id, f.name]);
 /* Quick job: customer, service, when. Everything else is under More details. */
 const plusHrs = (start, hrs) => { const d = new Date(start); if (isNaN(d)) return ''; d.setMinutes(d.getMinutes() + Math.round(num(hrs) * 60)); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
-function jobForm(id, custId, day) {
+function jobForm(id, custId, day, o) {
+  o = o || {};
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
-  const j = ex || { id: uid(), ts: Date.now(), title: '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
+  const member = ex && isStaff() && (isYm(ex.plan) || planOf(ex.customerId && realCust(ex.customerId)));
+  const j = ex || { id: uid(), ts: Date.now(), title: o.plan ? (planSvc() || {}).name || 'Plumbing Maintenance Visit' : '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
-    ${!isStaff() ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate" data-was="${esc(ex ? j.svcId || '' : '')}"><option value="">${ex && !j.svcId ? 'Not chosen yet' : 'Something else'}</option>${options(svcOptions(), ex ? j.svcId || '' : '')}</select>${ex ? `<span class="hint">${(j.tasks || []).length ? 'Changing it swaps in the new service’s tasks and materials. Checked-off tasks and used materials stay.' : 'Pick one to load its tasks and materials onto this job.'}</span>` : ''}</div>`}
+    ${!ex && isYm(o.plan) ? `<input type="hidden" id="jplan" value="${esc(o.plan)}"><p class="hint"><span class="pill scheduled">Plan Visit</span> Maintenance plan visit for ${esc(ymName(o.plan))}. Pick the date and save. The member rate goes on its invoice by itself.</p>` : ''}
+    ${!isStaff() ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate" data-was="${esc(ex ? j.svcId || '' : '')}"><option value="">${ex && !j.svcId ? 'Not chosen yet' : 'Something else'}</option>${options(svcOptions(), ex ? j.svcId || '' : o.svc || '')}</select>${ex ? `<span class="hint">${(j.tasks || []).length ? 'Changing it swaps in the new service’s tasks and materials. Checked-off tasks and used materials stay.' : 'Pick one to load its tasks and materials onto this job.'}</span>` : ''}</div>`}
     ${jobCustHTML(j, ex, pre)}
     <div class="f"><label for="jaddr">Job Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"><span class="hint">Change it if the job is somewhere else.</span></div>
     <div class="f"><label for="jstart">Job Date</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave blank if it’s not scheduled yet.</span></div>
     <label class="pon"><input type="checkbox" id="jurgent"${j.urgent ? ' checked' : ''}> Urgent</label>
+    ${member ? `<label class="pon"><input type="checkbox" id="jplanon"${isYm(j.plan) ? ' checked' : ''}> Maintenance plan visit</label><span class="hint">Counts as this member’s plan visit, so the member rate goes on its invoice.</span>` : ''}
     <details class="more" data-k="jobmore"${ex ? ' open' : ''}><summary>More details</summary><div>
-      <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"${ex && jobTitleAuto(j) ? ' data-auto="1"' : ''}></div>
+      <div class="f"><label for="jtitle">Job title</label><input id="jtitle" maxlength="80" value="${esc(j.title)}" placeholder="Filled from the service"${(ex && jobTitleAuto(j)) || (!ex && o.plan) ? ' data-auto="1"' : ''}></div>
       <div class="f"><label for="jdesc">What’s going on</label><textarea id="jdesc" placeholder="What’s wrong and what are we doing about it?">${esc(j.desc)}</textarea></div>
       <div class="two"><div class="f"><label for="jstat">Status</label><select id="jstat">${options(Object.entries(JOB_STATUS), jobAuto({ ...j }).status)}</select></div><div class="f"><label for="jend">Ends</label><input id="jend" type="datetime-local" value="${esc(j.end)}"></div></div>
       <input type="hidden" id="jloc" value="${esc(j.loc || (sortedLocs()[0] || {}).id || '')}">
@@ -1512,7 +1523,7 @@ function totRows(v, t) {
   const r = (a, b, cls) => `<div${cls ? ` class="${cls}"` : ''}><span>${a}</span><span class="num">${b}</span></div>`;
   return r(`Labor, ${esc(v.hours || 0)} h at ${usd(v.rate)}`, usd(t.labor)) + r(`Materials, ${plural((v.lines || []).length, 'line')}${t.adjusted ? ', total adjusted' : ''}`, usd(t.mats))
     + (v.fees || []).map(f => r(esc(f.name || 'Other charge'), usd(f.amount))).join('')
-    + (t.discount ? r(`Discount${v.discType === 'pct' ? `, ${esc(num(v.discount))}%` : ''}`, '−' + usd(t.discount)) : '')
+    + (t.discount ? r(`${discLabel(v)}${v.discType === 'pct' ? `, ${esc(num(v.discount))}%` : ''}`, '−' + usd(t.discount)) : '')
     + r(`Tax on materials, ${esc(S.cfg.tax)}%`, usd(t.tax)) + r('Total', usd(t.total), 'g');
 }
 function reminderText(v) {
@@ -1575,6 +1586,7 @@ function invForm(id, jobId, kind) {
   const ex = id && invById(id), q = ex ? isQuote(ex) : kind === 'quote';
   DRAFT = ex ? clone(ex) : { id: uid(), ts: Date.now(), num: '', jobId: jobId || '', date: today(), due: addDays(q ? Math.max(1, num(S.cfg.quoteDays)) || 30 : 15), status: q ? 'quote' : 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [] };
   Object.assign(DRAFT, { fees: DRAFT.fees || [], options: DRAFT.options || [], discount: DRAFT.discount || '', discType: DRAFT.discType || 'amt', detail: DRAFT.detail || 'items', payments: DRAFT.payments || [] });
+  if (!ex) setDeal(DRAFT, planDeal(jobById(DRAFT.jobId), DRAFT.id));
   pkInit('inv');
   PKCB.inv = val => {
     const k = keyOf(val.name, val.size), l = DRAFT.lines.find(x => keyOf(x.name, x.size) === k);
@@ -1601,7 +1613,7 @@ function invForm(id, jobId, kind) {
       ${S.flat.length ? `<div class="f"><label for="vflat">Add a service</label><select id="vflat" data-change="pickflat"><option value="">Choose…</option>${options(sortedFlat().map(f => [f.id, `${f.name} · ${usd(f.price)}`]), '')}</select></div>` : ''}<datalist id="feelist">${['Service call', 'Trip charge', 'Permit', 'Haul-away and disposal', 'Camera inspection', 'After-hours service', 'Emergency service'].map(x => `<option value="${x}">`).join('')}</datalist>
       <p class="hint">Flat amounts that aren’t hours or parts. They aren’t taxed.</p></div>
     <div class="box"><h3>Discount</h3>
-      <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div></div>
+      <div class="two"><div class="f"><label for="vdisc">Amount</label><input id="vdisc" type="number" inputmode="decimal" min="0" step="any" value="${esc(DRAFT.discount)}" placeholder="0"></div><div class="f"><label for="vdtype">Kind</label><select id="vdtype" data-change="invtot">${options([['amt', 'Dollars off'], ['pct', 'Percent off']], DRAFT.discType)}</select></div></div><div id="vdeal"></div></div>
     <div class="f"><span class="lab">Show materials to the customer as</span><div class="authseg"><button type="button" data-act="vdetail" data-k="items" aria-pressed="${DRAFT.detail !== 'lump'}">Separate Line Items</button><button type="button" data-act="vdetail" data-k="lump" aria-pressed="${DRAFT.detail === 'lump'}">Single Line Item</button></div><input type="hidden" id="vdetail" value="${DRAFT.detail === 'lump' ? 'lump' : 'items'}"><span class="hint">Single Line Item shows one Materials total instead of every part.</span></div>
     <div class="f"><label for="vnotes">Notes</label><textarea id="vnotes" placeholder="Anything the customer should know. This prints on the ${q ? 'estimate' : 'invoice'}.">${esc(DRAFT.notes)}</textarea></div>
     <div class="box"><div class="tot" id="vtotals"></div></div>
@@ -1615,6 +1627,7 @@ function invForm(id, jobId, kind) {
 function readDraft() {
   if (!$('#invform')) return;
   Object.assign(DRAFT, { num: $('#vnum').value.trim(), status: $('#vstat').value, jobId: $('#vjob').value, date: $('#vdate').value, due: $('#vdue').value, hours: num($('#vhours').value), rate: num($('#vrate').value), notes: $('#vnotes').value.trim(), discount: num($('#vdisc').value) || '', discType: $('#vdtype').value, detail: $('#vdetail').value });
+  if (!DRAFT.discount) { delete DRAFT.discWhy; delete DRAFT.refFrom; }
 }
 function paintLines() {
   const el = $('#vlines'); if (!el) return;
@@ -1636,6 +1649,27 @@ function paintTotals() {
   readDraft();
   const ls = invTotals({ ...DRAFT, matsTotal: '' }).mats; if (DRAFT._ls === undefined) DRAFT._ls = ls; else if (DRAFT._ls !== ls) delete DRAFT.matsTotal;
   el.innerHTML = totRows(DRAFT, invTotals({ ...DRAFT, payments: [] }));
+  paintDeal();
+}
+/* Under the discount: what a plan or referral discount is, and one-tap buttons for a member's rate or a waiting thank-you. */
+function paintDeal() {
+  const el = $('#vdeal'); if (!el) return;
+  const j = jobById(DRAFT.jobId), c = j && j.customerId && realCust(j.customerId), p = planOf(c), pct = p ? pctOf(p.pct, planPct()) : 0;
+  const why = num(DRAFT.discount) ? DRAFT.discWhy || '' : '', r = c ? refReady(c, DRAFT.id)[0] : null, from = why === 'ref' && realCust(DRAFT.refFrom);
+  const say = why === 'plan' ? 'Maintenance plan member rate. It prints as Maintenance Plan Discount. Clear the amount to take it off.'
+    : why === 'ref' ? `Referral thank-you${from ? ' for sending us ' + esc(from.name) : ''}. It prints as Referral Thank-You and is used up once this is saved. Clear the amount to keep it for later.` : '';
+  const btns = (p && pct > 0 && why !== 'plan' ? `<button type="button" class="btn sm" data-act="vdeal" data-k="plan">Use Member Rate, ${pct}%</button>` : '')
+    + (r && why !== 'ref' ? `<button type="button" class="btn sm" data-act="vdeal" data-k="ref">Use Referral Thank-You, ${refPct()}%</button>` : '');
+  const h = (say ? `<p class="hint">${say}</p>` : '') + (btns ? `<div class="acts">${btns}</div>` : '');
+  if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
+}
+/* The job on a new invoice changed: a plan visit brings its discount, and one the app added for the last job comes off. */
+function dealForJob() {
+  if (!$('#invform') || !$('#invform').dataset.new) return;
+  readDraft(); if (num(DRAFT.discount) && !DRAFT.discWhy) return;   // a discount typed by hand stays
+  const d = planDeal(jobById(DRAFT.jobId), DRAFT.id);
+  setDeal(DRAFT, d); DRAFT.discount = d ? d.discount : ''; if (d) DRAFT.discType = 'pct';
+  $('#vdisc').value = DRAFT.discount; $('#vdtype').value = DRAFT.discType;
 }
 function paintJobHint() {
   const el = $('#vjobhint'); if (!el) return;
@@ -1738,7 +1772,7 @@ function docModel(v) {
   else (v.lines || []).forEach(l => rows.push([l.name + (l.size ? ', ' + l.size : ''), `${l.qty} ${l.unit || ''}`.trim(), usd(l.price), usd(num(l.qty) * num(l.price))]));
   (v.fees || []).forEach(f => rows.push([f.name || 'Other charge', '', '', usd(f.amount)]));
   const sums = [['Subtotal', usd(t.sub)]];
-  if (t.discount) sums.push([`Discount${v.discType === 'pct' ? ` (${num(v.discount)}%)` : ''}`, '-' + usd(t.discount)]);
+  if (t.discount) sums.push([`${discLabel(v)}${v.discType === 'pct' ? ` (${num(v.discount)}%)` : ''}`, '-' + usd(t.discount)]);
   if (t.tax) sums.push([`Sales tax on materials, ${c.tax}%`, usd(t.tax)]);
   if (!q) sums.push(['Total', usd(t.total)]);
   const pays = q ? [] : (v.payments || []).map(p => [`Payment received ${fmtLong(p.date)}${p.method ? ', ' + p.method.toLowerCase() : ''}`, '-' + usd(p.amount)]);
@@ -2626,7 +2660,7 @@ function custList() {
 }
 function custRow(c) {
   const s = custStats(c), ph = fmtPhone(c.phone) || c.phone;
-  return `<button class="row crow" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span>${ph ? `<span class="s">${esc(ph)}</span>` : ''}${c.address ? `<span class="s">${esc(c.address)}</span>` : ''}${!ph && !c.address ? '<span class="s">No contact details yet</span>' : ''}</span>
+  return `<button class="row crow" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}${planOf(c) ? ' <span class="pill scheduled">Plan</span>' : ''}</span>${ph ? `<span class="s">${esc(ph)}</span>` : ''}${c.address ? `<span class="s">${esc(c.address)}</span>` : ''}${!ph && !c.address ? '<span class="s">No contact details yet</span>' : ''}</span>
     <span class="rt num"><b>${plural(s.jobs.length, 'job')}</b><span class="s${s.unpaid ? ' lowdot' : ''}">Owed: ${usd(s.unpaid)}</span></span></button>`;
 }
 function customersSheet() {
@@ -2660,12 +2694,181 @@ function custSheet(id) {
     ${isIOS() ? `<div class="pickhelp hint" id="schelp" hidden><b>Save this customer to your iPhone Contacts.</b> Without the shortcut, the card opens in Safari. Scroll down and tap Create New Contact.<br><b>One tap instead:</b> set up the free <b>${SC_NAME}</b> shortcut once, then tick the box. Name, phone and email save straight to Contacts.
       <ol class="scsteps"><li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name it <b>${SC_NAME}</b>.</li><li>Add the action <b>Get Dictionary from Input</b>.</li><li>Add the action <b>Add New Contact</b> and turn off <b>Show Compose Sheet</b>.</li><li>Fill First Name, Last Name, Phone Number and Email from <b>Dictionary</b> with the keys <b>first</b>, <b>last</b>, <b>phone</b> and <b>email</b>.</li><li>Tap Done.</li></ol>
       <label class="pon scok"><input type="checkbox" data-change="scuse"${useShortcut() ? ' checked' : ''}> <span>I added the ${SC_NAME} shortcut on this phone</span></label></div>` : ''}
+    ${planBox(c)}
     ${[...byAddr.values()].map(g => `<div class="box"><h3>${esc(g.addr)} <span class="hint">${plural(g.jobs.length, 'job')}</span></h3><div class="list">${g.jobs.map(jobRow).join('')}${equipAt(c.name, g.addr).map(equipLine).join('')}</div></div>`).join('') || '<p class="empty">No jobs for this customer yet.</p>'}
     ${isStaff() ? `<div class="acts end"><button class="btn d" data-act="delcust" data-id="${esc(c.id)}">Delete Customer</button></div>` : ''}
     <button class="btn p big wide" data-act="saveclose">Save and Close</button>
   </div>`;
 }
 const openCust = id => openSheet(() => custSheet(id), { live: true, tag: 'cust' });
+
+/* ================= Maintenance plan and referral thank-you =================
+   A customer on the plan gets a visit once or twice a year. Nothing is collected up front: the visit is a normal job,
+   invoiced after the work, and the member rate goes on that invoice by itself.
+   A customer who sends us a new customer earns one maintenance visit at the thank-you rate, once the new customer has
+   paid an invoice. Thank-yous are worked out from the records each time, so one can never be counted twice. */
+const PLAN_SVC = 'svc-std-plumbing-maintenance-visit';
+const isYm = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '');
+const ymName = m => isYm(m) ? bkMonthName(m) : '';
+const ymAdd = (ym, n) => { const [y, m] = String(ym).split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+const ymNow = () => today().slice(0, 7);
+const pctOf = (v, def) => { const n = Number(v); return v === '' || v == null || !(n >= 0) ? def : Math.min(100, Math.round(n * 100) / 100); };
+const planPct = () => pctOf(S.cfg.planPct, 10), refPct = () => pctOf(S.cfg.refPct, 50);
+const planSvc = () => S.flat.find(f => f.id === S.cfg.planSvc) || S.flat.find(f => f.id === PLAN_SVC) || S.flat.find(f => /maintenance/i.test(f.name)) || null;
+const planOf = c => c && !c.virtual && c.plan && c.plan.on && isYm(c.plan.next) ? c.plan : null;
+const planEvery = p => num(p.every) === 6 ? 6 : 12;
+const planEveryTxt = p => planEvery(p) === 6 ? 'Twice a year' : 'Once a year';
+const planRate = p => pctOf(p.pct, planPct());
+const planMembers = () => S.customers.filter(planOf);
+/* This cycle's visit: a job tagged for the month the plan is waiting on, and not counted yet. */
+const planVisit = c => { const p = planOf(c); return (p && custJobs(c).find(j => j.plan === p.next && j.status !== 'cancelled' && j.id !== p.lastJob)) || null; };
+const planDue = c => { const p = planOf(c); return !!p && !planVisit(c) && p.next <= ymNow(); };
+const visitTxt = v => v.status === 'done' ? 'Visit completed' : v.start ? 'Scheduled ' + fmtDay(v.start) : 'On the job list, no date yet';
+
+/* Everyone a customer sent our way, and where each thank-you stands: waiting (the new customer hasn't paid an invoice yet),
+   ready, or used (it's on one of the referring customer's invoices or estimates). */
+function refMap() {
+  const x = idx();
+  if (!x.refs) { x.refs = new Map(); S.customers.forEach(c => { if (!c.refBy || c.refBy === c.id) return; const a = x.refs.get(c.refBy); if (a) a.push(c); else x.refs.set(c.refBy, [c]); }); }
+  return x.refs;
+}
+const custPaid = c => custJobs(c).some(j => invoicesOf(j.id).some(v => !isQuote(v) && v.status === 'paid'));
+function refsOf(c, skipDoc) {
+  if (!c || c.virtual) return [];
+  const sent = refMap().get(c.id) || []; if (!sent.length) return [];
+  const used = new Map();
+  custJobs(c).forEach(j => invoicesOf(j.id).forEach(v => { if (v.discWhy === 'ref' && v.refFrom && v.status !== 'void' && v.id !== skipDoc) used.set(v.refFrom, v); }));
+  return sent.map(x => ({ c: x, inv: used.get(x.id), state: used.has(x.id) ? 'used' : custPaid(x) ? 'ready' : 'waiting' }));
+}
+const refReady = (c, skipDoc) => refsOf(c, skipDoc).filter(r => r.state === 'ready');
+/* What a plan visit's invoice starts with: a waiting thank-you when it is worth more, otherwise the member rate. */
+function planDeal(j, skipDoc) {
+  const c = j && j.plan && j.customerId && realCust(j.customerId), p = planOf(c); if (!p) return null;
+  const r = refReady(c, skipDoc)[0], pct = planRate(p);
+  if (r && refPct() > pct) return { discount: refPct(), discType: 'pct', discWhy: 'ref', refFrom: r.c.id };
+  return pct > 0 ? { discount: pct, discType: 'pct', discWhy: 'plan' } : null;
+}
+const discLabel = v => v.discWhy === 'plan' ? 'Maintenance Plan Discount' : v.discWhy === 'ref' ? 'Referral Thank-You' : 'Discount';
+function setDeal(v, d) { delete v.discWhy; delete v.refFrom; if (d) Object.assign(v, d); return v; }
+
+function planMsg(c) {
+  const p = planOf(c), first = firstWord(c.name), who = firstWord(S.cfg.owner), mon = p && p.next > ymNow() ? new Date(p.next + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long' }) : '';
+  return `Hi${first ? ' ' + first : ''}, this is ${who ? who + ' with ' : ''}${S.cfg.company}. ${mon ? `Your plumbing maintenance visit is coming up in ${mon}.` : 'It’s time for your plumbing maintenance visit.'} What day works best for you? Reply here or call ${S.cfg.phone}.`;
+}
+function refMsg(c, x) {
+  const first = firstWord(c.name), who = firstWord(S.cfg.owner), sent = firstWord(x.name);
+  return `Hi${first ? ' ' + first : ''}, this is ${who ? who + ' with ' : ''}${S.cfg.company}. Thank you for sending ${sent || 'a new customer'} our way! As a thank-you, ${planOf(c) ? `your next maintenance visit is ${refPct()}% off.` : `you get ${refPct()}% off your first visit when you join our maintenance plan. Want me to sign you up?`}`;
+}
+/* On a job: says it's a plan visit, and what will come off the invoice. */
+function planJobLine(j) {
+  if (!isYm(j.plan)) return '';
+  const d = isStaff() && !invoicesOf(j.id).some(v => v.status !== 'void') ? planDeal(j) : null;
+  return `<p class="hint"><span class="pill scheduled">Plan Visit</span> Maintenance plan visit for ${esc(ymName(j.plan))}.${d ? ` ${d.discWhy === 'ref' ? 'A referral thank-you' : 'The member rate'}, ${esc(d.discount)}% off, goes on the invoice by itself.` : ''}</p>`;
+}
+/* On the customer's record: the plan, and the referrals in both directions. Office only. */
+function planBox(c) {
+  if (!isStaff() || c.virtual) return '';
+  const e = esc(c.id), p = planOf(c), refs = refsOf(c), by = c.refBy && c.refBy !== c.id && realCust(c.refBy), ready = refs.filter(r => r.state === 'ready').length;
+  let h;
+  if (!p) h = `<div class="box"><h3>Maintenance Plan</h3><p class="hint">Not on the plan. Members get a scheduled visit once or twice a year at the member rate, invoiced after each visit.</p>
+      <div class="acts"><button class="btn" data-act="planedit" data-id="${e}">Enroll in Maintenance Plan</button></div></div>`;
+  else {
+    const v = planVisit(c), tel = telHref(c.phone), rate = planRate(p);
+    const rows = [['How often', planEveryTxt(p)], ['Member rate', rate ? `${esc(rate)}% off each visit` : 'No discount set'],
+      ['Next visit', esc(ymName(p.next)) + (v ? `<div class="hint">${esc(visitTxt(v))}</div>` : planDue(c) ? ' <span class="pill unpaid">Due</span>' : '')],
+      ['Last visit', p.last ? esc(fmtDay(p.last)) : ''], ['Member since', p.since ? esc(fmtDay(p.since)) : '']].filter(r => r[1]);
+    h = `<div class="box"><h3>Maintenance Plan <span class="pill scheduled">Plan Member</span></h3><dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
+      <div class="acts">${v ? `<button class="btn p" data-act="job" data-id="${esc(v.id)}">Open Visit</button>` : `<button class="btn p" data-act="planvisit" data-id="${e}">Schedule Visit</button>${tel ? `<button class="btn" data-act="plantext" data-id="${e}">Text Customer</button>` : ''}`}<button class="btn" data-act="planedit" data-id="${e}">Edit Plan</button></div></div>`;
+  }
+  if (by || refs.length) {
+    const word = { ready: 'Ready', used: 'Used', waiting: 'Waiting' }, cls = { ready: 'paid', used: 'used', waiting: '' };
+    const line = r => `<button class="row" data-act="cust" data-id="${esc(r.c.id)}"><span class="grow"><span class="t">${esc(r.c.name)}</span><span class="s">${r.state === 'used' ? 'Thank-you used' + (r.inv && r.inv.num ? ' on ' + esc(numTxt(r.inv.num)) : '') : r.state === 'ready' ? 'Paid their first invoice' : 'No paid invoice yet'}</span></span><span class="pill ${cls[r.state]}">${word[r.state]}</span></button>`;
+    h += `<div class="box"><h3>Referrals</h3>${by ? `<div>Referred by <button class="link" style="padding:0;font-weight:700" data-act="cust" data-id="${esc(by.id)}">${esc(by.name)} ›</button></div>` : ''}
+      ${refs.length ? `<p class="hint">${ready ? `${ready === 1 ? 'One thank-you is' : ready + ' thank-yous are'} ready: ${esc(refPct())}% off a maintenance visit. ${p ? 'It goes on the next plan visit’s invoice by itself.' : 'It is waiting for them when they join the maintenance plan.'}` : refs.some(r => r.state === 'waiting') ? 'Customers they sent our way. A thank-you is earned once the new customer pays an invoice.' : 'Customers they sent our way.'}</p><div class="list">${refs.map(line).join('')}</div>` : ''}</div>`;
+  }
+  return h;
+}
+function planForm(id) {
+  const c = realCust(id); if (!c || !isStaff()) return;
+  const p = planOf(c), now = ymNow(), lastDone = custJobs(c).filter(j => j.status === 'done' && j.doneOn).map(j => j.doneOn).sort().pop();
+  const next = p ? p.next : lastDone && lastDone >= addDays(-60) ? ymAdd(lastDone.slice(0, 7), 12) : ymAdd(now, 1);
+  const months = Array.from({ length: 25 }, (_, i) => ymAdd(now, i)); if (!months.includes(next)) months[next < now ? 'unshift' : 'push'](next);
+  openSheet(() => sheetHead('Maintenance Plan') + `<form class="sb" id="planform" data-id="${esc(c.id)}">
+    <p class="hint"><b data-no-tc>${esc(c.name)}</b> gets a scheduled maintenance visit, and the member rate comes off that visit’s invoice. Nothing is collected up front. Each visit is invoiced after the work, like any other job.</p>
+    <div class="two stack"><div class="f"><label for="pevery">How often</label><select id="pevery">${options([['12', 'Once a year'], ['6', 'Twice a year']], p ? planEvery(p) : 12)}</select></div>
+      <div class="f"><label for="pnext">Next visit</label><select id="pnext">${options(months.map(m => [m, bkMonthName(m)]), next)}</select></div></div>
+    <div class="f"><label for="ppct">Member rate, % off each visit</label><input id="ppct" type="number" inputmode="decimal" min="0" max="100" step="any" value="${esc(p ? planRate(p) : planPct())}"><span class="hint">About three weeks before the visit month, a task reminds the office to schedule it.</span></div>
+    <div class="acts end">${p ? `<button type="button" class="btn d" data-act="planend" data-id="${esc(c.id)}" style="margin-right:auto">End Plan</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">${p ? 'Save Plan' : 'Enroll'}</button></div>
+  </form>`, { form: true });
+}
+/* Everyone on the plan, the soonest visit first, and the thank-yous waiting to be used. */
+function planSheet() {
+  openSheet(() => {
+    const now = ymNow(), list = planMembers().map(c => ({ c, p: c.plan, v: planVisit(c) })).sort((a, b) => a.p.next.localeCompare(b.p.next) || a.c.name.localeCompare(b.c.name));
+    const due = list.filter(x => !x.v && x.p.next <= now).length;
+    const row = ({ c, p, v }) => `<button class="row" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${planEveryTxt(p)}${planRate(p) ? ' · ' + esc(planRate(p)) + '% off' : ''}</span></span>
+      <span class="rt"><b>${esc(ymName(p.next))}</b><span class="s${!v && p.next <= now ? ' lowdot' : ''}">${v ? esc(visitTxt(v)) : p.next <= now ? 'Due, not scheduled' : 'Not scheduled yet'}</span></span></button>`;
+    const thanks = [...refMap().keys()].map(id => realCust(id)).filter(Boolean).map(c => ({ c, n: refReady(c).length })).filter(x => x.n).sort((a, b) => a.c.name.localeCompare(b.c.name));
+    return sheetHead('Maintenance Plans') + `<div class="sb">
+      <p class="hint">${list.length ? `${plural(list.length, 'member')}${due ? `, ${due} due for a visit` : ''}. The soonest visit is first.` : 'No one is on the plan yet.'} To enroll someone, open the customer and tap Enroll in Maintenance Plan.</p>
+      ${list.length ? `<div class="list">${list.map(row).join('')}</div>` : ''}
+      ${thanks.length ? `<div class="box"><h3>Referral thank-yous ready</h3><div class="list">${thanks.map(({ c, n }) => `<button class="row" data-act="cust" data-id="${esc(c.id)}"><span class="grow"><span class="t">${esc(c.name)}</span><span class="s">${n === 1 ? 'One thank-you' : n + ' thank-yous'}, ${esc(refPct())}% off a maintenance visit</span></span>${planOf(c) ? '' : '<span class="pill">Not a member</span>'}</button>`).join('')}</div></div>` : ''}
+      <button class="btn p big wide" data-act="saveclose">Save and Close</button>
+    </div>`;
+  }, { live: true, tag: 'plans' });
+}
+function setPlan() {
+  const svc = planSvc();
+  openSheet(() => sheetHead('Maintenance Plan and Referrals') + `<form class="sb" id="plancfgform">
+    <div class="box"><h3>Maintenance plan</h3>
+      <div class="f"><label for="cps">Service used for a plan visit</label><select id="cps">${svc ? '' : '<option value="">Choose…</option>'}${options(svcOptions(), svc ? svc.id : '')}</select><span class="hint">Schedule Visit starts a job with this service’s checklist and price. Change either one under Directory, Services.</span></div>
+      <div class="f"><label for="cpp">Member rate for new members, % off each visit</label><input id="cpp" type="number" inputmode="decimal" min="0" max="100" step="any" value="${esc(planPct())}"><span class="hint">Each member keeps the rate they joined with. To change one member’s rate, open the customer and tap Edit Plan.</span></div>
+      <p class="hint">${plural(planMembers().length, 'member')} now. To enroll someone, open the customer and tap Enroll in Maintenance Plan.</p></div>
+    <div class="box"><h3>Referral thank-you</h3>
+      <div class="f"><label for="crp">Thank-you, % off one maintenance visit</label><input id="crp" type="number" inputmode="decimal" min="0" max="100" step="any" value="${esc(refPct())}"><span class="hint">Set who referred a customer on that customer’s record. Once the new customer pays an invoice, the one who sent them gets this much off one maintenance visit. It is a discount only, never cash.</span></div></div>
+    <p class="hint">Visits are billed after the work. Charging a fee up front, or promising free repairs, can fall under Florida’s service warranty rules, so check with your accountant or insurance agent before changing how the plan is paid for.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
+  </form>`, { form: true });
+}
+/* The office's reminders: a task about three weeks before a member's visit month, checked off once the visit is on the
+   job list; a finished visit moves the plan on to the next one; and a task to thank whoever sent a new paying customer. */
+let PLAN_T = null;
+function planQueue() { if (!isStaff() || readOnly) return; clearTimeout(PLAN_T); PLAN_T = setTimeout(planTasks, 900); }
+function planTasks() {
+  if (!isStaff() || readOnly || mode === 'loading' || (mode === 'cloud' && !cloudFresh)) return;
+  const t0 = today(), open = new Map(); let changed = false;
+  todos().forEach(t => { if (t.done || !t.custId || !/^plan-/.test(t.id)) return; const a = open.get(t.custId); if (a) a.push(t); else open.set(t.custId, [t]); });
+  const base = () => ({ ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), done: false, kind: 'task', remind: '', place: '', cart: false });
+  const gone = t => { drop('todos', t.id); changed = true; };
+  open.forEach((list, id) => { if (!realCust(id)) list.forEach(gone); });   // the customer was deleted
+  S.customers.slice().forEach(c => {
+    const mine = open.get(c.id) || [], p = planOf(c);
+    if (!p) { mine.forEach(gone); return; }
+    let moved = false;
+    for (let n = 0; n < 6; n++) {
+      const dj = custJobs(c).find(j => j.plan === p.next && j.status === 'done' && j.id !== p.lastJob); if (!dj) break;
+      p.last = dj.doneOn || t0; p.lastJob = dj.id; p.next = ymAdd(p.last.slice(0, 7), planEvery(p)); moved = true;
+    }
+    if (moved) { put('customers', c); changed = true; }
+    const id = `plan-${c.id}-${p.next}`, v = planVisit(c), had = todos().find(t => t.id === id);
+    /* The task checks itself off once the visit is on the job list. If that visit is later cancelled or deleted, it opens again.
+       A task someone checked off by hand stays done. */
+    mine.forEach(t => { if (t.id !== id) gone(t); else if (v) { Object.assign(t, { done: true, doneOn: t0, doneBy: meId(), doneByName: me().name, auto: true }); put('todos', t); changed = true; } });
+    if (!v && had && had.done && had.auto) { ['doneOn', 'doneBy', 'doneByName', 'auto'].forEach(k => delete had[k]); had.done = false; put('todos', had); changed = true; }
+    if (!v && !had && t0 >= addDaysFrom(p.next + '-01', -21) && (changed = true))
+      put('todos', { ...base(), id, custId: c.id, title: `Schedule ${c.name}’s maintenance visit`, due: [addDaysFrom(p.next + '-01', -7), t0].sort().pop(),
+        note: `${c.name} is on the maintenance plan, ${planEveryTxt(p).toLowerCase()}, and is due for a visit in ${ymName(p.next)}. Tap Schedule Visit to put it on the calendar, or Text Customer to ask what day works. This checks itself off when the visit is on the job list.` });
+  });
+  S.customers.slice().forEach(x => {
+    if (!x.refBy || x.refOn || x.refBy === x.id) return;
+    const r = realCust(x.refBy); if (!r || !custPaid(x)) return;
+    x.refOn = t0; put('customers', x); changed = true;
+    const id = 'ref-' + x.id; if (todos().some(t => t.id === id)) return;
+    put('todos', { ...base(), id, custId: r.id, refId: x.id, title: `Thank ${r.name} for the referral`, due: t0,
+      note: `${x.name} paid their first invoice, so ${r.name} earned a thank-you: ${refPct()}% off one maintenance visit. ${planOf(r) ? 'It goes on their next plan visit’s invoice by itself.' : 'They are not on the maintenance plan yet, so it waits for them until they join.'} Tap Text Thank-You to let them know, then mark this done.` });
+  });
+  if (changed) { render(); refreshSheet(); }
+}
 
 /* ================= Search: one box for the whole app =================
    Type a name, phone, street, invoice number or part. Every matching customer, job, invoice, service and stock item
@@ -2851,6 +3054,7 @@ function custForm(id) {
     <div class="two stack"><div class="f"><label for="cphone">Phone</label><input id="cphone" type="tel" inputmode="tel" placeholder="(000) 000-0000" value="${esc(fmtPhone(c.phone) || c.phone || "")}" autocomplete="off"></div><div class="f"><label for="cemail">Email</label><input id="cemail" type="email" value="${esc(c.email)}" autocomplete="off"></div></div>
     <div class="f"><label for="caddr">Main address</label><input id="caddr" value="${esc(c.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"></div>
     <div class="f"><label for="cnotes">Notes</label><textarea id="cnotes" placeholder="Gate code, pets, where the shutoff is, how they like to be reached">${esc(c.notes)}</textarea></div>
+    ${isStaff() ? `<div class="f"><label for="cref">Referred by</label><input id="cref" list="creflist" value="${esc(((c.refBy && realCust(c.refBy)) || {}).name || '')}" placeholder="The customer who sent them, if any" autocomplete="off"><datalist id="creflist">${S.customers.filter(x => x.id !== c.id).sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist><span class="hint">Pick an existing customer. Once this customer pays an invoice, the one who sent them gets ${esc(refPct())}% off a maintenance visit.</span></div>` : ''}
     <div class="acts end">${ex ? `<button type="button" class="btn d" data-act="delcust" data-id="${esc(c.id)}" style="margin-right:auto">Delete</button>` : ''}<button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save customer</button></div>
     
   </form>`, { form: true });
@@ -4354,8 +4558,11 @@ function portalSnap(j, old) {
   const tasks = (j.tasks || []).map(t => { const o = oldTasks.get(t.id);
     return { id: t.id, n: String(t.name || '').slice(0, 140), d: !!t.done, at: t.done ? t.doneAt || (o && o.d && o.at) || now : '', add: o ? o.add || '' : old.made ? now : '' }; });
   /* Crew can't see invoices or every setting, so a crew phone updates the job part and leaves the money part as the office saved it. */
-  let docs = old.docs || [], ways = old.ways || [], cardFee = old.cardFee || '', biz = old.biz || {};
+  let docs = old.docs || [], ways = old.ways || [], cardFee = old.cardFee || '', biz = old.biz || {}, plan = old.plan || null;
   if (staff) {
+    /* A plan member sees the month of their next visit, and nothing else about the plan. */
+    const pp = planOf(j.customerId && realCust(j.customerId)), mine = pp && j.plan === pp.next && j.id !== pp.lastJob;
+    plan = !pp ? null : mine && j.status !== 'done' && j.status !== 'cancelled' ? { visit: true } : { next: mine && j.status === 'done' ? ymAdd((j.doneOn || today()).slice(0, 7), planEvery(pp)) : pp.next };
     docs = invoicesOf(j.id).filter(v => v.status !== 'void').sort((a, b) => num(a.ts) - num(b.ts)).map(v => {
       const m = docModel(v), o = oldDocs.get(v.id), same = o && o.q === m.q, moved = same && Math.abs(num(o.total) - m.t.total) > 0.004;
       return { id: v.id, q: m.q, num: v.num ? numTxt(v.num) : '', date: v.date || '', due: v.due || '', status: invState(v), rows: m.rows, sums: m.sums, pays: m.pays,
@@ -4376,7 +4583,7 @@ function portalSnap(j, old) {
   return { id: j.id, k: old.k, v: 1, made: old.made || now, by: old.by || '', sent: old.sent || '', off: false,
     name: firstWord(j.customer), full: String(j.customer || '').trim().slice(0, 80), title: String(j.title || '').slice(0, 120), status: j.status,
     start: j.start || '', end: j.end || '', tech: firstWord((j.crew || [])[0] || c.owner), omwAt: j.omwAt || '', eta: j.omwEta || '', arrivedAt: j.arrivedAt || '', doneOn: j.doneOn || '',
-    tasks, docs, ways, cardFee, biz, rep: j.repSent ? 'done' : j.progSent ? 'prog' : '', photos: num(j.afterN) > 0 && !j.photosGone, pn: num(j.afterN), upd: old.upd || now };
+    tasks, docs, ways, cardFee, biz, rep: j.repSent ? 'done' : j.progSent ? 'prog' : '', photos: num(j.afterN) > 0 && !j.photosGone, pn: num(j.afterN), upd: old.upd || now, ...(plan ? { plan } : {}) };
 }
 /* Save the copy again when what the customer sees has changed. Every phone works out the same copy, so two phones never fight. */
 function portalSync(jobId) {
@@ -4919,7 +5126,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search opens at the top of the screen, so the box shows above the keyboard right away', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -4999,6 +5206,12 @@ async function updateApp() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); });
   if (window.visualViewport) visualViewport.addEventListener('resize', soon);
 })();
+/* How much of the screen is showing right now. On a phone this shrinks while the keyboard is up, and Search keeps its results inside it. */
+(function seenHeight() {
+  const vv = window.visualViewport; if (!vv) return;
+  const set = () => document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+  set(); vv.addEventListener('resize', set);
+})();
 const setRow = (act, icon, title, sub) => `<button class="row setrow" data-act="${act}"><span class="grow"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
 function settings() {
   const owner = isOwner(), m = me();
@@ -5015,6 +5228,7 @@ function settings() {
       ${setRow('setinv', '🧾', 'Invoices and Estimates', 'Labor rate, tax, numbers, terms')}
       ${isIOS() && isStaff() ? setRow('sendscset', '📎', 'One-Tap PDF', `Email ${useSendSc() ? 'on' : 'off'} · Text ${useTextSc() ? 'on' : 'off'} for this iPhone`) : ''}
       ${setRow('ways', '💳', 'Ways to Pay', 'Card, Zelle, Venmo, check and cash')}
+      ${setRow('setplan', '🛠️', 'Maintenance Plan and Referrals', `${plural(planMembers().length, 'member')} · ${esc(planPct())}% member rate`)}
       ${SB.client ? setRow('portalset', '🔗', 'Customer Portal', (S.cfg.portalOff ? 'Off for everyone' : 'On') + ' · ' + plural((S.portal || []).filter(x => x.k && !x.off).length, 'open link')) : ''}
       ${setRow('setteam', '👥', 'Team and Time Cards', (n => n + (n === 1 ? ' person' : ' people'))(team().filter(x => x.status !== 'removed').length + 1) + ', payday, invites')}
     </div>
@@ -5274,6 +5488,19 @@ const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
   helpcenter: () => isOwner() && helpCenter(), helpguide: el => isOwner() && helpGuide(el.dataset.k), helpzoom: el => helpZoom(el),
+  setplan: () => isOwner() && setPlan(), planlist: () => isStaff() && planSheet(), planedit: el => planForm(el.dataset.id),
+  planend: el => {
+    if (!isStaff() || !sure(el, 'Tap again to end the plan')) return; const c = realCust(el.dataset.id); if (!c || !c.plan) return;
+    c.plan = { ...c.plan, on: false, ended: today() }; put('customers', c); back(); refreshSheet(); render(); portalSweep(); toast('Plan ended. Past visits and invoices stay as they are.');
+  },
+  planvisit: el => { const c = isStaff() && realCust(el.dataset.id), p = planOf(c); if (!p) return; const v = planVisit(c); if (v) return openJob(v.id); jobForm(null, c.id, undefined, { plan: p.next, svc: (planSvc() || {}).id || '' }); },
+  plantext: el => { const c = isStaff() && realCust(el.dataset.id), tel = c && planOf(c) && telHref(c.phone); if (tel) location.href = `sms:${tel}?&body=${encodeURIComponent(planMsg(c))}`; },
+  reftext: el => { const t = todos().find(x => x.id === el.dataset.id), c = isStaff() && t && realCust(t.custId), x = t && realCust(t.refId), tel = c && telHref(c.phone); if (tel && x) location.href = `sms:${tel}?&body=${encodeURIComponent(refMsg(c, x))}`; },
+  vdeal: el => {
+    readDraft(); const j = jobById(DRAFT.jobId), c = j && j.customerId && realCust(j.customerId), p = planOf(c), r = c ? refReady(c, DRAFT.id)[0] : null;
+    const d = el.dataset.k === 'ref' ? (r ? { discount: refPct(), discType: 'pct', discWhy: 'ref', refFrom: r.c.id } : null) : (p ? { discount: planRate(p), discType: 'pct', discWhy: 'plan' } : null);
+    if (!d || !d.discount) return; setDeal(DRAFT, d); $('#vdisc').value = d.discount; $('#vdtype').value = 'pct'; paintTotals();
+  },
   setbiz: () => isOwner() && setBiz(), setinv: () => isOwner() && setInv(), setteam: () => isOwner() && setTeam(), setdata: () => isOwner() && setData(),
   themepick: el => { try { localStorage.setItem('rp-theme', el.dataset.v); } catch (e) { /* ok */ } applyTheme(); refreshSheet(); },
   pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: () => isStaff() && priceBook(), sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
@@ -5670,7 +5897,7 @@ const C = {
   formtemplate: el => { const t = $('#jtitle'), f = S.flat.find(x => x.id === el.value); if (f && (!t.value.trim() || t.dataset.auto)) { t.value = f.name; t.dataset.auto = '1'; } },
   invdate: () => { const on = $('#vterms [aria-pressed=true]'); if (on && $('#vdate').value) $('#vdue').value = addDays(num(on.dataset.n), $('#vdate').value); paintTerms(); },
   invdue: () => paintTerms(),
-  invjob: () => { if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); } }
+  invjob: () => { dealForJob(); if ($('#invform').dataset.new && !DRAFT.lines.length) copyFromJob(true); else { readDraft(); paintJobHint(); paintTotals(); } }
 };
 C.pbcat = el => { pbRead(); const c = CATALOG.find(x => x[1] === el.value); PBE.cat = el.value; PBE.sub = c ? c[2][0][0] : ''; refreshSheet(); };
 const CLERK_BLOCK = new Set(['newjob', 'editjob', 'deljob', 'calnew', 'completeinv', 'completeonly', 'addtask', 'deltask', 'delmat', 'usemats', 'undouse', 'vmatuse', 'vmatskip', 'matqty', 'newitem', 'delitem', 'qty', 'level', 'move', 'restock', 'buyline', 'buyall', 'buyneed', 'newsvc', 'delsvc', 'svc', 'shiftjob', 'clock', 'photo', 'delphoto', 'addreceipt', 'delreceipt', 'newequip', 'delequip', 'pbnew', 'pbdel', 'pbreset', 'catedit', 'catadd', 'cartundo', 'newstore', 'delstore', 'editstore', 'editloc', 'delloc']);
@@ -5771,6 +5998,11 @@ const F = {
     if (S.customers.some(c => nameKey(c.name) === nameKey(name) && !(saved && c.id === old.id))) { toast('There’s already a customer with that name.'); return; }
     const jobs = old ? custJobs(old) : [];
     const c = { ...(saved ? realCust(old.id) : { id: uid(), ts: Date.now() }), name, phone: $('#cphone').value.trim(), email: $('#cemail').value.trim(), address: $('#caddr').value.trim(), notes: $('#cnotes').value.trim() };
+    if ($('#cref') && isStaff()) {
+      const rn = $('#cref').value.trim(), r = rn && S.customers.find(x => nameKey(x.name) === nameKey(rn) && x.id !== c.id);
+      if (rn && !r) { toast('Referred By has to be an existing customer. Pick one from the list, or leave it blank.'); $('#cref').focus(); return; }
+      if (r) { if (c.refBy !== r.id) delete c.refOn; c.refBy = r.id; } else { delete c.refBy; delete c.refOn; }
+    }
     put('customers', c);
     jobs.forEach(j => { if (j.customerId === c.id && j.customer === c.name) return; j.customerId = c.id; j.customer = c.name; if (c.phone && !j.phone) j.phone = c.phone; put('jobs', j); });
     STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop();
@@ -5791,6 +6023,8 @@ const F = {
     stampArrival(j);
     if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
     linkCustomer(j, $('#jcid').value);
+    if (!ex && $('#jplan') && isYm($('#jplan').value)) j.plan = $('#jplan').value;
+    if ($('#jplanon')) { const pp = planOf(j.customerId && realCust(j.customerId)); if (!$('#jplanon').checked) delete j.plan; else if (!isYm(j.plan) && pp) j.plan = pp.next; }
     const em = ($('#jemail') || {}).value ? $('#jemail').value.trim() : '', jc = j.customerId && S.customers.find(x => x.id === j.customerId);
     if (jc && em && !jc.email) { jc.email = em; put('customers', jc); }
     jobAuto(j);
@@ -5848,6 +6082,18 @@ const F = {
     Object.assign(S.cfg, { legal: $('#clegal').value.trim(), company: $('#cco').value.trim() || BIZ.company, owner: $('#cow').value.trim(), phone: $('#cph').value.trim(), email: $('#cem').value.trim(), web: /^https:\/\//.test(web) ? web : BIZ.web, area: $('#car').value.trim(), homeAddr: ($('#chome') || {}).value ? $('#chome').value.trim() : (S.cfg.homeAddr || ''), license: $('#cli').value.trim(), fein: $('#cfein').value.trim(), flDoc: $('#cfldoc').value.trim(), ficName: $('#cficname').value.trim(), ficReg: $('#cficreg').value.trim(), rtId: $('#crtid').value.trim() });
     { const rv = ($('#crev') || {}).value; if (rv != null) S.cfg.review = /^https:\/\/\S+$/.test(rv.trim()) ? rv.trim() : ''; }
     putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
+  },
+  planform: f => {
+    const c = isStaff() && realCust(f.dataset.id), next = $('#pnext').value; if (!c || !isYm(next)) return;
+    const was = planOf(c);
+    c.plan = { ...(c.plan || {}), on: true, every: $('#pevery').value === '6' ? 6 : 12, next, pct: pctOf($('#ppct').value, planPct()), since: (was && c.plan.since) || today() };
+    delete c.plan.ended;
+    put('customers', c); back(); refreshSheet(); render(); portalSweep(); toast(was ? 'Plan saved.' : `${c.name} is on the maintenance plan.`);
+  },
+  plancfgform: () => {
+    if (!isOwner()) return;
+    Object.assign(S.cfg, { planSvc: $('#cps').value || '', planPct: pctOf($('#cpp').value, 10), refPct: pctOf($('#crp').value, 50) });
+    putCfg(); back(); refreshSheet(); render(); toast('Maintenance plan settings saved.');
   },
   invcfgform: () => {
     if (!isOwner()) return;
@@ -6172,6 +6418,12 @@ function todoSheet(id) {
       <dl class="rec">${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
       ${t.cart ? '<div class="acts"><button class="btn" data-act="shopping">Open the Shopping Cart</button></div>' : ''}
       ${(() => { const cj = t.jobId && /^checkin-/.test(t.id) && jobById(t.jobId), tel = cj && telHref(cj.phone); return tel ? `<div class="box"><p>${esc(checkinMsg(cj))}</p></div><div class="acts"><button class="btn p" data-act="checkintext" data-id="${esc(id)}">Text Check-In</button><button class="btn" data-act="job" data-id="${esc(cj.id)}">Open Job</button></div>` : ''; })()}
+      ${(() => { const c = isStaff() && t.custId && realCust(t.custId), tel = c && telHref(c.phone); if (!c) return '';
+        if (/^plan-/.test(t.id)) { if (!planOf(c)) return ''; const v = planVisit(c);
+          return `${tel && !v ? `<div class="box"><p>${esc(planMsg(c))}</p></div>` : ''}<div class="acts">${v ? `<button class="btn p" data-act="job" data-id="${esc(v.id)}">Open Visit</button>` : `<button class="btn p" data-act="planvisit" data-id="${esc(c.id)}">Schedule Visit</button>${tel ? `<button class="btn" data-act="plantext" data-id="${esc(c.id)}">Text Customer</button>` : ''}`}<button class="btn" data-act="cust" data-id="${esc(c.id)}">Open Customer</button></div>`; }
+        if (/^ref-/.test(t.id)) { const x = realCust(t.refId);
+          return `${tel && x ? `<div class="box"><p>${esc(refMsg(c, x))}</p></div>` : ''}<div class="acts">${tel && x ? `<button class="btn p" data-act="reftext" data-id="${esc(id)}">Text Thank-You</button>` : ''}<button class="btn" data-act="cust" data-id="${esc(c.id)}">Open Customer</button></div>`; }
+        return ''; })()}
       <div class="acts">${todoCanEdit(t) ? `<button class="btn" data-act="edittodo" data-id="${esc(id)}">Edit</button>` : ''}
       ${todoCanTick(t) && !isRem(t) ? `<button class="btn ${t.done ? '' : 'ok'}" data-act="ticktodo" data-id="${esc(id)}">${t.done ? 'Not Done Yet' : 'Mark Done'}</button>` : ''}</div>
       ${todoCanEdit(t) ? `<div class="acts end"><button class="btn d" data-act="deltodo" data-id="${esc(id)}">Delete ${isRem(t) ? 'Reminder' : 'Task'}</button></div>` : ''}
@@ -6370,7 +6622,7 @@ function startCloud(db) {
       if (!all.every(k => k in got)) return;
       entered = true; clearTimeout(slow); DB = db; mode = 'cloud'; loadSlow = false;
       COLS.forEach(c => applySnap(c, got[c]));
-    } else if (key !== 'meta') { applySnap(key, got[key]); if (key === 'jobs' || key === 'invoices') portalSweep(); }
+    } else if (key !== 'meta') { applySnap(key, got[key]); if (key === 'jobs' || key === 'invoices') portalSweep(); if (key === 'jobs' || key === 'invoices' || key === 'customers') planQueue(); }
     if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list, ...PRIV_DOC } : {}) };
     if (SB.client && isOwner() && got.meta && PRIV_KEYS.some(k => k in got.meta) && !PRIV_MOVED) { PRIV_MOVED = true; setTimeout(putCfg, 0); }   // move older saved IDs out of the shared settings
     cloudFresh = all.every(k => fresh[k]);

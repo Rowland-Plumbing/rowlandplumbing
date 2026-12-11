@@ -1,6 +1,6 @@
 # Customer Portal setup
 
-The Customer Portal is optional. Customers still get their invoice and ways to pay the usual way; the portal is there for anyone who wants a closer look. It is a private, view-only web page for one job. The customer opens it from a link you send once and sees the job status, the estimate and invoice, ways to pay and the reports. It updates by itself.
+The Customer Portal is optional. Customers still get their invoice and ways to pay the usual way; the portal is there for anyone who wants a closer look. It is a private, view-only web page for one job. The customer opens it from a link you send once and sees the job status, the estimate and invoice, ways to pay and the reports. A maintenance plan member also sees the month of their next visit, and nothing else about the plan. It updates by itself.
 
 ## One-time setup (about 2 minutes)
 

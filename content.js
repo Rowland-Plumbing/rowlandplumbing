@@ -185,6 +185,11 @@ window.RP_CONTENT = {
     'Service Call and Diagnosis': {
       tasks: [['Trip, inspect and diagnose the problem', 'e', 1], ['Review findings and price with customer', 'e', 0.25]],
       mats: []
+    },
+    /* Maintenance plan visit. Keep this one last: new services are added at the end so the ones before keep their ids. */
+    'Plumbing Maintenance Visit': {
+      tasks: [['Check water pressure and the main shutoff', 'e', 0.25], ['Flush the water heater, test the relief valve', 'm', 0.5], ['Check every toilet for leaks and running', 'e', 0.25], ['Check faucets, stops and supply lines under every sink', 'e', 0.25], ['Check drains, hose bibs and the meter for hidden leaks', 'e', 0.25], ['Go over what was found with the customer', 'e', 0.25]],
+      mats: []
     }
   },
 };

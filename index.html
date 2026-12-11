@@ -369,6 +369,9 @@ body.isoff{padding-top:calc(38px + env(safe-area-inset-top))}body.isoff .top{top
 #scrim.open{display:flex}
 #sheet{background:var(--bg);width:100%;max-width:640px;max-height:94%;overflow-y:auto;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom));animation:up .22s ease-out;overscroll-behavior:contain;outline:0}
 @keyframes up{from{transform:translateY(28px);opacity:.6}}
+#scrim.find{align-items:flex-start}#scrim.find #sheet{border-radius:0 0 18px 18px;max-height:calc(var(--vvh,100vh) - 10px);padding-top:env(safe-area-inset-top);padding-bottom:10px;animation:down .18s ease-out}
+@keyframes down{from{transform:translateY(-22px);opacity:.6}}
+@media(min-width:700px){#scrim.find{padding-top:7vh}#scrim.find #sheet{border-radius:18px;max-height:calc(var(--vvh,100vh) - 14vh)}}
 @media(min-width:700px){#scrim{align-items:center}#sheet{border-radius:18px;max-height:90%}}
 @media(prefers-reduced-motion:reduce){#sheet{animation:none}.pipe i{transition:none}.btn:active{transform:none}}
 .shd{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;gap:6px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line)}
@@ -611,9 +614,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612111810"></script>
-<script src="catalog.js?v=202612111810"></script>
-<script src="content.js?v=202612111810"></script>
-<script src="app.js?v=202612111810"></script>
+<script src="assets.js?v=202612111820"></script>
+<script src="catalog.js?v=202612111820"></script>
+<script src="content.js?v=202612111820"></script>
+<script src="app.js?v=202612111820"></script>
 </body>
 </html>

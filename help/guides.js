@@ -4,7 +4,7 @@
 window.RP_HELP = {
   groups: [
     { t: 'Getting Started', ids: ['nav', 'flow'] },
-    { t: 'Customers and Jobs', ids: ['cust', 'job', 'tasks'] },
+    { t: 'Customers and Jobs', ids: ['cust', 'job', 'tasks', 'plan'] },
     { t: 'Money', ids: ['bill', 'pay', 'portal', 'reports'] },
     { t: 'Services and Stock', ids: ['svc', 'pb', 'stock'] },
     { t: 'Team', ids: ['team', 'roles', 'time'] },
@@ -18,7 +18,7 @@ window.RP_HELP = {
         ['The four tabs', '<b>Home</b> is today at a glance. <b>Calendar</b> shows jobs, tasks and due dates by day. <b>Work</b> holds every job and invoice. <b>Directory</b> holds customers, services and inventory.', 'nav-tabs'],
         ['Home', 'The top of Home shows jobs today, money owed to you and how many things are on the To Buy list. Tap any number to open that list. Below it are new requests, today’s jobs, your tasks, money owed and the shopping list.', 'nav-home'],
         ['Search, Cart and Settings', 'The three buttons at the top right are always there. The magnifying glass searches the whole app. The cart opens the shopping list. The gear opens Settings, where this Help Center lives.', 'nav-top'],
-        ['Search the whole app', 'Tap the magnifying glass and type a name, phone number, street, invoice number or part. Every matching customer, job, invoice, service and stock item shows in one list. Tap one to open it, and the back arrow returns to your search.', 'nav-search'],
+        ['Search the whole app', 'Tap the magnifying glass. The search box opens at the top of the screen, ready to type in. Type a name, phone number, street, invoice number or part. Every matching customer, job, invoice, service and stock item shows in one list. Tap one to open it, and the back arrow returns to your search.', 'nav-search'],
         ['Work: jobs and invoices', 'Switch between <b>Jobs</b> and <b>Invoices</b> at the top. The chips filter by status, and the search box finds a job by customer, title or address. Long lists show the newest 60 and add more as you scroll.', 'nav-work'],
         ['Directory', 'Switch between <b>Customers</b>, <b>Services</b> and <b>Inventory</b>. The blue button at the top right always adds a new one of whatever you are looking at.', 'nav-dir'],
         ['Records open as cards', 'Tap a job, invoice or customer and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet'],
@@ -53,8 +53,8 @@ window.RP_HELP = {
         ['Save', 'Tap <b>Save</b>. Their record opens, showing what they owe, their jobs, and Call, Text and Directions buttons. <b>New Job for This Customer</b> starts a job with them already filled in.', 'cust-record'],
         ['Bring in many at once', 'Tap <b>Import Contacts</b> at the top of Customers to pick several people from your phone’s contacts in one go.', 'cust-import']
       ],
-      tips: ['You can also add a new customer while making a job: pick New Customer instead of Existing.', 'Website requests come in with the customer’s details. Open the request and tap Save to Customers to keep them.'],
-      see: ['job']
+      tips: ['You can also add a new customer while making a job: pick New Customer instead of Existing.', 'Website requests come in with the customer’s details. Open the request and tap Save to Customers to keep them.', 'Did another customer send them? Fill in Referred By, and that customer earns a thank-you discount once the new one pays.'],
+      see: ['job', 'plan']
     },
     job: {
       t: 'Create and Schedule a Job', s: 'New jobs, statuses and website requests',
@@ -83,6 +83,23 @@ window.RP_HELP = {
       ],
       tips: ['Tasks due today show on Home. All tasks show on the Calendar on their due date.', 'Tap a task’s box to mark it done. It stays on the Calendar as done for that day.'],
       see: ['job']
+    },
+    plan: {
+      t: 'Maintenance Plans and Referrals', s: 'Yearly visits at a member rate, and a thank-you for referrals',
+      intro: 'A customer on the maintenance plan gets a scheduled visit once or twice a year at a member rate. Nothing is collected up front. The visit is a normal job, and the invoice goes out after the work with the discount already on it. A customer who sends you a new customer earns a discount on one maintenance visit.',
+      steps: [
+        ['Enroll a customer', 'Open the customer and scroll to <b>Maintenance Plan</b>. Tap <b>Enroll in Maintenance Plan</b>.', 'plan-enroll'],
+        ['How often, when and the rate', 'Choose <b>Once a Year</b> or <b>Twice a Year</b>, pick the month of the next visit, and set the member rate. Tap <b>Enroll</b>. The record now shows <b>Plan Member</b> and the month of the next visit.', 'plan-form'],
+        ['A task tells you when a visit is due', 'About three weeks before the visit month, a task shows up with your other tasks: schedule their maintenance visit. It comes with a ready text asking what day works.', 'plan-task'],
+        ['Schedule the visit', 'Tap <b>Schedule Visit</b> on the task or on the customer’s record. A new job opens with the customer and the Plumbing Maintenance Visit checklist filled in. Pick the date and save. The task checks itself off.', 'plan-visit'],
+        ['Invoice after the work', 'When the visit is done, tap <b>Complete and Invoice</b> like any job. The invoice already has the <b>Maintenance Plan Discount</b> on it. The plan then moves on to the next visit, six months or a year out.', 'plan-invoice'],
+        ['Who referred them', 'When you add or edit a customer, fill in <b>Referred By</b> with the customer who sent them. It has to be someone already in Customers.', 'plan-refby'],
+        ['The thank-you', 'Once the new customer pays an invoice, the one who sent them earns a thank-you: a discount on one maintenance visit. A task appears with a ready thank-you text. Their record shows it under <b>Referrals</b>, and it goes on their next plan visit’s invoice by itself, in place of the member rate.', 'plan-ref'],
+        ['See every member', 'Tap <b>Directory</b>, <b>Customers</b>, then <b>Maintenance Plans</b>. Members are listed with the soonest visit first, followed by any thank-yous waiting to be used.', 'plan-list'],
+        ['Set the rates', 'In <b>Settings</b>, tap <b>Maintenance Plan and Referrals</b> to set the member rate for new members, the referral thank-you, and which service a plan visit uses. Change the visit’s checklist or price under Directory, Services.', 'plan-settings']
+      ],
+      tips: ['The customer sees “Maintenance plan member” and the month of their next visit on their Customer Portal page. The rate and referrals never show there.', 'Did the visit as part of another job? Open that job, tap Edit, and tick Maintenance Plan Visit so it counts.', 'On any invoice for a member, the Discount box has a Use Member Rate button. A waiting thank-you has a Use Referral Thank-You button.', 'To stop a plan, open the customer, tap Edit Plan, then End Plan. Past visits and invoices stay as they are.', 'Keep the plan billed after each visit. Charging a fee for the plan itself, or promising free repairs, can fall under Florida’s service warranty rules (Chapter 634), so check with your accountant or insurance agent first.'],
+      see: ['cust', 'job', 'bill', 'portal']
     },
     bill: {
       t: 'Estimates and Invoices', s: 'Start either way, convert, options and terms',
@@ -234,10 +251,10 @@ window.RP_HELP = {
       intro: 'Tap the gear at the top right to open Settings. Only the owner sees the Business section, Data and this Help Center.',
       steps: [
         ['Your own settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>Backup</b>: download this month’s backup. <b>App Version</b>: get the newest version. <b>Notifications</b>: turn alerts on for this phone.', 'set-top'],
-        ['Business', '<b>Business Info</b>: name, phone, email, license and review link. <b>Invoices and Estimates</b>: labor rate, tax, numbers, terms and layout. <b>One-Tap PDF</b>: send PDFs in one tap on iPhone. <b>Ways to Pay</b>: how customers pay. <b>Customer Portal</b>: the on and off switch. <b>Team and Time Cards</b>: people, pay and payday.', 'set-biz'],
+        ['Business', '<b>Business Info</b>: name, phone, email, license and review link. <b>Invoices and Estimates</b>: labor rate, tax, numbers, terms and layout. <b>One-Tap PDF</b>: send PDFs in one tap on iPhone. <b>Ways to Pay</b>: how customers pay. <b>Maintenance Plan and Referrals</b>: the member rate, the referral thank-you and the visit service. <b>Customer Portal</b>: the on and off switch. <b>Team and Time Cards</b>: people, pay and payday.', 'set-biz'],
         ['Data and help', '<b>Data</b>: backup, restore, archive and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About and Help</b>: saving status and how to add the app to your Home Screen.', 'set-help']
       ],
-      see: ['exports', 'team']
+      see: ['exports', 'team', 'plan']
     },
     books: {
       t: 'Monthly Books', s: 'Import the bank statement and get the monthly report',

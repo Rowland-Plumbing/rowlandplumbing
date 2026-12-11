@@ -11,6 +11,7 @@ A plain static web app: no build step, no server. Open `index.html` or host the 
 - **Reports**: income, sales tax, payments and material receipts for any date range, as an Excel file or a PDF.
 - **Backup**: one file with everything, downloaded and restored from Settings.
 - **Customers**: everyone a job was done for, with history grouped by address.
+- **Maintenance plan and referrals**: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, and the member rate goes on that visit's invoice by itself. Nothing is collected up front. A customer who refers a new paying customer earns a discount on one maintenance visit.
 - **Inventory**: stock per location (Main Truck, John's Truck, Home Garage), low alerts, a restock list per truck with a tick-box PDF, and a price book of about 385 common plumbing materials.
 
 ## Where the data lives

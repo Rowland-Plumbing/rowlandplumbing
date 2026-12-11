@@ -132,10 +132,17 @@ function jobLine() {
   if (P.start) return `Scheduled for ${esc(fmtWeekday(P.start))}${wallTime(P.start) ? ', around ' + esc(wallTime(P.start)) : ''}.`;
   return 'We’ll confirm a date with you soon.';
 }
+/* A maintenance plan member sees when the next visit is. Nothing else about the plan is on this page. */
+function planLine() {
+  const p = P.plan; if (!p || typeof p !== 'object') return '';
+  if (p.visit === true) return '<div class="sub"><b>Maintenance plan member.</b> This is your plan visit.</div>';
+  const ok = typeof p.next === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.next), m = ok ? new Date(p.next + '-15T12:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '';
+  return m ? `<div class="sub"><b>Maintenance plan member.</b> Next visit: ${esc(m)}.</div>` : '';
+}
 function jobCard() {
   const tasks = P.tasks || [], n = tasks.length, d = doneCount(), next = tasks.findIndex(t => !t.d);
   return `<div class="card"><div class="p"><div class="row"><div class="lab">Your job</div>${P.upd ? `<div class="sub" style="font-size:12px">Updated ${esc(when(P.upd))}</div>` : ''}</div>
-    <div style="font-size:20px;font-weight:700;overflow-wrap:anywhere">${esc(P.title || 'Plumbing service')}</div><div class="sub">${jobLine()}</div>
+    <div style="font-size:20px;font-weight:700;overflow-wrap:anywhere">${esc(P.title || 'Plumbing service')}</div><div class="sub">${jobLine()}</div>${planLine()}
     ${n ? `<div class="bar" role="img" aria-label="${d} of ${n} tasks done"><i style="width:${d / n * 100}%"></i></div>
     <button class="link more" data-a="tasks" aria-expanded="${showTasks}"><span>${d} of ${plural(n, 'task')} done</span><span>${showTasks ? 'Hide' : 'Show'} checklist</span></button>` : ''}</div>
     ${n && showTasks ? `<div class="tasks">${tasks.map((t, i) => `<div class="task${t.d ? '' : ' todo'}${flash.has(t.id) ? ' flash' : ''}"><div class="dot${t.d ? ' on' : ''}">${t.d ? CHECK : ''}</div>
