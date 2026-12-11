@@ -370,7 +370,7 @@ body.isoff{padding-top:calc(38px + env(safe-area-inset-top))}body.isoff .top{top
 #sheet{background:var(--bg);width:100%;max-width:640px;max-height:94%;overflow-y:auto;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom));animation:up .22s ease-out;overscroll-behavior:contain;outline:0}
 @keyframes up{from{transform:translateY(28px);opacity:.6}}
 /* Search: its own page, like Safari. Results fill the top; the search box sits at the bottom, right above the keyboard. */
-html #scrim.find{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%);background:var(--bg);align-items:stretch}
+html #scrim.find{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%);background:var(--bg);align-items:stretch;box-shadow:0 0 0 200vmax var(--bg)}
 #scrim.find #sheet{max-width:none;max-height:none;height:100%;border-radius:0;padding:0;display:flex;flex-direction:column;overflow:hidden;animation:fadein .14s ease-out}
 #sheet>.findpage{flex:1;min-height:0;display:flex;flex-direction:column;gap:0;padding:0}
 .findres{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:calc(env(safe-area-inset-top) + 14px) 16px 14px;display:grid;gap:12px;align-content:start}
@@ -382,7 +382,7 @@ html.kbup .findbar{padding-bottom:8px}
 .findx svg{width:22px;height:22px}
 .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @keyframes fadein{from{opacity:0}}
-@media(min-width:700px){html #scrim.find{top:0;bottom:0;height:auto;background:rgba(6,12,22,.55);align-items:flex-start;justify-content:center;padding-top:7vh}
+@media(min-width:700px){html #scrim.find{top:0;bottom:0;height:auto;background:rgba(6,12,22,.55);box-shadow:none;align-items:flex-start;justify-content:center;padding-top:7vh}
   #scrim.find #sheet{max-width:640px;height:min(80vh,720px);border-radius:18px}.findbar{order:-1;border-top:0;border-bottom:1px solid var(--line);padding:12px}.findres{padding-top:14px}}
 @media(min-width:700px){#scrim{align-items:center}#sheet{border-radius:18px;max-height:90%}}
 @media(prefers-reduced-motion:reduce){#sheet{animation:none}.pipe i{transition:none}.btn:active{transform:none}}
@@ -627,9 +627,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612111840"></script>
-<script src="catalog.js?v=202612111840"></script>
-<script src="content.js?v=202612111840"></script>
-<script src="app.js?v=202612111840"></script>
+<script src="assets.js?v=202612111850"></script>
+<script src="catalog.js?v=202612111850"></script>
+<script src="content.js?v=202612111850"></script>
+<script src="app.js?v=202612111850"></script>
 </body>
 </html>
