@@ -18,7 +18,7 @@ window.RP_HELP = {
         ['The four tabs', '<b>Home</b> is today at a glance. <b>Calendar</b> shows jobs, tasks and due dates by day. <b>Work</b> holds every job and invoice. <b>Directory</b> holds customers, services and inventory.', 'nav-tabs'],
         ['Home', 'The top of Home shows jobs today, money owed to you and how many things are on the To Buy list. Tap any number to open that list. Below it are new requests, today’s jobs, your tasks, money owed and the shopping list.', 'nav-home'],
         ['Search, Cart and Settings', 'The three buttons at the top right are always there. The magnifying glass searches the whole app. The cart opens the shopping list. The gear opens Settings, where this Help Center lives.', 'nav-top'],
-        ['Search the whole app', 'Tap the magnifying glass. The search box opens at the top of the screen, ready to type in. Type a name, phone number, street, invoice number or part. Every matching customer, job, invoice, service and stock item shows in one list. Tap one to open it, and the back arrow returns to your search.', 'nav-search'],
+        ['Search the whole app', 'Tap the magnifying glass. Search opens as its own page with the box at the bottom, right above the keyboard, so you always see what you type. Type a name, phone number, street, invoice number or part. Every matching customer, job, invoice, service and stock item shows above it as you type. Tap <b>Search</b> on the keyboard to put it away and see the whole list. Tap a result to open it, which leaves Search. The small x inside the box clears it, and the <b>X</b> beside the box closes Search.', 'nav-search'],
         ['Work: jobs and invoices', 'Switch between <b>Jobs</b> and <b>Invoices</b> at the top. The chips filter by status, and the search box finds a job by customer, title or address. Long lists show the newest 60 and add more as you scroll.', 'nav-work'],
         ['Directory', 'Switch between <b>Customers</b>, <b>Services</b> and <b>Inventory</b>. The blue button at the top right always adds a new one of whatever you are looking at.', 'nav-dir'],
         ['Records open as cards', 'Tap a job, invoice or customer and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet'],
@@ -61,7 +61,9 @@ window.RP_HELP = {
       intro: 'A job is one visit or project for one customer. It holds the schedule, tasks, materials, photos, the estimate and the invoice.',
       steps: [
         ['Start a new job', 'Tap <b>Work</b>, then <b>New Job</b>. You can also tap a day in the Calendar, or New Job for This Customer on a customer.', 'job-new'],
-        ['Pick the service and customer', 'Choose a service from the list and its tasks, materials and price come with it. Pick <b>Something else</b> for a one-off. Then choose an <b>Existing</b> customer or add a <b>New Customer</b>.', 'job-form-svc'],
+        ['Pick the service', 'The Service box works like the Customer box. <b>Existing</b> lists your saved services. Type to narrow the list, like water heater, and tap one. Its tasks, materials and price come with it. <b>New Service</b> adds a service with its name, price and hours, and saves it to your Services for next time.', 'job-form-svc'],
+        ['One-time work', 'For a quick task you won’t do again, like cleaning the filter behind a showerhead, tap <b>One-Time</b>. Type a short description, and a price if you know it. It goes on this job only, becomes its task, and the price goes on the invoice. It is not saved as a service.', 'job-form-once'],
+        ['Pick the customer', 'Choose an <b>Existing</b> customer or add a <b>New Customer</b> right there.', 'job-form-cust'],
         ['Address and date', 'The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
         ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived.', 'job-status'],
         ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> and Directions.', 'job-contact'],
@@ -165,7 +167,7 @@ window.RP_HELP = {
         ['Find your services', 'Tap <b>Directory</b>, then <b>Services</b>. Each shows its price, typical time and materials cost. Tap one to change it.', 'svc-list'],
         ['Make a new one', 'Tap <b>New Service</b>. Give it a name, the typical price and hours, and what’s included. What’s Included prints on estimates.', 'svc-form'],
         ['Tasks and materials', 'Add each work step with how hard it is and the minutes it takes. Then add the materials it uses with quantities. These copy onto every job that uses the service.', 'svc-tasks'],
-        ['Use it on a job', 'On New Job, pick the service at the top. On an existing job, pick it from <b>Add a Service</b> under Tasks, and its tasks and materials are added.', 'job-form-svc']
+        ['Use it on a job', 'On New Job, search for it in the Service box, or tap <b>New Service</b> there to add one without leaving the job. On an existing job, pick it from <b>Add a Service</b> under Tasks, and its tasks and materials are added.', 'job-form-svc']
       ],
       see: ['job', 'pb']
     },
@@ -174,9 +176,9 @@ window.RP_HELP = {
       intro: 'The Price Book is the list of parts and materials with their prices. Those prices fill in when you add an item to a job, estimate, invoice or service.',
       steps: [
         ['Open the Price Book', 'Tap <b>Directory</b>, then <b>Inventory</b>, then <b>Price Book</b>.', 'pb-open'],
-        ['Browse or search', 'Items are grouped by category. Search by name, like sanitary tee. <b>New Item</b> adds something that isn’t there.', 'pb-list'],
+        ['Browse or search', 'The search box is at the top with <b>New Item</b> under it. Search by name, like sanitary tee, or scroll the items grouped by category. The back arrow returns to Inventory.', 'pb-list'],
         ['Set your price', 'Tap an item to see each size. Type your price for any size. Leave it blank to keep the standard price shown.', 'pb-item'],
-        ['Categories and types', '<b>Categories</b> lets you add a category, rename one, add types, or hide ones you don’t use. Changes show for everyone.', 'pb-cats']
+        ['Categories and types', 'Tap <b>Categories</b> on Inventory, next to Price Book. It looks the same: search at the top, like valves, and <b>New Category</b> to add one. Tap a category to rename it, add types, or hide it. Changes show for everyone.', 'pb-cats']
       ],
       see: ['stock', 'svc']
     },

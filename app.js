@@ -1030,9 +1030,14 @@ function svcMatsHTML() {
 /* ================= sheets ================= */
 const STACK = [];
 /* Search opens at the top of the screen, so its box is in view above the keyboard the moment it opens. Every other card rises from the bottom. */
-const scrimMode = () => $('#scrim').classList.toggle('find', !!STACK.length && STACK[STACK.length - 1].tag === 'find');
+const scrimMode = () => {
+  const on = !!STACK.length && STACK[STACK.length - 1].tag === 'find';
+  $('#scrim').classList.toggle('find', on);
+  ['header.top', '#view', 'nav.tabs'].forEach(q => { const x = $(q); if (x) x.inert = on; });
+};
 function openSheet(renderFn, opts = {}) {
   const el = $('#sheet');
+  if (opts.tag !== 'find' && STACK.length && STACK[STACK.length - 1].tag === 'find') STACK.pop();   // leaving Search for a record
   if (STACK.length) STACK[STACK.length - 1].y = el.scrollTop;
   STACK.push({ render: renderFn, live: !!opts.live, form: !!opts.form, tag: opts.tag || '' }); REV++;
   scrimMode();
@@ -1105,7 +1110,7 @@ function back() {
 }
 function closeSheet() {
   STACK.length = 0;
-  $('#scrim').classList.remove('open', 'find'); document.body.classList.remove('locked');
+  $('#scrim').classList.remove('open'); scrimMode(); document.body.classList.remove('locked');
   render();
   /* Empty the closed card once it has slid away, so the next form never reads an old field by its id. */
   setTimeout(() => { if (!STACK.length) $('#sheet').innerHTML = ''; }, 400);
@@ -1159,7 +1164,7 @@ function addCopy(root) {
 }
 new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(addCopy))).observe(document.documentElement, { childList: true, subtree: true });
 const copyBtn = (text, label) => text ? `<button type="button" class="cpb inl" data-act="copytext" data-v="${esc(text)}" aria-label="Copy ${esc(label || text)}">${ICON.copy}</button>` : '';
-const sheetHead = title => `<div class="shd">${STACK.length > 1 ? `<button class="ib" data-act="back" aria-label="Back">${ICON.back}</button>` : ''}<h2>${title}</h2><button class="ib" data-act="close" aria-label="Close">${ICON.close}</button></div>`;
+const sheetHead = (title, backAlways) => `<div class="shd">${STACK.length > 1 || backAlways ? `<button class="ib" data-act="back" aria-label="Back">${ICON.back}</button>` : ''}<h2>${title}</h2><button class="ib" data-act="close" aria-label="Close">${ICON.close}</button></div>`;
 const gone = what => sheetHead(what) + `<div class="sb"><p class="empty">This ${what.toLowerCase()} was deleted.</p></div>`;
 const options = (pairs, selected) => pairs.map(([v, label]) => `<option value="${esc(v)}"${String(v) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`).join('');
 const locOptions = selected => options(sortedLocs().map(l => [l.id, l.name]), selected);
@@ -1243,9 +1248,10 @@ function autoInvoice(j) {
   const est = invs.find(v => isQuote(v) && v.status !== 'void');
   if (est && !(est.options || []).length) { approveQuote(est); return est; }
   if (est) return est;
-  const f = j.svcId && S.flat.find(x => x.id === j.svcId);
+  const f = j.svcId && S.flat.find(x => x.id === j.svcId), one = !(f && num(f.price)) && j.once && num(j.once.price) ? j.once : null;
   const v = { id: uid(), ts: Date.now(), num: nextNum(false), jobId: j.id, date: today(), due: addDays(15), status: 'unpaid', hours: '', rate: S.cfg.rate, notes: '', lines: [], fees: [], options: [], discount: '', discType: 'amt', detail: 'items', payments: [], sentOn: today() };
   if (f && num(f.price)) v.fees.push({ id: uid(), name: f.name, amount: r2(f.price) });
+  else if (one) v.fees.push({ id: uid(), name: one.name, amount: r2(one.price) });
   else {
     const clocked = Math.round(clockedHrs(j) * 4) / 4; v.hours = clocked || progress(j).hrs || '';
     v.lines = (j.mats || []).filter(m => m.used).map(m => ({ id: uid(), name: m.name, size: m.size || '', qty: num(m.qty), unit: m.unit || 'ea', price: priceOf(m.name, m.size) }));
@@ -1445,7 +1451,7 @@ function applyTemplate(j, id) {
   return f;
 }
 /* A job title the app wrote itself (from a service, a website request or a plain service call), so picking a service may replace it. */
-const jobTitleAuto = j => { const t = String(j.title || '').trim(), f = j.svcId && S.flat.find(x => x.id === j.svcId); return !t || /^(free quote request|service call\b)/i.test(t) || !!(f && f.name === t); };
+const jobTitleAuto = j => { const t = String(j.title || '').trim(), f = j.svcId && S.flat.find(x => x.id === j.svcId); return !t || /^(free quote request|service call\b)/i.test(t) || !!(f && f.name === t) || !!(j.once && j.once.name === t); };
 /* Change a saved job's service: drop the open tasks and unused materials, then load the new service's. */
 function swapService(j, id) {
   if (!id || id === j.svcId) return;
@@ -1463,7 +1469,7 @@ function jobForm(id, custId, day, o) {
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     ${!ex && isYm(o.plan) ? `<input type="hidden" id="jplan" value="${esc(o.plan)}"><p class="hint"><span class="pill scheduled">Plan Visit</span> Maintenance plan visit for ${esc(ymName(o.plan))}. Pick the date and save. The member rate goes on its invoice by itself.</p>` : ''}
-    ${!isStaff() ? '' : `<div class="f"><label for="jt">Service</label><select id="jt" data-change="formtemplate" data-was="${esc(ex ? j.svcId || '' : '')}"><option value="">${ex && !j.svcId ? 'Not chosen yet' : 'Something else'}</option>${options(svcOptions(), ex ? j.svcId || '' : o.svc || '')}</select>${ex ? `<span class="hint">${(j.tasks || []).length ? 'Changing it swaps in the new service’s tasks and materials. Checked-off tasks and used materials stay.' : 'Pick one to load its tasks and materials onto this job.'}</span>` : ''}</div>`}
+    ${!isStaff() ? '' : jobSvcHTML(j, ex, o)}
     ${jobCustHTML(j, ex, pre)}
     <div class="f"><label for="jaddr">Job Address</label><input id="jaddr" value="${esc(j.address)}" placeholder="Street, city, state, ZIP" autocomplete="off"><span class="hint">Change it if the job is somewhere else.</span></div>
     <div class="f"><label for="jstart">Job Date</label><input id="jstart" type="datetime-local" value="${esc(j.start)}"><span class="hint">Leave blank if it’s not scheduled yet.</span></div>
@@ -1478,6 +1484,37 @@ function jobForm(id, custId, day, o) {
     </div></details>
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save Job</button></div>
   </form>`, { form: true });
+}
+/* Service on a job, the same way as Customer: pick a saved service, add a new one (saved for next time),
+   or describe a one-time job that is not saved as a service. */
+function jobSvcHTML(j, ex, o) {
+  const sid = ex ? j.svcId || '' : o.svc || '', f = sid && S.flat.find(x => x.id === sid), one = ex && j.once;
+  const mode = one && !f ? 'once' : 'old';
+  return `<div class="box custpick svcpick" id="jsbox" data-mode="${mode}"><h3>Service</h3>
+    <div class="authseg viewseg seg3" role="group" aria-label="Service"><button type="button" data-act="jsmode" data-v="old" aria-pressed="${mode === 'old'}">Existing</button><button type="button" data-act="jsmode" data-v="new" aria-pressed="false">New Service</button><button type="button" data-act="jsmode" data-v="once" aria-pressed="${mode === 'once'}">One-Time</button></div>
+    <div class="f cp-old${f ? ' picked' : ''}" id="jsold"><label for="jsq">Find a service</label><input id="jsq" type="search" enterkeyhint="search" placeholder="Search, like water heater" autocomplete="off">
+      <div class="jcres jsres" id="jsres"></div>
+      <div class="cpcard" id="jscard">${f ? jsCard(f) : ''}</div><button type="button" class="link jcchg" data-act="jschange">Change Service</button>
+      ${ex ? `<span class="hint">${(j.tasks || []).length ? 'Changing it swaps in the new service’s tasks and materials. Checked-off tasks and used materials stay.' : 'Pick one to load its tasks and materials onto this job.'}</span>` : '<span class="hint jsnone">Leave it empty if you don’t know yet.</span>'}</div>
+    <div class="cp-new">
+      <div class="f"><label for="jsname">Service name <b>*</b></label><input id="jsname" placeholder="Water Heater Replacement, 50 Gal Gas" autocomplete="off"></div>
+      <div class="two"><div class="f"><label for="jsprice">Typical price, $</label><input id="jsprice" type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="jshrs">Typical time, hours</label><input id="jshrs" type="number" inputmode="decimal" min="0" step="any"></div></div>
+      <div class="f"><label for="jsnote">What’s included</label><textarea id="jsnote" rows="2" placeholder="Remove and haul away the old unit, install new, test and clean up"></textarea></div>
+      <p class="hint">Saved to your Services, so you can pick it next time. Add its tasks and materials any time under Directory, Services.</p></div>
+    <div class="cp-once">
+      <div class="f"><label for="jsonce">What’s the job <b>*</b></label><input id="jsonce" maxlength="120" value="${esc(one ? one.name || '' : '')}" placeholder="Like: Clean the filter behind a showerhead" autocomplete="off"></div>
+      <div class="two"><div class="f"><label for="jsoprice">Price, $</label><input id="jsoprice" type="number" inputmode="decimal" min="0" step="any" value="${esc(one ? one.price || '' : '')}" placeholder="Optional"></div><div class="f"><label for="jsohrs">Time, hours</label><input id="jsohrs" type="number" inputmode="decimal" min="0" step="any" value="${esc(one ? one.hrs || '' : '')}" placeholder="Optional"></div></div>
+      <p class="hint">For this job only. It is not saved as a service. A price here goes on the invoice.</p></div>
+    <input type="hidden" id="jt" value="${esc(f ? f.id : '')}" data-was="${esc(ex ? j.svcId || '' : '')}"></div>`;
+}
+const jsCard = f => `<b>${esc(f.name)}</b><span>${[num(f.price) ? usd(f.price) : 'No price set', num(f.hrs) ? num(f.hrs) + ' h' : '', (f.tasks || []).length ? plural(f.tasks.length, 'task') : ''].filter(Boolean).join(' · ')}</span>${f.note ? `<span>${esc(f.note)}</span>` : ''}`;
+/* The saved services, best name matches first. An empty box lists them all. */
+function jsResults(q) {
+  const t = String(q || '').trim().toLowerCase(), words = t.split(/\s+/).filter(Boolean);
+  const list = sortedFlat().filter(f => words.every(w => [f.name, f.note].join(' ').toLowerCase().includes(w)))
+    .sort((a, b) => (t && String(a.name).toLowerCase().startsWith(t) ? 0 : 1) - (t && String(b.name).toLowerCase().startsWith(t) ? 0 : 1));
+  return list.length ? list.map(f => `<button type="button" data-act="jsres" data-id="${esc(f.id)}"><b>${esc(f.name)}</b><small>${esc([num(f.price) ? usd(f.price) : '', num(f.hrs) ? num(f.hrs) + ' h' : ''].filter(Boolean).join(' · ') || 'No price set')}</small></button>`).join('')
+    : `<p class="hint">No service matches. <button type="button" class="link" data-act="jsmode" data-v="new">Add a New Service</button> or <button type="button" class="link" data-act="jsmode" data-v="once">make it One-Time</button></p>`;
 }
 /* Customer on a job: pick an existing customer from the list, or add a new one right here. */
 function jobCustHTML(j, ex, pre) {
@@ -2109,21 +2146,37 @@ function moveCatRefs(oldCat, newCat, oldType, newType) {
   S.items.forEach(i => { if (i.cat !== oldCat || (oldType != null && i.sub !== oldType)) return; if (oldType == null) i.cat = newCat; else i.sub = newType; put('items', i); });
   (S.cfg.myItems || []).forEach(m => { if (m.cat !== oldCat || (oldType != null && m.sub !== oldType)) return; if (oldType == null) m.cat = newCat; else m.sub = newType; });
 }
+let CATQ = '';
+/* The category list, or only the categories whose name or one of whose types matches the search. */
+function catListHTML(q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = c => !words.length || words.every(w => [c[1], ...c[2].map(t => t[0])].join(' ').toLowerCase().includes(w));
+  const out = Object.entries(KINDS).map(([k, label]) => { const list = CATALOG.filter(c => catKind(c) === k && hit(c)); return list.length ? `<h3 class="subh">${esc(label === 'Material' ? 'Materials' : label === 'Safety gear' ? 'Safety gear' : label + 's')}</h3><div>${list.map(c => { const n = catCounts(c[1]), types = words.length ? c[2].map(t => t[0]).filter(t => words.some(w => t.toLowerCase().includes(w))) : [];
+    return `<button class="pbcard" data-act="catedit" data-c="${esc(c[1])}"><span class="grow"><span class="t">${esc(c[1])}</span>${types.length ? `<span class="s">Types: ${esc(types.slice(0, 4).join(', '))}</span>` : ''}</span><span class="n">${plural(c[2].length, 'type')}<br>${plural(n.book, 'item')}</span></button>`; }).join('')}</div>` : ''; }).join('');
+  return out || `<div class="empty">No category or type matches “${esc(q)}”.</div>`;
+}
 function catListSheet() {
   if (!isOwner()) return;
+  CATQ = '';
   openSheet(() => {
     const e = catEdits(), hidden = CATALOG0.filter(c => e.hide.includes('c:' + c[1]));
-    const group = k => CATALOG.filter(c => catKind(c) === k);
-    return sheetHead('Categories and Types') + `<div class="sb">
-      <p class="hint">These are the Category and Type menus used for stock and the price book. Tap one to rename it, add types, or hide it. Changes show up for everyone.</p>
-      <div class="box"><h3>Add a Category</h3>
-        <div class="f"><label for="ncname">Name</label><input id="ncname" data-keep placeholder="Like: Gas piping" autocomplete="off"></div>
-        <div class="two"><div class="f"><label for="nckind">Kind</label><select id="nckind" data-keep>${options(Object.entries(KINDS), 'material')}</select></div><div class="f"><label for="nctype">First type</label><input id="nctype" data-keep placeholder="Like: Black iron" autocomplete="off"></div></div>
-        <div class="acts"><button class="btn p" data-act="catadd">${ICON.plus}Add Category</button></div></div>
-      ${Object.entries(KINDS).map(([k, label]) => { const list = group(k); return list.length ? `<h3 class="subh">${esc(label === 'Material' ? 'Materials' : label === 'Safety gear' ? 'Safety gear' : label + 's')}</h3><div class="list">${list.map(c => { const n = catCounts(c[1]); return `<button class="row" data-act="catedit" data-c="${esc(c[1])}"><span class="grow"><span class="t">${esc(c[1])}</span><span class="s">${plural(c[2].length, 'type')} · ${plural(n.book, 'price book item')}${n.items ? ' · ' + n.items + ' in stock' : ''}</span></span><span class="chev" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''; }).join('')}
+    return sheetHead('Categories', true) + `<div class="sb">
+      <div class="listtop"><div class="search">${ICON.search}<input id="catq" data-keep type="search" placeholder="Search, like valves" autocomplete="off" aria-label="Search categories and types" value="${esc(CATQ)}"></div>
+      <button class="btn p" data-act="catnew">${ICON.plus}New Category</button></div>
+      <p class="hint">${CATALOG.length} ${CATALOG.length === 1 ? 'category' : 'categories'}. These are the Category and Type menus used for stock and the price book. Tap one to rename it, add types, or hide it. Changes show up for everyone.</p>
+      <div id="catres">${catListHTML(CATQ)}</div>
       ${hidden.length ? `<details class="more"><summary>Hidden (${hidden.length})</summary><div class="list">${hidden.map(c => `<div class="row"><span class="grow"><span class="t">${esc(e.ren[c[1]] || c[1])}</span></span><button class="btn sm" data-act="catunhide" data-o="${esc(c[1])}">Show Again</button></div>`).join('')}</div></details>` : ''}
     </div>`;
   }, { live: true, tag: 'cats' });
+}
+function catNewForm() {
+  if (!isOwner()) return;
+  openSheet(() => sheetHead('New Category') + `<form class="sb" id="catform">
+    <div class="f"><label for="ncname">Name <b>*</b></label><input id="ncname" required placeholder="Like: Gas piping" autocomplete="off"></div>
+    <div class="two"><div class="f"><label for="nckind">Kind</label><select id="nckind">${options(Object.entries(KINDS), 'material')}</select></div><div class="f"><label for="nctype">First type</label><input id="nctype" placeholder="Like: Black iron" autocomplete="off"></div></div>
+    <p class="hint">Add more types after it is saved. Tap the category in the list.</p>
+    <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Add Category</button></div>
+  </form>`, { form: true });
 }
 function catEditSheet(name) {
   if (!isOwner()) return;
@@ -2149,12 +2202,14 @@ function catEditSheet(name) {
 const CATED = { cur: '' };
 const CAT_ACTS = ({
   catlist: () => catListSheet(),
+  catnew: () => catNewForm(),
   catedit: el => catEditSheet(el.dataset.c),
   catadd: () => {
     const name = $('#ncname').value.trim(), kind = $('#nckind').value, type = $('#nctype').value.trim() || 'General';
     if (!name) { $('#ncname').focus(); return; }
     if (CATALOG.some(c => c[1].toLowerCase() === name.toLowerCase())) { toast('There is already a category with that name.'); return; }
     const e = catEdits(); e.add = [...e.add, { name, kind }]; e.addT = [...e.addT, { cat: name, name: type }];
+    if ($('#catform')) back();
     saveCatEdits(e, `${name} added.`);
   },
   catrename: () => {
@@ -2320,8 +2375,9 @@ function pbRead() {
 }
 function pbDone(msg) { PB_SIG = ''; putCfg(); applyPriceBook(); back(); refreshSheet(); toast(msg); }
 function priceBook() {
-  openSheet(() => sheetHead('Price Book') + `<div class="sb"><div class="tools even" style="margin:0"><button class="btn p" data-act="pbnew">${ICON.plus}New Item</button><button class="btn" data-act="catlist" data-onlyowner>Categories</button></div>
-    <div class="search" style="margin:0">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div><p class="hint pbhint">${FLAT.length} items. These prices fill in when you add an item to a job, invoice or service. Tap one to set your own price.</p><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
+  openSheet(() => sheetHead('Price Book', true) + `<div class="sb">
+    <div class="listtop"><div class="search">${ICON.search}<input id="pbq" data-keep type="search" placeholder="Search, like sanitary tee" autocomplete="off" aria-label="Search the price book" value="${esc(PBQ)}"></div>
+    <button class="btn p" data-act="pbnew">${ICON.plus}New Item</button></div><p class="hint pbhint">${FLAT.length} items. These prices fill in when you add an item to a job, invoice or service. Tap one to set your own price.</p><div id="pblist">${priceBookList(PBQ)}</div></div>`, { live: true });
 }
 function shoppingSheet() {
   openSheet(() => { const need = toBuy(); return sheetHead('Shopping list') + `<div class="sb">
@@ -2913,9 +2969,10 @@ function findResults() {
     return `<div class="box findg"><h3>${label} <span class="hint">${list.length}</span></h3><div class="list">${(all ? list : list.slice(0, FIND_MAX)).map(row).join('')}</div>${all ? '' : `<p class="hint"><button class="link" data-act="findall" data-k="${k}">Show All ${list.length}</button></p>`}</div>`;
   }).join('');
 }
-const findSheet = () => sheetHead('Search') + `<div class="sb">
-  <div class="search" style="margin:0">${ICON.search}<input id="findq" data-keep type="search" enterkeyhint="search" placeholder="${isStaff() ? 'Name, phone, address, invoice #' : 'Job, address or part'}" value="${esc(FINDQ)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search the whole app"></div>
-  <div id="findres">${findResults()}</div></div>`;
+const findSheet = () => `<div class="sb findpage"><h2 class="vh">Search</h2>
+  <div id="findres" class="findres">${findResults()}</div>
+  <div class="findbar"><div class="search">${ICON.search}<input id="findq" data-keep type="search" enterkeyhint="search" placeholder="${isStaff() ? 'Name, phone, street, invoice' : 'Job, street or part'}" value="${esc(FINDQ)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Search the whole app"></div>
+  <button type="button" class="findx" data-act="close" aria-label="Close search">${ICON.close}</button></div></div>`;
 /* Focus in the same tap that opened the sheet, so the iPhone keyboard comes up without a second tap. */
 function openFind() { FINDQ = ''; FIND_ALL = {}; openSheet(findSheet, { live: true, tag: 'find' }); const i = $('#findq'); if (i) i.focus({ preventScroll: true }); }
 
@@ -5126,7 +5183,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-11', ['Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search opens at the top of the screen, so the box shows above the keyboard right away', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
+  ['2026-12-11', ['Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search is its own page, like Safari. The box sits right above the keyboard so you see what you type, results fill the page as you type, the Search key puts the keyboard away, and the X beside the box closes it. Tapping a result leaves Search and opens it', 'New Job: the Service box works like the Customer box. Existing searches your services, New Service adds one right there, and One-Time is a quick task for this job only, like cleaning a showerhead filter, that is not saved as a service. Its price goes on the invoice', 'Price Book and Categories look the same: search at the top, then New Item or New Category, and a back arrow to Inventory. The Price Book no longer has its own Categories tab', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
   ['2026-12-08', ['New completion report: invoice-style header, checked-off tasks, materials only when itemized on the invoice, After photos 3 to a page', 'Completion report asks before checking off unfinished tasks', 'Job photos delete themselves 3 days after the report is sent (14 days after completion if never sent)', 'Shopping Cart: Send to a Store makes a Material Request PDF to email or text a supply house; stores can save an order email and account number', 'Google review request on completion reports and paid receipts (add the link in Settings, Business Info)', 'Red Offline warning when the phone loses service; changes wait and save when it is back', 'Settings, Data Usage: storage estimate for the last 1, 3, 6 and 12 months', 'Old cart history (90 days) and finished tasks (6 months) clear automatically', 'Android setup notes for Home Screen and notifications', 'Cleaner Price Book: items grouped in cards, price shown as from $X per unit, smarter search', 'Invoices and estimates show the service, job address, scheduled date and completed date', 'One-Tap PDF: Email and Text attach the PDF on iPhone, for invoices, estimates, receipts and completion reports', 'Completion reports have a Share page too', 'Share page: Email, Text and More (plus Download on computers)', 'Sent PDF copies are deleted from online storage after a day', 'Monthly backup reminder for the Admin, and a Backup page in Settings', 'Income: Year to Date with a projection; weeks and months labeled by date', 'Invoices: QuickBooks Export replaces Taxes and Books and Reports; tax tools removed', 'Time Cards: payroll first, with Payroll and Time Entries downloads', 'Customer numbers (C-1001) on each customer and in the exports', 'Text opens Messages to the customer with the amount due and ways to pay', 'Email opens Mail with To and Subject filled in; One-Tap Invoice Email attaches the PDF', 'App Version page with Update App, and pull down to refresh', 'Desktop side panel with every section, including Shopping Cart and Settings', 'Number boxes take any value, like 0.917', 'Computers start in Detailed view, phones in Simple', 'Free quote requests from the website come straight into Jobs', 'Crew see only Inventory; jobs still show service, customer, address and invoice number', 'Shopping cart search and Add Item', 'Payroll day and week-old invoice reminders', 'Detailed Home: this month, the week ahead and top customers', 'Urgent tag on jobs; Scheduled needs a job date', 'Job statuses: New Request, Scheduled, Completed, Cancelled']],
@@ -5206,11 +5263,17 @@ async function updateApp() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') soon(); });
   if (window.visualViewport) visualViewport.addEventListener('resize', soon);
 })();
+document.addEventListener('focusin', e => { if (e.target && e.target.id === 'jsq' && !e.target.value.trim()) { const r = $('#jsres'); if (r) r.innerHTML = jsResults(''); } });
 /* How much of the screen is showing right now. On a phone this shrinks while the keyboard is up, and Search keeps its results inside it. */
 (function seenHeight() {
   const vv = window.visualViewport; if (!vv) return;
-  const set = () => document.documentElement.style.setProperty('--vvh', Math.round(vv.height) + 'px');
-  set(); vv.addEventListener('resize', set);
+  const root = document.documentElement, tall = {};
+  const set = () => {
+    const k = innerWidth > innerHeight ? 'w' : 'h'; tall[k] = Math.max(tall[k] || 0, vv.height);
+    root.style.setProperty('--vvh', Math.round(vv.height) + 'px'); root.style.setProperty('--vvt', Math.round(vv.offsetTop) + 'px');
+    root.classList.toggle('kbup', tall[k] - vv.height > 120);
+  };
+  set(); vv.addEventListener('resize', set); vv.addEventListener('scroll', set);
 })();
 const setRow = (act, icon, title, sub) => `<button class="row setrow" data-act="${act}"><span class="grow"><span class="t">${title}</span><span class="s">${sub}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
 function settings() {
@@ -5803,6 +5866,16 @@ const A = {
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   jcres: el => { const h = $('#jcsel'); if (!h) return; h.value = el.dataset.id; C.jcpick(h); $('#jcq').value = ''; $('#jcres').innerHTML = ''; $('#jcold').classList.add('picked'); },
   reqcust: el => { const j = jobById(el.dataset.id); if (!j || !j.customer) return; linkCustomer(j, ''); const c = S.customers.find(x => x.id === j.customerId); if (c && !c.email && j.email) { c.email = j.email; put('customers', c); } put('jobs', j); refreshSheet(); toast(`${j.customer} saved to Customers.`); },
+  jsres: el => { const h = $('#jt'); if (!h) return; h.value = el.dataset.id; const f = S.flat.find(x => x.id === el.dataset.id); $('#jscard').innerHTML = f ? jsCard(f) : ''; $('#jsq').value = ''; $('#jsres').innerHTML = ''; $('#jsold').classList.add('picked'); C.formtemplate(h); },
+  jschange: () => { const h = $('#jt'); if (!h) return; h.value = ''; $('#jscard').innerHTML = ''; $('#jsold').classList.remove('picked'); $('#jsq').focus(); $('#jsres').innerHTML = jsResults(''); },
+  jsmode: el => {
+    const b = $('#jsbox'); if (!b) return; const v = el.dataset.v, q = $('#jsq') ? $('#jsq').value.trim() : '';
+    b.dataset.mode = v; $$('.viewseg [data-act=jsmode]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v));
+    if ($('#jsres')) $('#jsres').innerHTML = '';
+    if (v === 'new') { if (q && !$('#jsname').value.trim()) $('#jsname').value = q; $('#jsname').focus(); }
+    else if (v === 'once') { if (q && !$('#jsonce').value.trim()) $('#jsonce').value = q; $('#jsonce').focus(); }
+    if (v !== 'old' && $('#jsq')) $('#jsq').value = '';
+  },
   jcchange: () => { const h = $('#jcsel'); if (!h) return; h.value = ''; C.jcpick(h); $('#jcold').classList.remove('picked'); $('#jcq').focus(); },
   jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('.viewseg [data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === el.dataset.v)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') { $('#jcold') && $('#jcold').classList.remove('picked'); const q = $('#jcq'); if (q && q.value.trim() && !$('#jcust').value.trim()) $('#jcust').value = q.value.trim(); if (q) q.value = ''; $('#jcres') && ($('#jcres').innerHTML = ''); $('#jcust').focus(); } },
   cartview: el => { CART.view = ['got', 'stores'].includes(el.dataset.v) ? el.dataset.v : 'need'; refreshSheet(); },
@@ -6013,18 +6086,35 @@ const F = {
   },
   jobform: f => {
     const ex = jobById(f.dataset.id), j = ex || { id: f.dataset.id, ts: Date.now(), tasks: [], mats: [] }, hadStart = ex ? ex.start : '';
+    const sm = $('#jsbox') ? $('#jsbox').dataset.mode : '', once = sm === 'once' ? { name: $('#jsonce').value.trim().slice(0, 120), price: r2($('#jsoprice').value) || '', hrs: num($('#jsohrs').value) || '' } : null;
+    if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
+    if ($('#jstat').value === 'scheduled' && !$('#jstart').value && $('#jstat').dataset.touched) { toast('Add a start date to schedule this job.'); $('#jstart').focus(); return; }
+    if (sm === 'once' && !once.name) { toast('Say what the one-time job is, or pick a service.'); $('#jsonce').focus(); return; }
+    if (sm === 'new') {
+      const nm = $('#jsname').value.trim(); if (!nm) { toast('Name the new service, or pick an existing one.'); $('#jsname').focus(); return; }
+      if (S.flat.some(x => nameKey(x.name) === nameKey(nm))) { toast('There’s already a service with that name. Pick it under Existing.'); $('#jsname').focus(); return; }
+      const nf = { id: uid(), ts: Date.now(), name: nm, price: r2($('#jsprice').value), hrs: num($('#jshrs').value) || '', note: $('#jsnote').value.trim(), tasks: [], mats: [] };
+      put('flat', nf); $('#jt').value = nf.id;
+    }
+    if (sm === 'once') $('#jt').value = $('#jt').dataset.was || '';
     const svc = $('#jt') && $('#jt').value !== ($('#jt').dataset.was || '') && S.flat.find(x => x.id === $('#jt').value), cust = $('#jcust').value.trim();
-    const title = (svc && $('#jtitle').dataset.auto ? svc.name : $('#jtitle').value.trim()) || (svc ? svc.name : ex ? ex.title : cust ? `Service call, ${cust}` : 'Service call');
+    const autoT = !$('#jtitle').value.trim() || $('#jtitle').dataset.auto;
+    const title = (once && autoT ? once.name : '') || (svc && $('#jtitle').dataset.auto ? svc.name : $('#jtitle').value.trim()) || (svc ? svc.name : ex ? ex.title : cust ? `Service call, ${cust}` : 'Service call');
     let start = $('#jstart').value, end = $('#jend').value; if (start && end && end < start) end = start;
-    if (start && !end) end = plusHrs(start, (svc && num(svc.hrs)) || 2);
-    if ($('#jstat').value === 'scheduled' && !start && $('#jstat').dataset.touched) { toast('Add a start date to schedule this job.'); $('#jstart').focus(); return; }
+    if (start && !end) end = plusHrs(start, (svc && num(svc.hrs)) || (once && num(once.hrs)) || 2);
     Object.assign(j, { title, customer: $('#jcust').value.trim(), phone: $('#jphone').value.trim(), address: $('#jaddr').value.trim(), desc: $('#jdesc').value.trim(), status: $('#jstat').value, urgent: $('#jurgent').checked, loc: $('#jloc').value, start, end, crew: $$('[data-crew]', f).length ? $$('[data-crew][aria-pressed=true]', f).map(b => b.dataset.crew) : (j.crew || []) });
     if (!ex && $('#jt') && $('#jt').value) applyTemplate(j, $('#jt').value);
     if (ex && $('#jt') && $('#jt').value && $('#jt').value !== ($('#jt').dataset.was || '')) swapService(j, $('#jt').value);
+    /* One-time: the description goes on this job as its task, and a price goes on its invoice. Nothing is saved as a service. */
+    if (once) {
+      const was = j.once; j.once = once;
+      if (!was) { if (ex) { j.tasks = (j.tasks || []).filter(t => t.done); j.mats = (j.mats || []).filter(m => m.used); } delete j.svcId; }
+      const t = (j.tasks || []).find(x => !x.done && was && x.name === was.name);
+      if (t) Object.assign(t, { name: once.name, hrs: num(once.hrs) || t.hrs }); else if (!(j.tasks || []).some(x => x.name === once.name)) j.tasks = (j.tasks || []).concat({ id: uid(), name: once.name, diff: 'e', hrs: num(once.hrs) || 1, done: false });
+    } else if (j.once && j.svcId) delete j.once;
     if (!$('#jstat').dataset.touched && j.status === 'request' && start && start !== hadStart) j.status = 'scheduled';   // adding a date schedules a request, unless the status was picked
     if (!start && j.status === 'scheduled') j.status = 'request';   // no date, not scheduled (date cleared, status not picked)
     stampArrival(j);
-    if ($('#jcbox') && $('#jcbox').dataset.mode === 'old' && !$('#jcid').value && !ex) { toast('Choose a customer, or tap New Customer.'); $('#jcq').focus(); return; }
     linkCustomer(j, $('#jcid').value);
     if (!ex && $('#jplan') && isYm($('#jplan').value)) j.plan = $('#jplan').value;
     if ($('#jplanon')) { const pp = planOf(j.customerId && realCust(j.customerId)); if (!$('#jplanon').checked) delete j.plan; else if (!isYm(j.plan) && pp) j.plan = pp.next; }
@@ -6086,6 +6176,7 @@ const F = {
     { const rv = ($('#crev') || {}).value; if (rv != null) S.cfg.review = /^https:\/\/\S+$/.test(rv.trim()) ? rv.trim() : ''; }
     putCfg(); back(); refreshSheet(); render(); toast('Business info saved.');
   },
+  catform: () => A.catadd(),
   planform: f => {
     const c = isStaff() && realCust(f.dataset.id), next = $('#pnext').value; if (!c || !isYm(next)) return;
     const was = planOf(c);
@@ -6143,6 +6234,8 @@ document.addEventListener('input', e => {
   else if (el.id === 'jstat') el.dataset.touched = '1';
   else if (el.id === 'cartq') { CART.q = el.value; cartFilter(); }
   else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
+  else if (el.id === 'catq') { CATQ = el.value; const r = $('#catres'); if (r) r.innerHTML = catListHTML(el.value); }
+  else if (el.id === 'jsq') { const r = $('#jsres'); if (r) r.innerHTML = jsResults(el.value); }
   else if (el.id === 'invq') { invQuery = el.value; $('#invlist').innerHTML = invList(); }
   else if (el.id === 'svcq') { svcQuery = el.value; $('#svclist').innerHTML = svcList(); }
   else if (el.id === 'custq') { custQuery = el.value; $('#custlist').innerHTML = custList(); }
@@ -6176,6 +6269,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) OPEN[k] = e.target.open; }, true);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && STACK.length) back();
+  else if (e.key === 'Enter' && e.target.id === 'findq') { e.preventDefault(); e.target.blur(); }
   else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !STACK.length && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') && !e.target.isContentEditable && $('.top [data-act=find]') && $('.top [data-act=find]').offsetParent) { e.preventDefault(); openFind(); }
   else if (e.key === 'Enter' && ['svtname', 'svthrs', 'svmname', 'svmqty'].includes(e.target.id)) { e.preventDefault(); const b = $(`[data-act=${e.target.id.startsWith('svt') ? 'svcaddtask' : 'svcaddmat'}]`); if (b) b.click(); }
   else if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('q') && e.target.closest('#svcform')) { e.preventDefault(); e.target.blur(); }
