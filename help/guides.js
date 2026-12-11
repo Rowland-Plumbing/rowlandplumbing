@@ -107,7 +107,7 @@ window.RP_HELP = {
       t: 'Estimates and Invoices', s: 'Start either way, convert, options and terms',
       intro: 'You can start with an estimate and convert it to an invoice once the customer says yes, or skip the estimate and go straight to an invoice. Both are tied to a job.',
       steps: [
-        ['Start from the job', 'Open the job. Under <b>Estimate and Invoice</b>, tap <b>Create Estimate</b>, or <b>Invoice Without Estimate</b> to skip straight to billing. The bar shows where the job is: Estimate, Work, Invoice, Paid.', 'bill-start'],
+        ['Start from the job', 'Open the job. Under <b>Estimate and Invoice</b>, tap <b>Create Estimate</b>, or <b>Invoice Without Estimate</b> to skip straight to billing. Either one starts with the job’s service price, or its One-Time price, already filled in. The bar shows where the job is: Estimate, Work, Invoice, Paid.', 'bill-start'],
         ['Or from the Invoices list', 'Tap <b>Work</b>, then <b>Invoices</b>, then <b>New Estimate/Invoice</b>, and pick the job.', 'bill-from-work'],
         ['Labor', 'Pick the job. Hours fill in from the job’s tasks and the rate comes from Settings. Change either one for this estimate.', 'bill-labor'],
         ['Materials', '<b>Copy from Job</b> brings in the job’s materials with your prices. Add more from the Price Book. Change the quantity or price on any line.', 'bill-mats'],
