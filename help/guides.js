@@ -35,7 +35,7 @@ window.RP_HELP = {
         ['2. Create the job', 'Work, <b>New Job</b>. Pick the service, pick or add the customer, and set the date. Picking a service fills in the tasks, materials and price for you.', 'job-form-svc'],
         ['3. Send an estimate (optional)', 'In the job, under Estimate and Invoice, tap <b>Create Estimate</b>. Skip it for small jobs and tap <b>Invoice Without Estimate</b> later instead.', 'bill-start'],
         ['4. Customer approves', 'Open the estimate, tap <b>Approved</b>, then <b>Convert to Invoice</b>. The estimate becomes the invoice with the same lines.', 'bill-approve'],
-        ['5. Head out', 'On the job, <b>On My Way</b> works out your arrival time and texts it to the customer. They get the time only, never your location. <b>Directions</b> opens Maps.', 'job-contact'],
+        ['5. Head out', 'On the job, <b>On My Way</b> texts the customer the arrival time you pick. <b>Directions</b> opens Maps without texting anyone.', 'job-contact'],
         ['6. Arrive and do the work', 'Set the status to <b>In Progress</b> when you get there. The app stamps your arrival time. Check off tasks and mark materials used as you go.', 'job-status'],
         ['7. Finish and invoice', 'At the bottom of the job, tap <b>Complete and Invoice</b>. The job is marked Completed and the invoice opens ready to send.', 'bill-complete'],
         ['8. Share it', 'In Share with the Customer, tap <b>Invoice</b> to email the PDF or text a short note with a link to see it and pay, or <b>Customer Portal</b> to send one live link.', 'pay-share'],
@@ -67,7 +67,7 @@ window.RP_HELP = {
         ['Address and date', 'The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
         ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived. Picking Scheduled on a job with no date asks for the date first, with today filled in.', 'job-status'],
         ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> and Directions.', 'job-contact'],
-        ['On My Way', 'The app works out your drive time from where you are and fills in the arrival time. You can pick 15, 30, 45 minutes or an hour instead. <b>Text Customer, Then Directions</b> opens the message ready to send, and Maps opens when you come back. The customer gets the time only. Your location is never shared, and the Customer Portal shows the same arrival time.', 'job-omw'],
+        ['On My Way', 'Pick about how long until you get there, from 5 minutes to an hour. <b>Text Customer, Then Directions</b> opens the message ready to send, and Maps opens when you come back. The app doesn’t use your location. The Customer Portal shows the same arrival time. To just drive there without a text, tap <b>Directions</b> on the job instead.', 'job-omw'],
         ['Website requests', 'Requests from your website land on Home under <b>New Requests</b> and send you a notification. Open one, call the customer, then set a date to make it Scheduled.', 'job-requests']
       ],
       tips: ['A job with a date shows on the Calendar and in Today’s Jobs on Home.', 'Cancelled jobs stay on record. Change the status back any time.'],

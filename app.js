@@ -868,7 +868,7 @@ function nextCard(j) {
   const id = esc(j.id), tel = telHref(j.phone), isToday = dayOf(j.start) === today();
   return `<section class="next card"><div class="nh"><span class="pill ${isToday ? 'scheduled' : 'open'}">${isToday ? 'Next up today' : 'Next job'}</span><span class="hint">${esc(fmtTime(j.start) || 'Any time')} · ${esc(shortDay(j.start))}</span></div>
     <button class="nt" data-act="job" data-id="${id}"><b>${esc(j.title)}</b><span class="cust">${esc(j.customer || 'No customer')}</span>${j.address ? `<span>${esc(j.address)}</span>` : ''}</button>
-    <div class="nbtns">${j.address ? tel ? `<button class="btn big" data-act="omw" data-id="${id}">Directions</button>` : `<a class="btn big" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
+    <div class="nbtns">${j.address ? `<a class="btn big" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : `<button class="btn big" data-act="job" data-id="${id}">Open Job</button>`}${tel ? `<button class="btn big" data-act="omw" data-id="${id}">On My Way</button>` : ''}<button class="btn big ok" data-act="completeinv" data-id="${id}">${isStaff() ? 'Complete and Invoice' : 'Mark Job Complete'}</button></div></section>`;
 }
 
 function bizCard() {
@@ -1159,6 +1159,13 @@ function refreshSheet() {
 }
 /* Work started inside a job stays inside it: saving a form there goes back one step, not out to another tab. */
 const inJob = () => STACK.length > 1 && STACK.slice(0, -1).some(x => x.tag === 'job');
+/* Inside a job you stay in the job: the × (or a tap outside) on any page opened from the job, like On My Way,
+   Share, the Customer Portal or a report, comes back to the job. Only the job's own × or Save and Close leaves it. */
+function closeTop() {
+  const i = STACK.slice(0, -1).map(x => x.tag).lastIndexOf('job');
+  if (i >= 0) { STACK.length = i + 2; return back(); }
+  closeSheet();
+}
 function back() {
   STACK.pop(); REV++;
   const top = STACK[STACK.length - 1];
@@ -1492,7 +1499,7 @@ function jobSheet(id) {
     <div class="acts"><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" style="width:auto;flex:1 1 150px" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select><button class="btn" data-act="editjob" data-id="${esc(id)}">Edit</button></div>
     <div class="box">
       <div>${cid && isStaff() ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}<div class="hint">${esc([fmtPhone(j.phone) || j.phone, j.address || (j.zip ? 'ZIP ' + j.zip : '')].filter(Boolean).join(' · '))}${milesTag(j)}</div></div>
-      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On My Way</button>` : ''}${j.address ? tel ? `<button class="btn sm" data-act="omw" data-id="${esc(id)}">Directions</button>` : `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
+      ${tel || j.address ? `<div class="acts grid4">${tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a><button class="btn sm" data-act="omw" data-id="${esc(id)}">On My Way</button>` : ''}${j.address ? `<a class="btn sm" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions</a>` : ''}</div>` : ''}
       <div><b>${esc(jobSpan(j))}</b>${j.arrivedAt ? `<div class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress</div>` : ''}${j.status === 'done' && j.doneOn ? `<div class="hint">Completed ${esc(fmtDay(j.doneOn))}</div>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
       ${j.desc && j.source !== 'web' ? `<p>${esc(j.desc)}</p>` : ''}
@@ -4654,57 +4661,31 @@ function vCalendar() {
 const shortLong = s => { const d = parseDate(s); return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; };
 
 /* ================= on my way ================= */
-const OMW = { who: '', id: '', mins: 0, gps: false, busy: false, why: '', go: '', goAt: 0 };
+/* The arrival time is picked from one menu, 5 minutes to an hour. It's an estimate from the person driving:
+   the app never asks for the phone's location and uses no map service. Directions hands off to the phone's own Maps. */
+const OMW = { who: '', id: '', mins: 30, go: '', goAt: 0 };
+const OMW_STEPS = Array.from({ length: 12 }, (_, i) => (i + 1) * 5);
 const omwArrive = mins => { const d = new Date(Date.now() + mins * 60000); d.setMinutes(Math.round(d.getMinutes() / 5) * 5, 0, 0); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
-/* Drive time from where the phone is to the job, so the text and the customer's page can give an arrival time.
-   The customer only ever gets the time, never where the truck is. The phone's location is rounded to about a city block,
-   sent once to OpenStreetMap's free road-routing service, and not stored anywhere. If routing can't be reached, distance is used. */
-const OMW_ROUTERS = ['https://routing.openstreetmap.de/routed-car', 'https://router.project-osrm.org'];
-function omwEta(id) {
-  const j = jobById(id); if (!j || !j.address || !navigator.geolocation || window.RP_NO_GEO) return;
-  OMW.busy = true; OMW.why = '';
-  const fail = why => { if (OMW.id === id && OMW.busy) { OMW.busy = false; OMW.why = why || ''; refreshSheet(); } };
-  navigator.geolocation.getCurrentPosition(async pos => {
-    try {
-      let to = geoLook(j.address); for (let i = 0; i < 12 && to === undefined; i++) { await new Promise(r => setTimeout(r, 500)); to = geoLook(j.address); }
-      if (!Array.isArray(to)) return fail('addr');
-      const la = Math.round(pos.coords.latitude * 1000) / 1000, lo = Math.round(pos.coords.longitude * 1000) / 1000; let secs = 0;
-      for (const base of OMW_ROUTERS) {
-        if (secs || OMW.id !== id || !OMW.busy) break;
-        try {
-          const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 4000);
-          const res = await fetch(`${base}/route/v1/driving/${lo},${la};${to[1]},${to[0]}?overview=false`, { signal: ac.signal }); clearTimeout(tm);
-          if (res.ok) { const d = await res.json(); secs = num(d && d.routes && d.routes[0] && d.routes[0].duration); }
-        } catch (e) { /* try the next one, then fall back to distance */ }
-      }
-      if (!secs) { const R = 3958.8, r = x => x * Math.PI / 180, a = Math.sin(r(to[0] - la) / 2) ** 2 + Math.cos(r(la)) * Math.cos(r(to[0])) * Math.sin(r(to[1] - lo) / 2) ** 2; secs = 2 * R * Math.asin(Math.sqrt(a)) * 1.3 / 30 * 3600; }
-      if (OMW.id !== id || !OMW.busy) return;   // closed, or a time was picked by hand while this was working
-      OMW.mins = Math.min(180, Math.max(5, Math.ceil((secs / 60 + 2) / 5) * 5)); OMW.gps = true; OMW.busy = false; refreshSheet();
-    } catch (e) { fail(''); }
-  }, err => fail(err && err.code === 1 ? 'denied' : 'nofix'), { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
-}
 function omwMsg(j) {
   const first = (j.customer || '').trim().split(/\s+/)[0], n = OMW.mins || 30;
   return `Hi${first ? ' ' + first : ''}, this is ${OMW.who || 'your plumber'} with ${S.cfg.company}. I’m on my way${j.title ? ' for your appointment (' + j.title + ')' : ''} and should arrive around ${omwArrive(n)}, in about ${n === 60 ? 'an hour' : n + ' minutes'}.${portalLine(j)}`;
 }
 function omwSheet(id) {
-  const j0 = jobById(id); Object.assign(OMW, { who: (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '', id, mins: 0, gps: false, busy: false, why: '' });
+  const j0 = jobById(id); Object.assign(OMW, { who: (j0 && (j0.crew || [])[0]) || (S.cfg.owner || '').split(/\s+/)[0] || '', id, mins: 30 });
   openSheet(() => {
     const j = jobById(id); if (!j) return gone('Job');
     const tel = telHref(j.phone), names = [...new Set([...(j.crew || []), ...crewNames()])], n = OMW.mins || 30;
     return sheetHead('On My Way') + `<div class="sb">
       ${names.length > 1 ? `<div class="f"><label for="omwwho">Who’s heading over</label><select id="omwwho" data-change="omwwho">${options(names.map(x => [x, x]), OMW.who)}</select></div>` : ''}
       <div class="box"><h3>Arrival</h3>
-        <p>${OMW.busy ? 'Checking how far away you are…' : OMW.gps ? `<b>About ${n === 60 ? 'an hour' : n + ' min'} away.</b> Arriving around ${esc(omwArrive(n))}, from your phone’s location.` : `<b>Arriving around ${esc(omwArrive(n))}.</b> ${!j.address ? 'Pick a time.' : OMW.why === 'denied' ? 'Location is turned off for this app, so pick a time. To turn it on: iPhone Settings, Privacy and Security, Location Services, Safari Websites, While Using.' : OMW.why === 'addr' ? 'Couldn’t find this address on the map, so pick a time.' : OMW.why === 'nofix' ? 'Couldn’t get your location just now, so pick a time.' : 'Pick a time, or use your location for the drive time.'}`}</p>
-        ${j.address && !OMW.busy && !OMW.gps && navigator.geolocation && OMW.why !== 'denied' ? `<p><button type="button" class="link" data-act="omwlocate" data-id="${esc(id)}">Use My Location</button></p>` : ''}
-        <p class="hint">The customer gets the arrival time only. Your location is never shared with them.</p>
-        <div class="acts">${[15, 30, 45, 60].map(m => `<button type="button" class="chip" data-act="omwpick" data-n="${m}" aria-pressed="${n === m}">${m === 60 ? '1 hour' : m + ' min'}</button>`).join('')}</div></div>
+        <div class="f"><label for="omwmins">Time to Get There</label><select id="omwmins" data-change="omwmins">${options(OMW_STEPS.map(m => [m, m === 60 ? '1 hour' : m + ' minutes']), n)}</select></div>
+        <p><b>Arriving around ${esc(omwArrive(n))}.</b></p>
+        <p class="hint">Just an estimate. The app doesn’t use your location, and the customer gets the arrival time only.</p></div>
       ${tel ? `<div class="box"><h3>Text to ${esc(j.customer || 'the customer')}</h3><p>${esc(omwMsg(j))}</p></div>
       <button type="button" class="btn p big wide" data-act="omwgo" data-id="${esc(id)}">${j.address ? 'Text Customer, Then Directions' : 'Text Customer'}</button>
       <p class="hint">Messages opens with the text filled in. Tap Send${j.address ? ', come back here, and directions open on their own' : ''}.</p>` : ''}
       ${j.address ? `<a class="btn big wide" href="${esc(dirHref(j.address))}" target="_blank" rel="noopener">Directions Only</a>` : ''}</div>`;
   }, { live: true });
-  omwEta(id);
 }
 /* After the text is sent and the person comes back to the app, open directions to the job. */
 document.addEventListener('visibilitychange', () => {
@@ -5322,7 +5303,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-12', ['Job status: picking Scheduled on a job with no date asks for the date in a small box, filled in with today. In the job form, picking Scheduled fills in today, and adding a date to a request sets it to Scheduled', 'Shopping cart: it now opens as a full page that stays the same height on Cart, Bought and In Store, with a back arrow at the top left', 'Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left in one go to delete it; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
+  ['2026-12-12', ['Jobs: whatever you do inside a job, you come back to the job afterward. The × on On My Way, Share, the Customer Portal, reports and the other pages opened from a job goes back to the job. Only the job’s own × or Save and Close leaves it', 'On My Way: one menu for the arrival time, 5 minutes to an hour in 5-minute steps. The app no longer asks for your location or uses a map service. On a job and on Home, Directions now opens Maps right away without texting the customer; On My Way is the one that texts', 'Job status: picking Scheduled on a job with no date asks for the date in a small box, filled in with today. In the job form, picking Scheduled fills in today, and adding a date to a request sets it to Scheduled', 'Shopping cart: it now opens as a full page that stays the same height on Cart, Bought and In Store, with a back arrow at the top left', 'Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left in one go to delete it; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
   ['2026-12-11', ['A new estimate or invoice on a job starts with the job’s price filled in: its service price, or the One-Time price', 'Search is solid all the way down, so the screen behind no longer shows through around the keyboard', 'Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search is its own page, like Safari. The box sits right above the keyboard so you see what you type, results fill the page as you type, the Search key puts the keyboard away, and the X beside the box closes it. Tapping a result leaves Search and opens it', 'New Job: the Service box works like the Customer box. Existing searches your services, New Service adds one right there, and One-Time is a quick task for this job only, like cleaning a showerhead filter, that is not saved as a service. Its price goes on the invoice', 'Price Book and Categories look the same: search at the top, then New Item or New Category, and a back arrow to Inventory. The Price Book no longer has its own Categories tab', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
@@ -5710,7 +5691,7 @@ const A = {
   setbiz: () => isOwner() && setBiz(), setinv: () => isOwner() && setInv(), setteam: () => isOwner() && setTeam(), setdata: () => isOwner() && setData(),
   themepick: el => { try { localStorage.setItem('rp-theme', el.dataset.v); } catch (e) { /* ok */ } applyTheme(); refreshSheet(); },
   pwreset: async () => { if (!SB.client || !SB.session) return; const { error } = await SB.client.auth.resetPasswordForEmail(SB.session.user.email, { redirectTo: location.origin + location.pathname }); toast(error ? 'Couldn’t send the email: ' + error.message : 'Check your email for the password link.'); }, pricebook: () => isStaff() && priceBook(), sharebiz: shareBiz, shopping: cartSheet, lowlist: () => restockSheet('all'), restocklist: el => restockSheet(el.dataset.id),
-  close: closeSheet, back,
+  close: closeTop, back,
   showmore: el => showMore(el),
   find: () => openFind(), findall: el => { FIND_ALL[el.dataset.k] = true; const r = $('#findres'); if (r) r.innerHTML = findResults(); },
   customers: () => { if (!isStaff()) return; UI.dir = 'customers'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); }, cust: el => isStaff() && openCust(el.dataset.id), newcust: () => isStaff() && custForm(), editcust: el => custForm(el.dataset.id),
@@ -5820,8 +5801,6 @@ const A = {
   omw: el => omwSheet(el.dataset.id),
   tomtext: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; if (!readOnly) { j.tomSent = today(); put('jobs', j); } location.href = `sms:${tel}?&body=${encodeURIComponent(tomMsg(j))}`; },
   checkintext: el => { const t = todos().find(x => x.id === el.dataset.id), j = t && jobById(t.jobId), tel = j && telHref(j.phone); if (!tel) return; location.href = `sms:${tel}?&body=${encodeURIComponent(checkinMsg(j))}`; },
-  omwpick: el => { OMW.mins = num(el.dataset.n); OMW.gps = false; OMW.busy = false; refreshSheet(); },
-  omwlocate: el => { omwEta(el.dataset.id); refreshSheet(); },
   omwgo: el => { const j = jobById(el.dataset.id), tel = j && telHref(j.phone); if (!tel) return; OMW.go = j.address || ''; OMW.goAt = Date.now();
     if (!readOnly) { j.omwAt = new Date().toISOString(); j.omwEta = omwArrive(OMW.mins || 30); put('jobs', j); }   // the customer page shows "on the way"
     location.href = `sms:${tel}?&body=${encodeURIComponent(omwMsg(j))}`; },
@@ -5947,7 +5926,7 @@ const A = {
     if (!isQuote(v) && v.status !== 'void' && (v.payments || []).length) { toast('This invoice has payments. Void it instead, so the record stays.'); return; }
     if (!sure(el, `Delete ${v.num ? numTxt(v.num) : isQuote(v) ? 'this estimate' : 'this invoice'}?`)) return;
     if (!isQuote(v) && num(numDigits(v.num)) >= num(S.cfg.invUsed || 0)) { S.cfg.invUsed = num(numDigits(v.num)); putCfg(); }   // never hand out a deleted invoice's number again
-    drop('invoices', el.dataset.id); closeSheet(); toast(isQuote(v) ? 'Estimate deleted.' : 'Invoice deleted.');
+    drop('invoices', el.dataset.id); closeTop(); toast(isQuote(v) ? 'Estimate deleted.' : 'Invoice deleted.');
   },
   docemail: el => {
     const d = docOf(el.dataset.doc); if (!d) return;
@@ -6116,6 +6095,7 @@ const C = {
   jcpick: el => { const c = custById(el.value); $('#jcid').value = c ? c.id : ''; $('#jcust').value = c ? c.name : ''; $('#jphone').value = c ? fmtPhone(c.phone) || c.phone || '' : ''; $('#jemail').value = c ? c.email || '' : ''; $('#jaddr').value = c ? c.address || '' : ''; $('#jccard').innerHTML = c ? jcCard(c) : ''; },
   tmrole: el => { const f = $('#tmrolehint'); if (f) f.textContent = ROLE_HINT[el.value] || ''; },
   omwwho: el => { OMW.who = el.value; refreshSheet(); },
+  omwmins: el => { OMW.mins = num(el.value) || 30; refreshSheet(); },
   pickflat: el => { const f = S.flat.find(x => x.id === el.value); el.value = ''; if (!f) return; readDraft(); DRAFT.fees.push({ id: uid(), name: f.name, amount: f.price }); paintFees(); paintTotals(); toast(`Added ${f.name}.`); },
   formtemplate: el => { const t = $('#jtitle'), f = S.flat.find(x => x.id === el.value); if (f && (!t.value.trim() || t.dataset.auto)) { t.value = f.name; t.dataset.auto = '1'; } },
   invdate: () => { const on = $('#vterms [aria-pressed=true]'); if (on && $('#vdate').value) $('#vdue').value = addDays(num(on.dataset.n), $('#vdate').value); paintTerms(); },
@@ -6425,7 +6405,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && e.target.dataset && (e.target.dataset.pkq || e.target.dataset.pkv) && !PK[e.target.dataset.pkq || e.target.dataset.pkv].inline) e.preventDefault();
 });
 /* Drawing in the signature box. */
-$('#scrim').addEventListener('click', e => { const top = STACK[STACK.length - 1]; if (e.target.id === 'scrim' && top && !top.form) closeSheet(); });
+$('#scrim').addEventListener('click', e => { const top = STACK[STACK.length - 1]; if (e.target.id === 'scrim' && top && !top.form) closeTop(); });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== UI.tab) { UI.tab = h; render(); } });
 
 /* ================= Supabase: shared data and sign-in on the website =================
