@@ -60,8 +60,10 @@ const ICON = {
 
 /* ================= price book ================= */
 const FLAT = [], BYNAME = {};
-const KINDS = { material: 'Material', tool: 'Tool', equipment: 'Equipment', safety: 'Safety gear' };
+const KINDS = { material: 'Material', tool: 'Tool', equipment: 'Equipment', safety: 'Safety Gear' };
+const KIND_HEADS = { material: 'Materials', tool: 'Tools', equipment: 'Equipment', safety: 'Safety Gear' };
 const CATALOG0 = JSON.parse(JSON.stringify(CATALOG));
+const PBR = (typeof CATALOG_RENAMES !== 'undefined' && CATALOG_RENAMES) || { cat: {}, type: {}, item: {} };
 function buildFlat() {
   FLAT.length = 0; Object.keys(BYNAME).forEach(k => delete BYNAME[k]);
   CATALOG.forEach(([, cat, types, kind], ci) => types.forEach(([sub, items], si) => items.forEach(str => {
@@ -70,6 +72,7 @@ function buildFlat() {
     const it = { fi: FLAT.length, ci, si, n, u, sizes, cat, sub, kind: kind || 'material', hay: [n, sub, cat, sizes.map(s => s.z).join(' ')].join(' ').toLowerCase() };
     FLAT.push(it); BYNAME[n.toLowerCase()] = it;
   })));
+  Object.entries(PBR.item).forEach(([o, m]) => { const t = BYNAME[m.n.toLowerCase()]; if (t && !BYNAME[o]) BYNAME[o] = t; });
 }
 buildFlat();
 /* Rebuild the Category and Type menus from the built-in list plus the owner's edits (renamed, hidden, added). */
@@ -215,10 +218,50 @@ function applySnap(col, docs) {
   if (PEND.size) PEND.forEach((v, p) => { if (v !== null && p.startsWith(col + '/') && p.split('/').length === 2 && !seen.has(v.id)) out.push(pendCopy(p)); });
   S[col] = out; REV++;
   if (col === 'flat') svcTidy();
+  pbTidy(col);
 }
 /* Service names always read as titles: Water Heater Replacement. Older ones are fixed as they load, and the owner's phone saves the fix. */
 function svcTidy() {
   (S.flat || []).forEach(f => { const n = titleCase(String(f.name || '').trim()); if (n && n !== f.name) { f.name = n; if (isOwner() && !readOnly) write(`flat/${f.id}`, f); } });
+}
+
+/* Price book names changed (see CATALOG_RENAMES in catalog.js). A stock item, service material, job material or cart line
+   saved under an old name, size, category or type moves to the new one. Returns 2 for a real rename, 1 for capital letters only. */
+function pbFix(r) {
+  if (!r || typeof r !== 'object') return 0;
+  let ch = 0;
+  const m = r.name && PBR.item[String(r.name).trim().toLowerCase()];
+  if (m) { const z = String(r.size || ''); if (m.z && Object.prototype.hasOwnProperty.call(m.z, z)) r.size = m.z[z]; if (r.name !== m.n) { r.name = m.n; ch = 2; } }
+  const it = r.name && catalogItem(r.name); if (it && !it.mine && it.n !== r.name) { r.name = it.n; ch = ch || 1; }
+  if (r.cat) { const os = r.sub, oc = r.cat, ns = PBR.type[oc + '|' + os], nc = PBR.cat[oc]; if (ns && ns !== os) { r.sub = ns; ch = 2; } if (nc && nc !== oc) { r.cat = nc; ch = 2; } }
+  return ch;
+}
+function pbTidy(col) {
+  if (!['items', 'flat', 'jobs', 'buys'].includes(col)) return;
+  const save = isOwner() && !readOnly;
+  (S[col] || []).forEach(o => {
+    let ch = col === 'items' || col === 'buys' ? pbFix(o) : 0;
+    if (col === 'flat' || col === 'jobs') (o.mats || []).forEach(x => { ch = Math.max(ch, pbFix(x)); });
+    if (ch && save && (col !== 'jobs' || ch === 2)) write(`${col}/${o.id}`, o);   // capital letters alone on a job are fixed on screen, not resaved
+  });
+}
+/* The same for settings: your own prices, your own items and your category edits. Returns true when something moved. */
+function pbCfgTidy() {
+  const c = S.cfg; if (!c) return false;
+  let ch = false;
+  const catN = x => PBR.cat[x] || x, typeN = (k, t) => PBR.type[k + '|' + t] || t;
+  if (c.prices && Object.keys(c.prices).some(k => PBR.item[k.slice(0, k.lastIndexOf('|'))])) {
+    const out = {}; let moved = false; Object.entries(c.prices).forEach(([k, v]) => { const i = k.lastIndexOf('|'), n = k.slice(0, i), z = k.slice(i + 1), m = PBR.item[n]; if (!m) { out[k] = v; return; } const nz = m.z && Object.prototype.hasOwnProperty.call(m.z, z) ? m.z[z] : z, nk = m.n.toLowerCase() + '|' + nz; if (nk !== k) moved = true; if (!(nk in out) || nk !== k) out[nk] = v; }); if (moved) { c.prices = out; ch = true; }
+  }
+  (c.myItems || []).forEach(x => { const nc = catN(x.cat), ns = typeN(x.cat, x.sub); if (nc !== x.cat || ns !== x.sub) { x.cat = nc; x.sub = ns; ch = true; } });
+  const e = c.catalog;
+  if (e) {
+    const ren = {}; Object.entries(e.ren || {}).forEach(([k, v]) => { ren[catN(k)] = v; if (catN(k) !== k) ch = true; }); if (e.ren) e.ren = ren;
+    const renT = {}; Object.entries(e.renT || {}).forEach(([k, v]) => { const i = k.indexOf('|'), oc = k.slice(0, i), ot = k.slice(i + 1), nk = catN(oc) + '|' + typeN(oc, ot); renT[nk] = v; if (nk !== k) ch = true; }); if (e.renT) e.renT = renT;
+    if (e.hide) e.hide = e.hide.map(h => { let n = h; if (h.startsWith('c:')) n = 'c:' + catN(h.slice(2)); else if (h.startsWith('t:')) { const k = h.slice(2), i = k.indexOf('|'), oc = k.slice(0, i); n = 't:' + catN(oc) + '|' + typeN(oc, k.slice(i + 1)); } if (n !== h) ch = true; return n; });
+    (e.addT || []).forEach(t => { const n = catN(t.cat); if (n !== t.cat) { t.cat = n; ch = true; } });
+  }
+  return ch;
 }
 
 function put(col, obj) {
@@ -322,8 +365,8 @@ function progress(job) {
   const done = tasks.filter(t => t.done).reduce((a, t) => a + taskWeight(t), 0);
   return { pct: total ? Math.round(done / total * 100) : 0, count: tasks.length, doneCount: tasks.filter(t => t.done).length, hrs: round(total), doneHrs: round(done) };
 }
-const LEVEL_CATS = new Set(['Fittings', 'Glues, sealants & solder', 'Hangers, supports & insulation', 'Tools & shop supplies', 'Personal protection', 'Job site safety']);
-const trackOf = i => i.track === 'level' || i.track === 'count' ? i.track : LEVEL_CATS.has(origCatOf(i.cat)) ? 'level' : 'count';
+const LEVEL_CATS = new Set(['Fittings', 'Glues, Sealants & Solder', 'Hangers, Supports & Insulation', 'Shop Supplies', 'Personal Protection', 'Job Site Safety']);
+const trackOf = i => i.track === 'level' || i.track === 'count' ? i.track : LEVEL_CATS.has(origCatOf(PBR.cat[i.cat] || i.cat)) ? 'level' : 'count';
 const levelOf = i => i.level || (num(i.qty) <= 0 ? 'out' : num(i.min) > 0 && num(i.qty) <= num(i.min) ? 'low' : 'full');
 const LEVELS = { full: 'Full', low: 'Low', out: 'Out' }, LEVEL_QTY = 9999;
 function onHand(name, size) {
@@ -1131,7 +1174,7 @@ function titleCase(str) {
   }).join('');
 }
 const TC_SEL = 'h1,h2,h3,label,summary,th,.lab,.btn,.chip,.link,.k,.kpi span,.tabs button,.legend span,.calg>.k,.sh h2,.viewsw button';
-const TC_SKIP = '[data-act=job],[data-act=svc],[data-act=inv],[data-act=cust],[data-act=item],[data-act=equip],.paper td,.t,.s,.hint,.pill,input,textarea,select,option,.calj,.ct,.tn,[data-no-tc]';
+const TC_SKIP = 'summary>span,[data-act=job],[data-act=svc],[data-act=inv],[data-act=cust],[data-act=item],[data-act=equip],.paper td,.t,.s,.hint,.pill,input,textarea,select,option,.calj,.ct,.tn,[data-no-tc]';
 function tcNode(el) {
   if (el.closest(TC_SKIP)) return;
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -1563,9 +1606,10 @@ function totRows(v, t) {
     + (t.discount ? r(`${discLabel(v)}${v.discType === 'pct' ? `, ${esc(num(v.discount))}%` : ''}`, '−' + usd(t.discount)) : '')
     + r(`Tax on materials, ${esc(S.cfg.tax)}%`, usd(t.tax)) + r('Total', usd(t.total), 'g');
 }
-function reminderText(v) {
-  const j = jobById(v.jobId) || {}, t = invTotals(v), c = S.cfg, first = (j.customer || '').trim().split(/\s+/)[0];
-  return `Hello${first ? ' ' + first : ''},\n\nA friendly reminder that invoice ${numTxt(v.num)} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\nWays to pay are at the bottom of your invoice. Reply here if you'd like it sent again.\n\nThank you!`;
+function reminderText(v, url) {
+  const j = jobById(v.jobId) || {}, t = invTotals(v), first = (j.customer || '').trim().split(/\s+/)[0];
+  url = url || docPortalUrl(j);
+  return `Hello${first ? ' ' + first : ''},\n\nA friendly reminder that invoice ${numTxt(v.num)} has a balance of ${usd(t.balance)}${isOverdue(v) ? `, which was due ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.\n\n${url ? `You can see the invoice and the ways to pay here:\n${url}` : 'Ways to pay are at the bottom of your invoice. Reply here if you’d like it sent again.'}\n\nThank you!`;
 }
 function invSheet(id) {
   const v = invById(id); if (!v) return gone('Invoice');
@@ -1950,15 +1994,18 @@ function invEmailBody(v) {
     .replace('All the details are on the estimate.', 'All the details are below.');
   return `${m}\n\n--------------------\n${invoiceText(v)}\n--------------------${docModel(v).paidFull ? reviewAsk() : ''}\n\nThank you!`;
 }
-/* Text: a text can't carry the PDF, so it carries the key facts and how to pay. */
-function invTextBody(v) {
+/* Text: a text can't carry the PDF, so it carries a short note and a link to the job's Customer Portal page,
+   where the customer sees the invoice or estimate itself and the ways to pay. The ways to pay are never listed
+   in the text: too much for a text, and they belong with the invoice. No link (the portal is turned off): just the amount. */
+function invTextBody(v, url) {
   const m = docModel(v), { j, t } = m, first = (j.customer || '').trim().split(/\s+/)[0], n = v.num ? ' ' + numTxt(v.num) : '', work = j.title ? ` for ${j.title}` : '';
   const hi = `Hi${first ? ' ' + first : ''}, this is ${S.cfg.company || 'Rowland Plumbing'}.`;
-  if (m.q) return `${hi} Your estimate${n}${work} is ${usd(t.total)}, good until ${fmtLong(v.due)}. Reply here with any questions. Thank you!`;
+  if (m.q) return url ? `${hi} Here is your estimate${n}${work}:\n${url}\n\nTotal: ${usd(t.total)}, good until ${fmtLong(v.due)}. Reply here with any questions.\n\nThank you!`
+    : `${hi} Your estimate${n}${work} is ${usd(t.total)}, good until ${fmtLong(v.due)}. Reply here with any questions. Thank you!`;
   if (m.paidFull) return `${hi} Invoice${n}${work} is paid in full (${usd(t.total)}). Thank you for your payment!${reviewUrl() ? `\n\nIf you have a minute, we’d appreciate a Google review: ${reviewUrl()}` : ''}`;
   const due = `${t.paid > 0 ? 'Balance due' : 'Amount due'}: ${usd(t.balance)}${isOverdue(v) ? `, past due since ${fmtLong(v.due)}` : `, due ${fmtLong(v.due)}`}.`;
-  const pay = m.ways.length ? `\n\nWays to pay:\n${m.ways.map(w => `${w.k}: ${w.v}`).join('\n')}` : '';
-  return `${hi} Here is invoice${n}${work}.\n${due}${pay}\n\nThank you!`;
+  if (url) return `${hi} Here is invoice${n}${work}:\n${url}\n\n${due} Tap the link to see the invoice and the ways to pay.\n\nThank you!`;
+  return `${hi} Invoice${n}${work} is ready.\n${due} Reply here and we’ll send you the invoice with the ways to pay.\n\nThank you!`;
 }
 const NATIVE_DL = !window.claude;   // outside Claude (the hosted app), the browser saves files itself
 const canDL = () => !!DL || NATIVE_DL;
@@ -1984,7 +2031,8 @@ function invDoc(id) {
   const j = jobById(v.jobId) || {}, q = isQuote(v), kind = q ? 'Estimate' : v.status === 'paid' ? 'Receipt' : 'Invoice';
   return { key: 'inv:' + id, obj: v, col: 'invoices', kind, title: 'Share ' + kind, what: q ? 'estimate' : v.status === 'paid' ? 'paid receipt' : 'invoice',
     line: `${invSubject(v)}${j.customer ? ' for ' + j.customer : ''}, ${usd(invTotals(v).total)}.`, extra: sqStatus(v),
-    build: () => invoicePDF(invById(id) || v), file: invFileName(v), subject: invSubject(v), msg: invMessage(v), emailFull: invEmailBody(v), textFull: invTextBody(v), ...custOfJob(j),
+    build: () => invoicePDF(invById(id) || v), file: invFileName(v), subject: invSubject(v), msg: invMessage(v), emailFull: invEmailBody(v), ...custOfJob(j),
+    ...(u => ({ textFull: invTextBody(v, u), linked: !!u }))(v.status === 'paid' ? '' : docPortalUrl(j)),
     prep: async () => { if (sqWanted(v) && !sqLinkFor(v) && !SQ.err.has(id)) await Promise.race([makeSqLink(id).catch(() => {}), new Promise(r => setTimeout(r, 8000))]); },
     sent: how => { const x = invById(id) || v; if (q && !x.qSent) x.qSent = today(); logInv(x, `${q ? 'Estimate' : 'Invoice'} ${how}`); put('invoices', x); },
     copy: () => copyText(invoiceText(v), q ? 'Estimate copied.' : 'Invoice summary copied.') };
@@ -2010,7 +2058,7 @@ function repDoc(id, prog) {
 /* When the job has a Customer Portal, every invoice, estimate and report message also carries its link. */
 const docOf = key => { const [k, id] = String(key || '').split(':'), d = k === 'inv' ? invDoc(id) : k === 'rep' ? repDoc(id) : k === 'prog' ? repDoc(id, true) : null;
   const line = d ? portalLine(k === 'inv' ? jobById(d.obj.jobId) : d.obj) : '';
-  if (line) { d.msg += line; d.emailFull += line; d.textFull += line; }
+  if (line) { d.msg += line; d.emailFull += line; if (!d.linked) d.textFull += line; }
   return d; };
 /* Save the PDF online (Supabase storage, bucket "invoices") under a long random name, so a Shortcut can attach it. */
 async function docLink(d) {
@@ -2061,6 +2109,7 @@ function shareDoc(key) {
       : canDL() ? `saves the PDF and opens an email to ${em}. Drag the PDF in from Downloads.` : 'not available in this view.';
     const textHint = !tel ? (phone ? 'no phone number saved, so it opens the share menu with the PDF.' : 'add a phone number to the customer to text them.')
       : scOn(true) ? `opens Messages to ${esc(fmtPhone(d.phone) || tel)} with a short note and the PDF attached.`
+      : d.key.startsWith('inv:') && d.kind !== 'Receipt' && portalReady(jobById(d.obj.jobId)) ? `opens Messages to ${esc(fmtPhone(d.phone) || tel)} with a short note and a link where they can see the ${esc(d.what)}${d.kind === 'Invoice' ? ' and the ways to pay' : ''}.`
       : `opens Messages to ${esc(fmtPhone(d.phone) || tel)} with a short note. Texts can’t carry the PDF here; use More for that.${setup}`;
     const tile = (act, icon, label, on = true) => `<button class="qa" data-act="${act}" data-doc="${k}"${on ? '' : ' disabled'}><span class="qi">${icon}</span>${label}</button>`;
     return sheetHead(d.title) + `<div class="sb">
@@ -2154,7 +2203,7 @@ let CATQ = '';
 function catListHTML(q) {
   const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
   const hit = c => !words.length || words.every(w => [c[1], ...c[2].map(t => t[0])].join(' ').toLowerCase().includes(w));
-  const out = Object.entries(KINDS).map(([k, label]) => { const list = CATALOG.filter(c => catKind(c) === k && hit(c)); return list.length ? `<h3 class="subh">${esc(label === 'Material' ? 'Materials' : label === 'Safety gear' ? 'Safety gear' : label + 's')}</h3><div>${list.map(c => { const n = catCounts(c[1]), types = words.length ? c[2].map(t => t[0]).filter(t => words.some(w => t.toLowerCase().includes(w))) : [];
+  const out = Object.entries(KINDS).map(([k, label]) => { const list = CATALOG.filter(c => catKind(c) === k && hit(c)); return list.length ? `<h3 class="subh">${esc(KIND_HEADS[k] || label)}</h3><div>${list.map(c => { const n = catCounts(c[1]), types = words.length ? c[2].map(t => t[0]).filter(t => words.some(w => t.toLowerCase().includes(w))) : [];
     return `<button class="pbcard" data-act="catedit" data-c="${esc(c[1])}"><span class="grow"><span class="t">${esc(c[1])}</span>${types.length ? `<span class="s">Types: ${esc(types.slice(0, 4).join(', '))}</span>` : ''}</span><span class="n">${plural(c[2].length, 'type')}<br>${plural(n.book, 'item')}</span></button>`; }).join('')}</div>` : ''; }).join('');
   return out || `<div class="empty">No category or type matches “${esc(q)}”.</div>`;
 }
@@ -2359,7 +2408,7 @@ function pbForm(name) {
   openSheet(() => {
     const ci = custom ? Math.max(0, CATALOG.findIndex(c => c[1] === PBE.cat)) : -1;
     return sheetHead(custom ? (mine ? 'Edit Item' : 'New Item') : 'Edit Price') + `<form class="sb" id="pbform">
-    ${custom ? `<div class="f"><label for="pbn">Item name <b>*</b></label><input id="pbn" data-keep required value="${esc(PBE.n)}" placeholder="Like: Fluidmaster 400H fill valve" autocomplete="off"></div>
+    ${custom ? `<div class="f"><label for="pbn">Item name <b>*</b></label><input id="pbn" data-keep required value="${esc(PBE.n)}" placeholder="Like: Toilet Fill Valve" autocomplete="off"></div>
       <div class="two"><div class="f"><label for="pbcat">Category</label><select id="pbcat" data-change="pbcat">${options(CATALOG.map(c => [c[1], c[1] + (catKind(c) !== 'material' ? ' (' + KINDS[catKind(c)] + ')' : '')]), PBE.cat)}</select></div>
       <div class="f"><label for="pbsub">Type</label><select id="pbsub">${options(CATALOG[ci][2].map(t => [t[0], t[0]]), PBE.sub)}</select></div></div>
       <div class="f"><label for="pbu">Sold by</label><select id="pbu">${options(UNITS.map(u => [u, u]), PBE.u)}</select></div>`
@@ -4701,6 +4750,16 @@ function portalOff(jobId) {
   put('portal', { id: p.id, k: '', off: true, offOn: today(), offBy: me().name || '', name: p.name, made: p.made });
   if ((S.portalx || []).some(x => x.id === jobId)) drop('portalx', jobId);
 }
+/* The link an invoice or estimate text carries: the job's Customer Portal page. make: create the page now if the job
+   has none yet (only when a text is actually going out). Never when the portal is turned off in Settings or for this job,
+   or for a job finished more than 90 days ago (its page would close right away). */
+const portalCanMake = j => !!(j && j.id && !S.cfg.portalOff && SB.client && portalCan() && isStaff() && !portalAny(j.id) && j.status !== 'cancelled' && !(j.status === 'done' && j.doneOn && j.doneOn < addDays(-90)));
+const portalReady = j => !!(j && !S.cfg.portalOff && (portalOf(j.id) || portalCanMake(j)));
+function docPortalUrl(j, make) {
+  if (!j || !j.id || S.cfg.portalOff) return '';
+  const p = portalOf(j.id) || (make && portalCanMake(j) ? portalNew(j.id) : null);
+  return p ? portalUrl(p) : '';
+}
 /* The line added to texts and emails the app already sends, so the customer always has the link at hand. */
 const portalLine = j => { const p = j && !S.cfg.portalOff && portalOf(j.id); return p ? `\n\nOptional: you can also follow your job, see your paperwork and pay online in your Customer Portal:\n${portalUrl(p)}` : ''; };
 
@@ -5186,6 +5245,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
+  ['2026-12-12', ['Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
   ['2026-12-11', ['A new estimate or invoice on a job starts with the job’s price filled in: its service price, or the One-Time price', 'Search is solid all the way down, so the screen behind no longer shows through around the keyboard', 'Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search is its own page, like Safari. The box sits right above the keyboard so you see what you type, results fill the page as you type, the Search key puts the keyboard away, and the X beside the box closes it. Tapping a result leaves Search and opens it', 'New Job: the Service box works like the Customer box. Existing searches your services, New Service adds one right there, and One-Time is a quick task for this job only, like cleaning a showerhead filter, that is not saved as a service. Its price goes on the invoice', 'Price Book and Categories look the same: search at the top, then New Item or New Category, and a back arrow to Inventory. The Price Book no longer has its own Categories tab', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
@@ -5818,9 +5878,12 @@ const A = {
     setTimeout(() => { location.href = `mailto:${encodeURIComponent(d.email).replace(/%40/g, '@')}?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.msg)}`; toast('PDF saved to Downloads. Drag it into the email.'); }, 900);
   },
   doctext: el => {
-    const d = docOf(el.dataset.doc); if (!d) return;
+    let d = docOf(el.dataset.doc); if (!d) return;
     if (scOn(true) && d.phone) return docViaShortcut(d, el, true);
-    if (el.href) { d.sent('texted'); location.href = el.href; }
+    if (!el.href) return;
+    const j = d.key.startsWith('inv:') && d.kind !== 'Receipt' && jobById(d.obj.jobId);
+    if (j && docPortalUrl(j, true)) { d = docOf(el.dataset.doc) || d; portalSent(j.id); }
+    d.sent('texted'); location.href = el.href.replace(/body=.*$/, 'body=' + encodeURIComponent(d.textFull));
   },
   docdl: el => { const d = docOf(el.dataset.doc); if (d) download(el, d.build, d.file); },
   docmore: el => { const d = docOf(el.dataset.doc); if (!d) return; if (!canSend()) return d.copy(); d.sent('shared'); sendFile(el, d.build, d.file, d.msg, d.subject); },
@@ -5865,7 +5928,9 @@ const A = {
   saveclose: el => { const m = el.dataset.inv && $('#mattot'), v = m && invById(el.dataset.inv);
     if (v && Math.abs(r2(num(m.value)) - r2(invTotals(v).mats)) > 0.004) { const b = document.querySelector('[data-act=matsave]'); if (b) A.matsave(b); }
     if (STACK.length > 1) back(); else closeSheet(); toast('Saved.'); },
-  remind: el => { const v = invById(el.dataset.id); if (v && !readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); } location.href = el.href; },
+  remind: el => { const v = invById(el.dataset.id); if (!v) return; if (!readOnly) { v.remindedOn = today(); logInv(v, 'Payment reminder sent by text'); put('invoices', v); }
+    const j = jobById(v.jobId), url = docPortalUrl(j, true); if (url) portalSent(j.id);
+    location.href = el.href.replace(/body=.*$/, 'body=' + encodeURIComponent(reminderText(v, url))); },
   vdetail: el => { $('#vdetail').value = el.dataset.k; $$('[data-act=vdetail]').forEach(b => b.setAttribute('aria-pressed', b === el)); },
   jcres: el => { const h = $('#jcsel'); if (!h) return; h.value = el.dataset.id; C.jcpick(h); $('#jcq').value = ''; $('#jcres').innerHTML = ''; $('#jcold').classList.add('picked'); },
   reqcust: el => { const j = jobById(el.dataset.id); if (!j || !j.customer) return; linkCustomer(j, ''); const c = S.customers.find(x => x.id === j.customerId); if (c && !c.email && j.email) { c.email = j.email; put('customers', c); } put('jobs', j); refreshSheet(); toast(`${j.customer} saved to Customers.`); },
@@ -6704,8 +6769,8 @@ Object.assign(F, {
 function startLocal() {
   UNSUB.splice(0).forEach(off => { try { off(); } catch (e) { /* already closed */ } });
   DB = null; PEND.clear(); PCOPY.clear(); TOUCHED.clear(); for (const k in COPIES) COPIES[k] = new Map(); mode = 'local'; loadSlow = false;
-  S = loadLocal(); S.cfg = { ...DEF_CFG, ...(S.cfg || {}) };
-  COLS.forEach(c => { if (!Array.isArray(S[c])) S[c] = []; });
+  S = loadLocal(); S.cfg = { ...DEF_CFG, ...(S.cfg || {}) }; pbCfgTidy();
+  COLS.forEach(c => { if (!Array.isArray(S[c])) S[c] = []; pbTidy(c); });
   PORTAL_COLS.forEach(c => { S[c] = []; });
   if (!Array.isArray(S.books)) S.books = [];
   saveLocal(); render();
@@ -6723,7 +6788,7 @@ function startCloud(db) {
       entered = true; clearTimeout(slow); DB = db; mode = 'cloud'; loadSlow = false;
       COLS.forEach(c => applySnap(c, got[c]));
     } else if (key !== 'meta') { applySnap(key, got[key]); if (key === 'jobs' || key === 'invoices') portalSweep(); if (key === 'jobs' || key === 'invoices' || key === 'customers') planQueue(); }
-    if (!PEND.has('meta/settings')) S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list, ...PRIV_DOC } : {}) };
+    if (!PEND.has('meta/settings')) { S.cfg = { ...DEF_CFG, ...(got.meta || {}), ...(SB.client ? { team: TEAM_DOC.list, ...PRIV_DOC } : {}) }; if (pbCfgTidy() && got.meta && isOwner() && !readOnly) setTimeout(putCfg, 0); }
     if (SB.client && isOwner() && got.meta && PRIV_KEYS.some(k => k in got.meta) && !PRIV_MOVED) { PRIV_MOVED = true; setTimeout(putCfg, 0); }   // move older saved IDs out of the shared settings
     cloudFresh = all.every(k => fresh[k]);
     cloudEmpty = cloudFresh && !got.meta && COLS.every(c => !S[c].length);

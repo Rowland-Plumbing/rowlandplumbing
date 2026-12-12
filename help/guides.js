@@ -38,7 +38,7 @@ window.RP_HELP = {
         ['5. Head out', 'On the job, <b>On My Way</b> works out your arrival time and texts it to the customer. They get the time only, never your location. <b>Directions</b> opens Maps.', 'job-contact'],
         ['6. Arrive and do the work', 'Set the status to <b>In Progress</b> when you get there. The app stamps your arrival time. Check off tasks and mark materials used as you go.', 'job-status'],
         ['7. Finish and invoice', 'At the bottom of the job, tap <b>Complete and Invoice</b>. The job is marked Completed and the invoice opens ready to send.', 'bill-complete'],
-        ['8. Share it', 'In Share with the Customer, tap <b>Invoice</b> to text or email the PDF, or <b>Customer Portal</b> to send one live link.', 'pay-share'],
+        ['8. Share it', 'In Share with the Customer, tap <b>Invoice</b> to email the PDF or text a short note with a link to see it and pay, or <b>Customer Portal</b> to send one live link.', 'pay-share'],
         ['9. Get paid', 'When the money comes in, open the invoice and tap <b>Paid in Full</b>, or record a part payment. Card payments through Square mark themselves paid.', 'pay-full'],
         ['10. Done', 'The job shows Completed and the invoice shows Paid. Tap <b>Save and Close</b>. Nothing else to do.', 'job-list']
       ],
@@ -128,7 +128,7 @@ window.RP_HELP = {
       intro: 'Every unpaid invoice shows the customer how to pay. You record payments as they come in, and card payments through Square record themselves.',
       steps: [
         ['Set up Ways to Pay once', 'Settings, <b>Ways to Pay</b>. Turn on card through Square, check, cash, Cash App, Venmo and Zelle, and fill in your handles. These print on every unpaid invoice.', 'pay-ways'],
-        ['Send the invoice', 'In <b>Share with the Customer</b>, tap <b>Invoice</b> to text or email the PDF.', 'pay-share'],
+        ['Send the invoice', 'In <b>Share with the Customer</b>, tap <b>Invoice</b>. Email sends the PDF. Text sends a short note with a link where the customer sees the invoice and the ways to pay.', 'pay-share'],
         ['Record a part payment', 'Under <b>Payments</b>, enter the amount, how they paid, the date and a note like a check number. Tap <b>Record Part Payment</b>. The balance updates, and the invoice shows as Partly paid with what is left.', 'pay-part'],
         ['Paid in full', 'When the rest comes in, tap <b>Paid in Full</b>. The invoice turns Paid and the paid receipt is ready to send.', 'pay-full'],
         ['Quick mark paid from the job', 'On the job, pick how they paid next to <b>Paid by</b> and tap <b>Mark Paid</b>.', 'pay-job'],
