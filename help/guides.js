@@ -65,8 +65,9 @@ window.RP_HELP = {
         ['One-time work', 'For a quick task you won’t do again, like cleaning the filter behind a showerhead, tap <b>One-Time</b>. Type a short description, and a price if you know it. It goes on this job only, becomes its task, and the price goes on the invoice. It is not saved as a service.', 'job-form-once'],
         ['Pick the customer', 'Choose an <b>Existing</b> customer or add a <b>New Customer</b> right there.', 'job-form-cust'],
         ['Address and date', 'These are on the <b>Job Details</b> card. The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
-        ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived. Picking Scheduled on a job with no date asks for the date first, with today filled in.', 'job-status'],
-        ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> and Directions.', 'job-contact'],
+        ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top, on the right of the <b>Job Details</b> card: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived. Picking Scheduled on a job with no date asks for the date first, with today filled in.', 'job-status'],
+        ['The Job Details card', 'A job opens on <b>Job Details</b>: the service with the status menu beside it, then the job address and the job date. <b>Edit</b> is at the top right of the card. <b>Add Another Service</b> at the bottom adds another service’s tasks and materials.', 'job-details'],
+        ['Call, text and On My Way', 'On the Customer card, under the name, are Call, Text, <b>On My Way</b> and Directions. <b>Share with Customer</b> below them opens a page with everything you can send: the Customer Portal, estimate, invoice and reports.', 'job-contact'],
         ['On My Way', 'Pick about how long until you get there, from 5 minutes to an hour. <b>Text Customer</b> opens the message ready to send. The app doesn’t use your location. The Customer Portal shows the same arrival time. When you’re ready to drive, tap <b>Directions</b> and your Maps app opens.', 'job-omw'],
         ['Going on a different day', 'If the job is set for another day, like the 15th when it’s the 13th, On My Way and Directions first show the date in red and ask about moving it. <b>Yes, Move to Today</b> moves the job to today at the current time. <b>No, Keep</b> leaves the date alone. Either way, On My Way or Maps opens next.', 'job-omw-day'],
         ['Website requests', 'Requests from your website land on Home under <b>New Requests</b> and send you a notification. Open one, call the customer, then set a date to make it Scheduled.', 'job-requests']
@@ -79,7 +80,7 @@ window.RP_HELP = {
       intro: 'There are two kinds of tasks. Each job has its own checklist of work steps. Separately, you can make to-do tasks for yourself or anyone on the team, with a due date and a phone reminder.',
       steps: [
         ['A job’s checklist', 'Open a job and scroll to <b>Tasks</b>. Tap the box as each step is done. The count shows how far along the job is. The X removes a step.', 'task-job'],
-        ['Add steps to a job', 'Type a step under <b>Add a Task</b> and tap Add. <b>Add a Service</b> adds that service’s whole list of tasks and materials at once.', 'task-add'],
+        ['Add steps to a job', 'Type a step under <b>Add a Task</b> and tap Add. <b>Add Another Service</b>, at the bottom of the Job Details card, adds that service’s whole list of tasks and materials at once.', 'task-add'],
         ['Make a to-do', 'On Home, tap <b>+ New Task</b> next to Tasks Due. You can also add one from the Calendar.', 'task-home'],
         ['Who and when', 'Write what needs doing, choose who it is for in <b>Assign To</b>, and set the deadline. The person gets a notification on their phone.', 'task-form'],
         ['Reminder, place and cart', 'Turn on <b>Send a Reminder Alert</b> to get a phone alert at a set time. Add where it happens, and <b>Attach the Shopping Cart</b> so they can open the cart right from the task.', 'task-remind']
@@ -143,7 +144,7 @@ window.RP_HELP = {
       t: 'Customer Portal', s: 'One private link for the customer',
       intro: 'The Customer Portal is one private page per job. The customer can follow the job, see the estimate, invoice and reports, and pay. It updates itself, so you only send the link once.',
       steps: [
-        ['Send the link', 'Open the job or invoice. In <b>Share with the Customer</b>, tap <b>Customer Portal</b> and send it by text or email.', 'portal-tile'],
+        ['Send the link', 'On a job, tap <b>Share with Customer</b> on the Customer card. On an invoice, it is in <b>Share with the Customer</b>. Tap <b>Customer Portal</b> and send it by text or email.', 'portal-tile'],
         ['Add reports to it', 'Completion and progress reports have a <b>Save to Customer Portal</b> button, so the customer sees them there too.', 'rep-buttons'],
         ['Turn it off or replace a link', 'Under the share box, <b>Turn Off Portal Link</b> closes that one page. <b>Replace Link</b> makes a new one if the old link went to the wrong person.', ''],
         ['Emergency switch', 'Settings, <b>Customer Portal</b>. Turning it off closes every customer page at once. It also shows how many links are open and if anyone is guessing at links.', 'portal-setting']
@@ -154,8 +155,8 @@ window.RP_HELP = {
       t: 'Reports and Photos', s: 'Progress and completion reports, and job photos',
       intro: 'A completion report shows the customer what was done, with the tasks, parts and your photos. A progress report does the same partway through a bigger job.',
       steps: [
-        ['Take photos', 'In the job, under <b>Photos</b>, tap <b>Photos</b> on the left to add them. Turn the phone sideways. They print on the completion report, 3 to a page. <b>Completion Report</b> is on the right.', 'rep-photos'],
-        ['Make the report', 'Under Photos, tap <b>Completion Report</b> on the right. If the job isn’t finished, <b>Send a Progress Report</b> is just below.', 'rep-buttons'],
+        ['Take photos', 'In the job, at the bottom, tap <b>Add Photos</b> on the Photos card. Turn the phone sideways. They print on the completion report, 3 to a page.', 'rep-photos'],
+        ['Make the report', 'On the Customer card, tap <b>Share with Customer</b>, then <b>Completion Report</b>. While tasks are still open, <b>Progress Report</b> is there too.', 'rep-buttons'],
         ['Check and send it', 'The report fills itself in from the job. Tap <b>Share</b> to send the PDF, <b>Copy as Text</b> for a message, or Save to Customer Portal.', 'rep-view']
       ],
       tips: ['Photos are deleted from the app after midnight on the day the report is sent, to save space. The PDF keeps them.', 'The warranty note printed on reports is in Settings, Invoices and Estimates.'],
@@ -168,7 +169,7 @@ window.RP_HELP = {
         ['Find your services', 'Tap <b>Directory</b>, then <b>Services</b>. Each shows its price, typical time and materials cost. Tap one to change it.', 'svc-list'],
         ['Make a new one', 'Tap <b>New Service</b>. Give it a name, the typical price and hours, and what’s included. What’s Included prints on estimates.', 'svc-form'],
         ['Tasks and materials', 'Add each work step with how hard it is and the minutes it takes. Then add the materials it uses with quantities. These copy onto every job that uses the service.', 'svc-tasks'],
-        ['Use it on a job', 'On New Job, search for it in the Service box, or tap <b>New Service</b> there to add one without leaving the job. On an existing job, pick it from <b>Add a Service</b> under Tasks, and its tasks and materials are added.', 'job-form-svc']
+        ['Use it on a job', 'On New Job, search for it in the Service box, or tap <b>New Service</b> there to add one without leaving the job. On an existing job, tap <b>Add Another Service</b> on the Job Details card, and its tasks and materials are added.', 'job-form-svc']
       ],
       see: ['job', 'pb']
     },
