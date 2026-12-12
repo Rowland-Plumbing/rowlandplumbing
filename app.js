@@ -316,14 +316,22 @@ function jobAuto(j) {
   return j;
 }
 /* A job can only be Scheduled with a date. Picking Scheduled on a job with none asks for it in a small box,
-   filled in with today at the next full hour; saving the date schedules the job. */
-function nextHourToday() { const d = new Date(), h = Math.min(20, Math.max(8, d.getHours() + (d.getMinutes() ? 1 : 0))); return `${today()}T${String(h).padStart(2, '0')}:00`; }
+   filled in with today at 8 AM; saving the date schedules the job. */
+const JOB_START = '08:00', JOB_END = '17:00';
+const dayStart = () => `${today()}T${JOB_START}`;
+/* Job dates never take the clock's time: tapping an empty start fills in 8 AM today, and an empty end fills in 5 PM on the start's day.
+   Both can be changed. Only focusing fills them, so scrolling past the field changes nothing. */
+document.addEventListener('focusin', e => {
+  const i = e.target; if (!i || i.type !== 'datetime-local' || i.value || !['jstart', 'jend', 'cfmdate'].includes(i.id)) return;
+  const s = $('#jstart'), day = i.id === 'jend' && s && s.value ? s.value.slice(0, 10) : today();
+  i.value = `${day}T${i.id === 'jend' ? JOB_END : JOB_START}`;
+}, true);
 function askJobDate(j) {
   confirmBox('When is the job?', 'Pick the job date and time. Saving it sets the job to Scheduled.', 'Schedule', v => {
     const x = jobById(j.id); if (!x) return;
     x.start = v; if (x.end && x.end <= v) delete x.end; x.status = 'scheduled'; jobAuto(x); stampArrival(x); delete x.doneOn;
     put('jobs', x); render(); refreshSheet(); toast(`Scheduled for ${fmtDay(v.slice(0, 10))}${fmtTime(v) ? ', ' + fmtTime(v) : ''}.`);
-  }, `<input id="cfmdate" type="datetime-local" value="${esc(nextHourToday())}" aria-label="Job date and time" style="margin-top:12px">`,
+  }, `<input id="cfmdate" type="datetime-local" value="${esc(dayStart())}" aria-label="Job date and time" style="margin-top:12px">`,
   m => { const i = m.querySelector('#cfmdate'); if (!i.value) { i.focus(); return false; } return i.value; }, true);
 }
 /* The first time a job is set to In Progress is the arrival time the Customer Portal shows. Moving it back before the work starts clears it. */
@@ -1504,7 +1512,7 @@ function jobSheet(id) {
   const shortCount = mats.filter(m => !m.used).length - ready;
   return sheetHead('<span data-no-tc>' + esc(j.title) + '</span>') + `<div class="sb">
     <div class="box jdcard"><h3>Job Details <button class="link" data-act="editjob" data-id="${esc(id)}">Edit</button></h3>
-      <div class="jdtop"><b class="jdsvc" data-no-tc>${esc(svcLine(j))}</b><select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select></div>
+      <div class="jdtop">${(f => f && isStaff() && !isClerk() ? `<button class="link jdsvc" data-act="svc" data-id="${esc(f.id)}" data-no-tc>${esc(f.name)} ›</button>` : `<b class="jdsvc" data-no-tc>${esc(svcLine(j))}</b>`)(j.svcId && S.flat.find(x => x.id === j.svcId))}<select id="jobstatus" data-change="jobstatus" data-id="${esc(id)}" aria-label="Job status">${options(Object.entries(JOB_STATUS), j.status)}</select></div>
       <div class="jdrow"><span class="lab">Job Address</span><span>${j.address ? esc(j.address) + milesTag(j) : j.zip ? 'ZIP ' + esc(j.zip) + milesTag(j) : '<span class="hint">No address yet</span>'}</span></div>
       <div class="jdrow"><span class="lab">Job Date</span><span>${esc(jobSpan(j))}</span>${j.arrivedAt ? `<span class="hint">Arrived ${esc(whenTxt(j.arrivedAt))}, when the job was set to In Progress</span>` : ''}${j.status === 'done' && j.doneOn ? `<span class="hint">Completed ${esc(fmtDay(j.doneOn))}</span>` : ''}</div>
       <div class="acts" data-adv>${(j.crew || []).map(c => `<span class="pill cu">${esc(c)}</span>`).join('') || '<span class="hint">No crew assigned</span>'}</div>
@@ -1613,7 +1621,7 @@ function jobForm(id, custId, day, o) {
   o = o || {};
   const ex = id && jobById(id), pre = (!ex && custId && custById(custId)) || null;
   const member = ex && isStaff() && (isYm(ex.plan) || planOf(ex.customerId && realCust(ex.customerId)));
-  const j = ex || { id: uid(), ts: Date.now(), title: o.plan ? (planSvc() || {}).name || 'Plumbing Maintenance Visit' : '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T08:00' : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
+  const j = ex || { id: uid(), ts: Date.now(), title: o.plan ? (planSvc() || {}).name || 'Plumbing Maintenance Visit' : '', customer: pre ? pre.name : '', phone: pre ? pre.phone : '', address: pre ? pre.address : '', desc: '', status: day ? 'scheduled' : 'request', start: day ? day + 'T' + JOB_START : '', end: '', crew: [], loc: (sortedLocs()[0] || {}).id || '', tasks: [], mats: [] };
   const crew = crewNames().concat((j.crew || []).filter(c => !crewNames().includes(c)));
   openSheet(() => sheetHead(ex ? 'Edit Job' : 'New Job') + `<form class="sb" id="jobform" data-id="${esc(j.id)}" data-new="${ex ? '' : '1'}">
     ${!ex && isYm(o.plan) ? `<input type="hidden" id="jplan" value="${esc(o.plan)}"><p class="hint"><span class="pill scheduled">Program Visit</span> Maintenance Program visit for ${esc(ymName(o.plan))}. Pick the date and save. The member rate goes on its invoice by itself.</p>` : ''}
@@ -1732,19 +1740,18 @@ function invSheet(id) {
     </div>`;
   if (sqWanted(v) && !sqLinkFor(v) && !SQ.busy.has(id) && !SQ.err.has(id)) setTimeout(() => makeSqLink(id), 0);
   return sheetHead(`${q ? 'Estimate' : 'Invoice'} ${esc(v.num ? numTxt(v.num) : '(no number yet)')}${v.num ? copyBtn(numTxt(v.num), (q ? 'estimate' : 'invoice') + ' number') : ''}`) + `<div class="sb">
-    <div class="acts"><span class="pill big ${s}">${s === 'unpaid' && t.paid > 0.005 && t.balance > 0.005 ? 'Partly paid' : INV_STATUS[s]}</span><span class="grow"></span>${isVoid ? '' : `<button class="btn" data-act="editinv" data-id="${e}">Edit</button>`}</div>
     ${!q && !isVoid && v.status !== 'paid' && t.balance > 0.005 && j && telHref(j.phone) ? `<div class="banner${isOverdue(v) ? '' : ' q'}"><span class="grow">${isOverdue(v) ? `<b>Past due</b> since ${esc(fmtLong(v.due))}.` : `${usd(t.balance)} due ${esc(fmtLong(v.due))}.`}</span><a class="btn sm${isOverdue(v) ? ' p' : ''}" data-act="remind" data-id="${e}" href="sms:${esc(telHref(j.phone))}?&body=${encodeURIComponent(reminderText(v))}">Send Reminder</a></div>` : ''}
     ${!q && v.status === 'paid' ? `<div class="banner ok"><span class="grow"><b>Paid in full</b> on ${esc(fmtLong(v.paidOn || v.date))}${paidHow(v) ? ' by ' + esc(paidHow(v).toLowerCase()) : ''}.</span></div>` : ''}
     ${q ? `<div class="banner q"><span class="grow">Did the customer approve it?</span><span class="qapp" role="group" aria-label="Customer decision"><button class="btn sm${v.approved === true ? ' ok on' : ''}" data-act="qapprove" data-id="${e}" data-v="yes" aria-pressed="${v.approved === true}">Approved</button><button class="btn sm${v.approved === false ? ' d on' : ''}" data-act="qapprove" data-id="${e}" data-v="no" aria-pressed="${v.approved === false}">Not Approved</button></span>${(v.options || []).length ? v.options.map(o => `<button class="btn sm p" data-act="approvequote" data-id="${e}" data-o="${esc(o.id)}">Convert: ${esc(o.name)}</button>`).join('') : `<button class="btn sm p" data-act="approvequote" data-id="${e}">Convert to Invoice</button>`}</div>` : ''}
-    <div class="box">
-      <div class="two"><div><div class="lab">${q ? 'Prepared for' : 'Bill to'}</div><b>${esc(j ? j.customer || 'No customer' : 'Job removed')}</b><div class="hint">${esc(j ? j.address : '')}</div></div>
-      <div><div class="lab">Job</div>${j ? `<button class="link" style="padding:0" data-act="job" data-id="${esc(j.id)}">${esc(j.title)}</button>` : '<span class="hint">Removed</span>'}<div class="hint">Dated ${esc(fmtDay(v.date))}, ${q ? 'valid until' : 'due'} ${esc(fmtDay(v.due))}</div></div></div>
+    <div class="box jdcard ivcard"><h3>${q ? 'Estimate' : 'Invoice'} Details ${isVoid ? '' : `<button class="link" data-act="editinv" data-id="${e}">Edit</button>`}</h3>
+      <div class="jdtop">${j ? `<button class="link jdsvc" data-act="job" data-id="${esc(j.id)}" data-no-tc>${esc(j.title)} ›</button>` : '<b class="jdsvc hint">Job removed</b>'}<span class="pill big ${s}">${s === 'unpaid' && t.paid > 0.005 && t.balance > 0.005 ? 'Partly paid' : INV_STATUS[s]}</span></div>
+      <div class="two"><div class="jdrow"><span class="lab">${q ? 'Estimate Date' : 'Invoice Date'}</span><span>${esc(fmtDay(v.date))}</span></div><div class="jdrow"><span class="lab">${q ? 'Valid Until' : 'Due Date'}</span><span>${esc(fmtDay(v.due))}</span></div></div>
       <div class="tot">${totRows(v, t)}</div>
       ${q && (v.options || []).length ? `<div class="box"><h3>Options</h3>${v.options.map(o => `<div class="mline"><div class="tx"><div class="t">${esc(o.name)}</div></div><b class="num">${usd(t.total + num(o.amount))}</b></div>`).join('')}</div>` : ''}
       ${!q && !isVoid && t.balance > 0 ? `<p class="hint">${(ws => ws.length > 1 ? `Ways to pay on this invoice: ${esc(ws.map(w => w.k).join(', '))}.` : 'Add Zelle, Venmo or Cash App in Settings and they print on every invoice.')(payWays({ ...S.cfg, payLink: sqLinkFor(v) || (SB.client ? 'https://square.link' : '') }))}</p>` : ''}
       ${v.notes ? `<p class="hint">${esc(v.notes)}</p>` : ''}
     </div>
-    ${isVoid ? '' : shareBox(j, v)}
+    ${j ? invCustCard(j, isVoid) : ''}
     ${payBox}
     <div class="box">
       <h3>${q ? 'Materials quoted' : 'Materials and shopping'}</h3>
@@ -3085,13 +3092,28 @@ function setPlan() {
     <div class="acts end"><button type="button" class="btn" data-act="back">Cancel</button><button class="btn p" type="submit">Save</button></div>
   </form>`, { form: true });
 }
+/* Website requests save the person to Customers by themselves, once. They are linked to the customer with the same name, with any
+   missing phone, email or address filled in, or added as a new customer. A new one's id comes from the request's, so two phones
+   doing this at the same moment write the same record. A request with no name, or one that was cancelled, waits for Save to Customers. */
+function reqCustomers() {
+  let changed = false;
+  S.jobs.forEach(j => {
+    if (j.source !== 'web' || j.custAuto || j.status === 'cancelled' || (j.customerId && realCust(j.customerId))) return;
+    const k = nameKey(j.customer); if (!k || k === 'website visitor') return;
+    let c = S.customers.find(x => nameKey(x.name) === k);
+    if (!c) { c = { id: 'c' + j.id, ts: Date.now(), name: j.customer, phone: j.phone || '', email: j.email || '', address: j.address || '', notes: '', from: 'web' }; put('customers', c); }
+    else if ((!c.phone && j.phone) || (!c.email && j.email) || (!c.address && j.address)) { c.phone = c.phone || j.phone || ''; c.email = c.email || j.email || ''; c.address = c.address || j.address || ''; put('customers', c); }
+    j.customerId = c.id; j.custAuto = 1; put('jobs', j); changed = true;
+  });
+  return changed;
+}
 /* The office's reminders: a month before a member's visit month the visit goes on the job list and a task asks for a date,
    checked off once the visit has one; a finished visit moves the plan on to the next one; and a task to thank whoever sent a new paying customer. */
 let PLAN_T = null;
 function planQueue() { if (!isStaff() || readOnly) return; clearTimeout(PLAN_T); PLAN_T = setTimeout(planTasks, 900); }
 function planTasks() {
   if (!isStaff() || readOnly || mode === 'loading' || (mode === 'cloud' && !cloudFresh)) return;
-  const t0 = today(), open = new Map(); let changed = false;
+  const t0 = today(), open = new Map(); let changed = reqCustomers();
   todos().forEach(t => { if (t.done || !t.custId || !/^plan-/.test(t.id)) return; const a = open.get(t.custId); if (a) a.push(t); else open.set(t.custId, [t]); });
   const base = () => ({ ts: Date.now(), by: 'owner', byName: 'RP Management', ...backupWho(), done: false, kind: 'task', remind: '', place: '', cart: false });
   const gone = t => { drop('todos', t.id); changed = true; };
@@ -4966,25 +4988,17 @@ function paidSaid(j) {
 }
 /* Share with the customer: the Customer Portal link and the PDF (estimate, invoice or receipt), side by side.
    Used on a job and on an invoice or estimate. v is the paperwork to send; on a job it is the current invoice, else the estimate. */
-function shareBox(j, v) {
-  if (!j || j.status === 'cancelled') return '';
-  const staff = isStaff(), id = esc(j.id), live = portalOf(j.id), p = portalAny(j.id), x = portalX(j.id), canPortal = !!SB.client && !S.cfg.portalOff;
-  const tile = (act, data, icon, label, sub) => `<button type="button" class="qa" data-act="${act}" ${data}><span class="qi">${icon}</span>${label}<small>${sub}</small></button>`;
-  const docBtn = staff && v && v.status !== 'void' ? tile('shareinv', `data-id="${esc(v.id)}"`, ICON.pdf, isQuote(v) ? 'Estimate' : v.status === 'paid' ? 'Receipt' : 'Invoice', 'PDF by email or text') : '';
-  const portalBtn = !canPortal || (!live && !staff) ? '' : tile(live ? 'portalsend' : 'portalnew', `data-id="${id}"`, ICON.portal, 'Customer Portal', live ? 'Live link, updates itself' : p && p.off ? 'Makes a new link' : 'One link, sent once');
-  if (!docBtn && !portalBtn) return '';
-  const closes = x.closeAt && Date.parse(x.closeAt) > Date.now() ? whenTxt(x.closeAt) : '';
-  const state = !canPortal ? (S.cfg.portalOff ? `The Customer Portal is turned off for everyone.${isOwner() ? ' <button class="link" data-act="portalset">Open the setting</button>' : ''}` : '')
-    : live ? `<span class="pill paid">Portal live</span> ${num(x.views) ? `Opened ${plural(num(x.views), 'time')}, last ${esc(whenTxt(x.seen))}.` : live.sent ? 'Sent, not opened yet.' : 'Not sent yet.'}${closes ? ` Closes ${esc(closes)}.` : ''} It updates by itself, so it only needs sending once.`
-    : p && p.off ? `The last portal link was turned off${p.offOn ? ' ' + esc(fmtDay(p.offOn)) : ''}${p.offBy ? ' by ' + esc(p.offBy) : ''} and can never be used again.`
-    : 'Optional. The Customer Portal is one private link where the customer can follow the job, see the paperwork and pay.';
-  const said = x.said;
-  return `<div class="box sharebox"><h3>Share with the customer</h3>
-    <div class="qacts shareacts duo${portalBtn && docBtn ? '' : ' one'}">${portalBtn}${docBtn}</div>
-    ${state ? `<p class="hint">${state}</p>` : ''}
-    ${said && staff ? `<div class="notice"><div><b>${esc(j.customer || 'The customer')} says they sent ${usd(said.amount)} by ${esc(said.how)}</b>, ${esc(whenTxt(said.at))}. When it arrives, record the payment on the invoice. Their page shows Payment pending until then.</div>
-      <div class="acts"><button class="btn sm" data-act="portalsaidx" data-id="${id}">It Didn’t Arrive, Clear</button></div></div>` : ''}
-    ${live && staff ? `<div class="acts end"><button class="btn sm d" data-act="portaloff" data-id="${id}">Turn Off Portal Link</button><button class="btn sm" data-act="portalrenew" data-id="${id}">Replace Link</button></div>` : ''}</div>`;
+/* The Customer card on an estimate or invoice, laid out like the job's: who, how to reach them, and one Share with Customer button
+   that opens the same share page as the job. */
+function invCustCard(j, isVoid) {
+  const cid = custIdOf(j), c = custOfJob(j), tel = telHref(c.phone);
+  const btns = [tel ? `<a class="btn sm" href="tel:${esc(tel)}">Call</a><a class="btn sm" href="sms:${esc(tel)}">Text</a>` : '', c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">Email</a>` : ''].join('');
+  return `<div class="box sharebox custcard"><h3>Customer</h3>
+      <div>${cid ? `<button class="link" style="padding:0;font-size:17px;font-weight:700" data-act="cust" data-id="${esc(cid)}">${esc(j.customer)} ›</button>` : `<b style="font-size:17px">${esc(j.customer || 'No customer yet')}</b>`}${c.phone ? `<div class="hint">${esc(fmtPhone(c.phone) || c.phone)}</div>` : ''}${j.address ? `<div class="hint">${esc(j.address)}</div>` : ''}</div>
+      ${btns ? `<div class="acts grid4 g${(tel ? 2 : 0) + (c.email ? 1 : 0)}">${btns}</div>` : ''}
+      ${isVoid || j.status === 'cancelled' ? '' : `<button type="button" class="btn p wide jsharebtn" data-act="jobshare" data-id="${esc(j.id)}">${ICON.share}Share with Customer</button>`}
+      ${paidSaid(j)}
+    </div>`;
 }
 /* Share the link: Email, Text or More, laid out like sharing an invoice. */
 function portalSheet(jobId) {
@@ -5099,7 +5113,7 @@ async function onEquipPhoto(el) {
    invite link or from Settings, and Continue goes straight into the app on this phone. */
 const AUTH = { show: false, mode: 'in', email: '', err: '', msg: '', invite: null, preview: false };
 const ROLES = ['Crew', 'Admin', 'Clerk'];
-const ROLE_HINT = { Crew: 'Their own time card, jobs, services and inventory. No invoices, customers, books or settings.', Admin: 'Office and paperwork: sees everything, including invoices, customers, tax books and everyone’s time cards, but not Settings. Has a time card if they want to use it.' , Clerk: 'Office help: invoices, estimates, payments, customers, reports and exports. Can see jobs and inventory but not change them. No Settings.' };
+const ROLE_HINT = { Crew: 'Their own time card, jobs, job checklists and inventory. No invoices, customers, services, books or settings.', Admin: 'Office and paperwork: sees everything, including invoices, customers, tax books and everyone’s time cards, but not Settings. Has a time card if they want to use it.' , Clerk: 'Office help: invoices, estimates, payments, customers, reports and exports. Can see jobs, services and inventory but not change them. No Settings.' };
 /* Older records used other position names. Office maps to Admin, everything else to Crew. Only one Owner. */
 const roleOf = m => !m ? 'Crew' : (m.id === 'owner' || m.role === 'Owner') ? 'Owner' : m.role === 'Clerk' ? 'Clerk' : ['Admin', 'Office'].includes(m.role) ? 'Admin' : 'Crew';
 const EMP_TYPES = ['Full-time employee (W-2)', 'Part-time employee (W-2)', 'Contractor (1099)'];
@@ -5441,7 +5455,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-12', ['Help Center: new Troubleshooting section with quick fixes and what to do when something won’t save, looks old, freezes, won’t send or goes missing', 'No more Pick one to start note on New Estimate or Invoice and the calendar Add New', 'New Estimate or Invoice: both descriptions are two lines', 'Customer records in clear cards: Customer Profile, Open Jobs and Owed, and Past Jobs and Payments', '+ Estimate and + Invoice on a job are normal button height again', 'A job opens on a Job Details card: service and status, job address, job date, and Add Another Service (moved from Tasks). Edit is at the top right of the card. Below it, the Customer card with Call, Text, On My Way and Directions, and a Share with Customer button that opens its own page: Customer Portal, Estimate, Invoice, Completion Report and Progress Report. The Photos card is just for adding photos', 'Job photos: one Photos button, no more Before and After. Photos on the left, Completion Report on the right', 'On My Way or Directions on a job set for another day asks if you want to move it to today', 'Estimate and Invoice buttons on a job show the plus to the left of the word', 'New and Edit Job: Job Address and Job Date sit together on a Job Details card, like the Customer card', 'Work tab: the search bar sits right under the Jobs and Invoices toggle, then the filters', 'Pull down to update shows just the spinning circle, without the Updating message, and the circle sits right at the top of the screen', 'Work tab, Jobs: a Today chip next to All shows every job on today’s date, whatever its status, earliest first. Cancelled jobs are left out', 'Calendar: the green payments group says Payments', 'Work tab, Jobs: the filter chips are All, Requests, Scheduled and In Progress. Completed and cancelled jobs are under All', 'Search: the search box is pinned to the top of the screen and stays there, with results underneath', 'Add New and New Estimate or Invoice: every choice is a card of the same size, with a two-line description. On the Calendar’s Add New, the cards are white and the titles use the calendar’s colors: Task gold, Job navy, Invoice red', 'Directory: every page reads the same way. The Customers, Services, Inventory toggle is on top, then search, then that page’s own buttons, like Maintenance Program and Import Contacts on Customers, or Price Book and Categories on Inventory', 'Work tab, Jobs: the filter chips show just the name, like All or Scheduled, without a count', 'Header: the saving dot, Search, Cart and Settings are spaced evenly', 'Maintenance Plan is now called Maintenance Program. A month before a member’s visit month, the visit goes on the job list by itself as a New Request with the maintenance checklist, and a task reminds you to pick the date. The task checks itself off once the visit has a date', 'Jobs: the Estimate and Invoice box is simpler. Estimate on the left, Invoice on the right, each with a small status on top (Not sent, Sent, Approved, Converted, Unpaid, Paid) and its next step underneath. The Estimate, Work, Invoice, Paid bar is gone', 'On My Way: the app no longer opens a map when you come back from sending the text. Directions on iPhone opens the Maps app itself instead of a web map inside the app, so the app never asks for your location', 'Jobs, estimates and invoices are kept for good. The 18-month archive and its reminder are off, and Settings, Data Usage says so. Photos and sent PDFs still clear on the same schedule', 'Work tab: Jobs opens on Requests when there are any, otherwise Scheduled, otherwise All. Invoices opens on Unpaid when there are any, otherwise All', 'Jobs: whatever you do inside a job, you come back to the job afterward. The × on On My Way, Share, the Customer Portal, reports and the other pages opened from a job goes back to the job. Only the job’s own × or Save and Close leaves it', 'On My Way: one menu for the arrival time, 5 minutes to an hour in 5-minute steps. The app no longer asks for your location or uses a map service. On a job and on Home, Directions now opens Maps right away without texting the customer; On My Way is the one that texts', 'Job status: picking Scheduled on a job with no date asks for the date in a small box, filled in with today. In the job form, picking Scheduled fills in today, and adding a date to a request sets it to Scheduled', 'Shopping cart: it now opens as a full page that stays the same height on Cart, Bought and In Store, with a back arrow at the top left', 'Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left in one go to delete it; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
+  ['2026-12-12', ['Job dates start at 8 AM and end dates at 5 PM when you pick them, instead of whatever time it is', 'Help Center is open to everyone: Admin, Clerk and Crew see only the guides and steps for what their access can use', 'Help Center: Troubleshooting sits second with a Something not working? link at the top, and guides link to each other instead of repeating', 'People who ask for a free quote on the website are saved to Customers by themselves', 'On a job, a saved service on Job Details is a blue link that opens it', 'Estimates and invoices open on a Details card and a Customer card, with one Share with Customer button like the job page', 'Help Center: new Troubleshooting section with quick fixes and what to do when something won’t save, looks old, freezes, won’t send or goes missing', 'No more Pick one to start note on New Estimate or Invoice and the calendar Add New', 'New Estimate or Invoice: both descriptions are two lines', 'Customer records in clear cards: Customer Profile, Open Jobs and Owed, and Past Jobs and Payments', '+ Estimate and + Invoice on a job are normal button height again', 'A job opens on a Job Details card: service and status, job address, job date, and Add Another Service (moved from Tasks). Edit is at the top right of the card. Below it, the Customer card with Call, Text, On My Way and Directions, and a Share with Customer button that opens its own page: Customer Portal, Estimate, Invoice, Completion Report and Progress Report. The Photos card is just for adding photos', 'Job photos: one Photos button, no more Before and After. Photos on the left, Completion Report on the right', 'On My Way or Directions on a job set for another day asks if you want to move it to today', 'Estimate and Invoice buttons on a job show the plus to the left of the word', 'New and Edit Job: Job Address and Job Date sit together on a Job Details card, like the Customer card', 'Work tab: the search bar sits right under the Jobs and Invoices toggle, then the filters', 'Pull down to update shows just the spinning circle, without the Updating message, and the circle sits right at the top of the screen', 'Work tab, Jobs: a Today chip next to All shows every job on today’s date, whatever its status, earliest first. Cancelled jobs are left out', 'Calendar: the green payments group says Payments', 'Work tab, Jobs: the filter chips are All, Requests, Scheduled and In Progress. Completed and cancelled jobs are under All', 'Search: the search box is pinned to the top of the screen and stays there, with results underneath', 'Add New and New Estimate or Invoice: every choice is a card of the same size, with a two-line description. On the Calendar’s Add New, the cards are white and the titles use the calendar’s colors: Task gold, Job navy, Invoice red', 'Directory: every page reads the same way. The Customers, Services, Inventory toggle is on top, then search, then that page’s own buttons, like Maintenance Program and Import Contacts on Customers, or Price Book and Categories on Inventory', 'Work tab, Jobs: the filter chips show just the name, like All or Scheduled, without a count', 'Header: the saving dot, Search, Cart and Settings are spaced evenly', 'Maintenance Plan is now called Maintenance Program. A month before a member’s visit month, the visit goes on the job list by itself as a New Request with the maintenance checklist, and a task reminds you to pick the date. The task checks itself off once the visit has a date', 'Jobs: the Estimate and Invoice box is simpler. Estimate on the left, Invoice on the right, each with a small status on top (Not sent, Sent, Approved, Converted, Unpaid, Paid) and its next step underneath. The Estimate, Work, Invoice, Paid bar is gone', 'On My Way: the app no longer opens a map when you come back from sending the text. Directions on iPhone opens the Maps app itself instead of a web map inside the app, so the app never asks for your location', 'Jobs, estimates and invoices are kept for good. The 18-month archive and its reminder are off, and Settings, Data Usage says so. Photos and sent PDFs still clear on the same schedule', 'Work tab: Jobs opens on Requests when there are any, otherwise Scheduled, otherwise All. Invoices opens on Unpaid when there are any, otherwise All', 'Jobs: whatever you do inside a job, you come back to the job afterward. The × on On My Way, Share, the Customer Portal, reports and the other pages opened from a job goes back to the job. Only the job’s own × or Save and Close leaves it', 'On My Way: one menu for the arrival time, 5 minutes to an hour in 5-minute steps. The app no longer asks for your location or uses a map service. On a job and on Home, Directions now opens Maps right away without texting the customer; On My Way is the one that texts', 'Job status: picking Scheduled on a job with no date asks for the date in a small box, filled in with today. In the job form, picking Scheduled fills in today, and adding a date to a request sets it to Scheduled', 'Shopping cart: it now opens as a full page that stays the same height on Cart, Bought and In Store, with a back arrow at the top left', 'Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left in one go to delete it; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
   ['2026-12-11', ['A new estimate or invoice on a job starts with the job’s price filled in: its service price, or the One-Time price', 'Search is solid all the way down, so the screen behind no longer shows through around the keyboard', 'Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search is its own page, like Safari. The box sits right above the keyboard so you see what you type, results fill the page as you type, the Search key puts the keyboard away, and the X beside the box closes it. Tapping a result leaves Search and opens it', 'New Job: the Service box works like the Customer box. Existing searches your services, New Service adds one right there, and One-Time is a quick task for this job only, like cleaning a showerhead filter, that is not saved as a service. Its price goes on the invoice', 'Price Book and Categories look the same: search at the top, then New Item or New Category, and a back arrow to Inventory. The Price Book no longer has its own Categories tab', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
@@ -5558,7 +5572,7 @@ function settings() {
       ${setRow('setdata', '🗄️', 'Data', 'Backup, restore, clear')}
       ${setRow('usage', '📊', 'Data Usage', 'How much is stored and how long it’s kept')}
     </div>` : ''}
-    <div class="list" style="margin-top:12px">${owner ? setRow('helpcenter', '📘', 'Help Center', 'Step-by-step guides with pictures') : ''}${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
+    <div class="list" style="margin-top:12px">${setRow('helpcenter', '📘', 'Help Center', 'Step-by-step guides with pictures')}${setRow('setabout', 'ℹ️', 'About and Help', mode === 'cloud' && !readOnly ? 'Saving online' : 'Not saving online')}</div>
     ${SB.client && SB.session ? '<div class="acts end"><button type="button" class="btn" data-act="signout">Sign Out</button></div>' : ''}
   </div>`, { live: true, tag: 'settings' });
 }
@@ -5686,7 +5700,11 @@ function backupSheet() {
 }
 const addDaysFrom = (day, n) => { const d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
 /* ================= Help Center =================
-   Owner-only how-to guides with pictures. The words and pictures load on first open from help/, so the app itself stays small.
+   How-to guides with pictures, for everyone. Each person sees only the guides, steps and tips for what their role can use.
+   who: 'oakc' on a guide, a step (its 4th item) or a tip ([text, who]) lists the roles that see it: o Owner, a Admin, k Clerk, c Crew. Left out means everyone.
+   alt: { c: { t, s, intro } } swaps the title, line or intro for a role. ro: 'k' marks an area that role can look at but not change.
+   {{id}} in the text links to another guide, and drops out when that guide isn't for this person.
+   The words and pictures load on first open from help/, so the app itself stays small.
    Each step is text on the left and a small cropped picture on the right. Tap a picture to see it full size. */
 const HELP = { q: '' };
 function helpLoad(then) {
@@ -5696,50 +5714,64 @@ function helpLoad(then) {
   document.head.appendChild(sc);
 }
 const helpImg = n => n ? `help/img/${n}.webp?v=${appVerId()}` : '';
-const helpRow = (k, g) => `<button class="row setrow hrow" data-act="helpguide" data-k="${esc(k)}" data-find="${esc((g.t + ' ' + g.s + ' ' + (g.intro || '') + ' ' + (g.steps || []).map(x => x[0] + ' ' + x[1]).join(' ')).replace(/<[^>]+>/g, '').toLowerCase())}"><span class="grow"><span class="t">${esc(g.t)}</span><span class="s">${esc(g.s)}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
+const helpWho = () => isOwner() ? 'o' : isClerk() ? 'k' : isAdmin() ? 'a' : 'c';
+const helpFor = w => !w || w.includes(helpWho());
+const helpOk = k => { const g = window.RP_HELP && window.RP_HELP.guides[k]; return !!g && helpFor(g.who); };
+/* One guide the way this person sees it. */
+function helpG(k) {
+  const g = window.RP_HELP.guides[k], r = helpWho();
+  return { ...g, ...((g.alt || {})[r] || {}), steps: (g.steps || []).filter(x => helpFor(x[3])), kids: (g.kids || []).filter(helpOk), see: (g.see || []).filter(helpOk), ro: (g.ro || '').includes(r),
+    tips: (g.tips || []).filter(x => typeof x === 'string' || helpFor(x[1])).map(x => typeof x === 'string' ? x : x[0]) };
+}
+const helpTx = s => String(s || '').replace(/\s*\{\{([\w-]+)\}\}/g, (m, k) => helpOk(k) ? ` <button type="button" class="link hgo" data-act="helpguide" data-k="${esc(k)}">${esc(helpG(k).t)} ›</button>` : '');
+const helpPlain = s => String(s || '').replace(/\{\{[\w-]+\}\}/g, '').replace(/<[^>]+>/g, '');
+const helpRow = k => { const g = helpG(k); return `<button class="row setrow hrow" data-act="helpguide" data-k="${esc(k)}"${g.list ? ' data-list="1"' : ''} data-find="${esc(helpPlain(g.t + ' ' + g.s + ' ' + (g.intro || '') + ' ' + g.steps.map(x => x[0] + ' ' + x[1]).join(' ')).toLowerCase())}"><span class="grow"><span class="t">${esc(g.t)}</span><span class="s">${esc(g.s)}</span></span><span class="chev" aria-hidden="true">›</span></button>`; };
 function helpCenter() {
   helpLoad(() => {
     HELP.q = '';
     openSheet(() => {
-      const H = window.RP_HELP, all = H.guides;
+      const H = window.RP_HELP, groups = H.groups.map(gr => ({ t: (gr.alt || {})[helpWho()] || gr.t, ids: gr.ids.filter(helpOk) })).filter(gr => gr.ids.length);
+      const lists = Object.keys(H.guides).filter(k => H.guides[k].list && helpOk(k));
       return sheetHead('Help Center') + `<div class="sb helpc">
-        <p class="hint">How-to guides for every part of the app, with pictures. Start with A Job From Start to Finish for the big picture.</p>
-        <div class="search">${ICON.search}<input id="helpq" type="search" placeholder="Search, like invoice or payroll" autocomplete="off" aria-label="Search the guides"></div>
-        ${H.groups.map(gr => `<div class="hgrp"><h3 class="subh">${esc(gr.t)}</h3><div class="list">${gr.ids.map(k => helpRow(k, all[k])).join('')}</div></div>`).join('')}
-        <div class="hgrp hkids" hidden><h3 class="subh">Reports and Exports</h3><div class="list">${(all.exports.kids || []).map(k => helpRow(k, all[k])).join('')}</div></div>
+        <p class="hint">${isOwner() ? 'How-to guides for every part of the app, with pictures.' : 'How-to guides, with pictures, for the parts of the app your account uses.'} Start with A Job From Start to Finish for the big picture.</p>
+        ${helpOk('fix') ? `<div class="list hfix"><button class="row setrow" data-act="helpguide" data-k="fix"><span class="grow"><span class="t">Something not working?</span><span class="s">Quick fixes and what to try next</span></span><span class="chev" aria-hidden="true">›</span></button></div>` : ''}
+        <div class="search">${ICON.search}<input id="helpq" type="search" placeholder="Search, like ${isStaff() ? 'invoice or payroll' : 'clock in or photos'}" autocomplete="off" aria-label="Search the guides"></div>
+        ${groups.map(gr => `<div class="hgrp"><h3 class="subh">${esc(gr.t)}</h3><div class="list">${gr.ids.map(helpRow).join('')}</div></div>`).join('')}
+        ${lists.map(k => `<div class="hgrp hkids" hidden><h3 class="subh">${esc(helpG(k).t)}</h3><div class="list">${helpG(k).kids.map(helpRow).join('')}</div></div>`).join('')}
         <p class="hint hnone" hidden>No guides match that. Try a shorter word.</p>
       </div>`;
     }, { tag: 'help' });
   });
 }
-/* Search: hide the rows that don't match. Export guides only show while searching, so a search for "payroll" finds the file too. */
+/* Search: hide the rows that don't match. The guides inside a list, like the exports and Troubleshooting, only show while searching, so a search for "payroll" finds the file too. */
 document.addEventListener('input', e => {
   if (!e.target || e.target.id !== 'helpq') return;
   const q = e.target.value.trim().toLowerCase(), root = $('#sheet'); HELP.q = q;
   const words = q.split(/\s+/).filter(Boolean);
   $$('.hgrp', root).forEach(gr => {
     let any = false;
-    $$('.hrow', gr).forEach(r => { const hit = !words.length || words.every(w => r.dataset.find.includes(w)); r.hidden = !hit; any = any || hit; });
+    $$('.hrow', gr).forEach(r => { const hit = !words.length || (!r.dataset.list && words.every(w => r.dataset.find.includes(w))); r.hidden = !hit; any = any || hit; });
     gr.hidden = gr.classList.contains('hkids') ? !words.length || !any : !any;
   });
   const none = $('.hnone', root); if (none) none.hidden = $$('.hrow', root).some(r => !r.hidden && !r.closest('[hidden]'));
 });
 function helpGuide(k) {
-  const H = window.RP_HELP, g = H && H.guides[k]; if (!g) return;
+  if (!helpOk(k)) return;
   openSheet(() => {
-    const steps = g.steps || [], n = steps.length;
+    const g = helpG(k), steps = g.steps, n = steps.length;
     const body = g.list
-      ? `<div class="list">${(g.kids || []).map(x => helpRow(x, H.guides[x])).join('')}</div>`
+      ? `<div class="list">${g.kids.map(helpRow).join('')}</div>`
       : `${g.table ? `<div class="htable"><table><thead><tr>${g.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${g.table.rows.map(r => `<tr>${r.map((c, i) => i ? `<td class="${c === 'No' ? 'no' : c === 'Yes' || c === 'All' ? 'yes' : ''}">${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
         <ol class="hsteps">${steps.map(([t, d, img], i) => `<li class="hstep${img ? '' : ' noimg'}">
-          <div class="htx"><div class="hnum">${n > 1 ? `<span>${i + 1}</span>` : ''}<b>${esc(t.replace(/^\d+\.\s*/, ''))}</b></div><p>${d}</p></div>
+          <div class="htx"><div class="hnum">${n > 1 ? `<span>${i + 1}</span>` : ''}<b>${esc(t.replace(/^\d+\.\s*/, ''))}</b></div><p>${helpTx(d)}</p></div>
           ${img ? `<button type="button" class="himg" data-act="helpzoom" data-src="${esc(helpImg(img))}" aria-label="See the picture for ${esc(t)} full size"><img src="${esc(helpImg(img))}" alt="" loading="lazy" decoding="async"></button>` : ''}
         </li>`).join('')}</ol>`;
     return sheetHead(esc(g.t)) + `<div class="sb helpg">
-      <p class="hintro">${g.intro}</p>
+      ${g.ro ? `<p class="hro">Your account can look at this but not change it. Ask ${esc(S.cfg.owner ? firstName(S.cfg.owner) : 'the owner')} to make changes.</p>` : ''}
+      <p class="hintro">${helpTx(g.intro)}</p>
       ${body}
-      ${(g.tips || []).length ? `<div class="box htips"><h3>Good to Know</h3><ul>${g.tips.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}
-      ${(g.see || []).length ? `<h3 class="subh">Related Guides</h3><div class="list">${g.see.filter(x => H.guides[x]).map(x => helpRow(x, H.guides[x])).join('')}</div>` : ''}
+      ${g.tips.length ? `<div class="box htips"><h3>Good to Know</h3><ul>${g.tips.map(x => `<li>${helpTx(x)}</li>`).join('')}</ul></div>` : ''}
+      ${g.see.length ? `<h3 class="subh">Related Guides</h3><div class="list">${g.see.map(helpRow).join('')}</div>` : ''}
     </div>`;
   }, { tag: 'helpguide' });
 }
@@ -5770,7 +5802,7 @@ const CHANGES_DATA = new Set(['sqtake', 'startfresh', 'delstore', 'convertquote'
 const A = {
   settings: () => settings(),
   setacct: () => setAccount(), setlook: () => setLook(), setabout: () => setAbout(),
-  helpcenter: () => isOwner() && helpCenter(), helpguide: el => isOwner() && helpGuide(el.dataset.k), helpzoom: el => helpZoom(el),
+  helpcenter: () => helpCenter(), helpguide: el => helpGuide(el.dataset.k), helpzoom: el => helpZoom(el),
   setplan: () => isOwner() && setPlan(), planlist: () => isStaff() && planSheet(), planedit: el => planForm(el.dataset.id),
   planend: el => {
     if (!isStaff() || !sure(el, 'End their Maintenance Program enrollment?', 'End Enrollment', 'A visit the app made that has no date yet comes off the job list.')) return; const c = realCust(el.dataset.id); if (!c || !c.plan) return;
@@ -6462,7 +6494,7 @@ document.addEventListener('input', e => {
   else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups();  }
   else if (el.id === 'jcust') jobCustTyped(el);
   else if (el.id === 'jcq') { const r = $('#jcres'); if (r) r.innerHTML = jcResults(el.value); }
-  else if (el.id === 'jstat') { el.dataset.touched = '1'; const d = $('#jstart'); if (el.value === 'scheduled' && d && !d.value) { d.value = nextHourToday(); toast('Job date set to today. Change it if it’s another day.'); } }
+  else if (el.id === 'jstat') { el.dataset.touched = '1'; const d = $('#jstart'); if (el.value === 'scheduled' && d && !d.value) { d.value = dayStart(); toast('Job date set to today at 8 AM. Change it if it’s another day or time.'); } }
   else if (el.id === 'jstart') { const st = $('#jstat'); if (st && el.value && st.value === 'request') st.value = 'scheduled'; }
   else if (el.id === 'cartq') { CART.q = el.value; cartFilter(); }
   else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
