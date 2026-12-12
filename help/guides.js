@@ -8,7 +8,8 @@ window.RP_HELP = {
     { t: 'Money', ids: ['bill', 'pay', 'portal', 'reports'] },
     { t: 'Services and Stock', ids: ['svc', 'pb', 'stock'] },
     { t: 'Team', ids: ['team', 'roles', 'time'] },
-    { t: 'Settings and Data', ids: ['settings', 'books', 'exports'] }
+    { t: 'Settings and Data', ids: ['settings', 'books', 'exports'] },
+    { t: 'Troubleshooting', ids: ['fix'] }
   ],
   guides: {
     nav: {
@@ -369,6 +370,110 @@ window.RP_HELP = {
       ],
       tips: ['This is the easiest file to send your accountant at tax time. Pick Last Year for the dates.'],
       see: ['x-qb']
+    },
+    fix: {
+      t: 'Troubleshooting', s: 'What to do when something isn’t working', list: true,
+      intro: 'Pick what’s going wrong. Start with Quick Fixes: most problems go away after an update or reopening the app, and none of these steps lose anything that’s already saved.',
+      kids: ['fix-first', 'fix-save', 'fix-old', 'fix-stuck', 'fix-button', 'fix-alerts', 'fix-send', 'fix-missing', 'fix-help']
+    },
+    'fix-first': {
+      t: 'Quick Fixes to Try First', s: 'Four steps that fix most problems',
+      intro: 'Try these in order. Check if the problem is gone after each one.',
+      steps: [
+        ['1. Check the dot', 'Look at the dot at the top, next to Search. <b>Green</b>: everything is saved online. <b>Yellow</b>: still saving, give it a few seconds. <b>Red with Offline</b>: no signal. Keep working; changes wait on the phone and save once service is back.', 'fix-dot'],
+        ['2. Pull down to update', 'On any page, pull the screen down until the circle spins, then let go. The app gets the newest version and fresh data.', ''],
+        ['3. Close and reopen', 'Swipe up from the bottom of the screen and pause, then swipe the app up and away. Open it again from the Home Screen.', ''],
+        ['4. Update App', 'Settings, <b>App Version</b>, then <b>Update App</b>. The page also lists what changed recently.', 'fix-ver']
+      ],
+      tips: ['Still stuck? Turn the phone off and on, then open the app again.'],
+      see: ['fix-help']
+    },
+    'fix-save': {
+      t: 'Something Didn’t Save', s: 'A change is missing or went back',
+      intro: 'Every change saves online by itself, and other phones see it within a few seconds. When that can’t happen, the app says so.',
+      steps: [
+        ['Look at the dot', 'Yellow means it’s still saving, so wait a few seconds. Red means you’re offline: the change is kept on this phone and saves by itself when you have signal. Don’t delete the app from the Home Screen while the dot is red, or those changes are lost.', 'fix-dot'],
+        ['Not saving online', 'A yellow box on Home that says <b>Not saving online</b> means changes stay on this phone only. Tap <b>Try Again</b>. If it comes back, take a screenshot of it, since it shows the reason.', ''],
+        ['Check the saving status', 'Settings, <b>About and Help</b> says <b>Saving online: yes</b>, or NO with the reason.', 'fix-about'],
+        ['Forms need Save', 'New Job, Edit Customer, invoices and other forms save when you tap <b>Save</b> or <b>Save and Close</b>. Closing with the X first leaves them as they were.', ''],
+        ['Another phone looks behind', 'Pull down on that phone to bring it up to date.', '']
+      ],
+      see: ['fix-first', 'fix-help']
+    },
+    'fix-old': {
+      t: 'The App Looks Old', s: 'A new button or change isn’t showing',
+      intro: 'Phones keep a copy of the app so it opens fast with no signal. Sometimes that copy is a version behind.',
+      steps: [
+        ['Pull down', 'Pull down on any page and let go. That checks for the newest version.', ''],
+        ['Update App', 'Settings, <b>App Version</b>, then <b>Update App</b>. The version and the date it came out are at the top.', 'fix-ver'],
+        ['Close and reopen', 'If it still looks old, swipe the app away and open it again.', '']
+      ],
+      see: ['fix-first']
+    },
+    'fix-stuck': {
+      t: 'The App Is Frozen or Blank', s: 'Won’t scroll, won’t open, or shows a white screen',
+      intro: 'Your jobs, invoices and customers are stored online, not just on the phone, so these steps are safe.',
+      steps: [
+        ['Close and reopen', 'Swipe up from the bottom and pause, swipe the app away, then open it again.', ''],
+        ['Check the internet', 'Open Safari and load any website. The app works with no signal once it’s open, but signing in needs it.', ''],
+        ['Restart the phone', 'Turn the phone off and on, then open the app.', ''],
+        ['Sign in again', 'If it asks, sign in with the same email and password. Everything comes back as it was.', ''],
+        ['Last resort: add it again', 'Only when the dot was green last time: delete the app icon from the Home Screen, open <b>app.rowlandplumbing.com</b> in Safari, sign in, then tap Share and <b>Add to Home Screen</b>. Turn Notifications back on afterward.', '']
+      ],
+      see: ['fix-help']
+    },
+    'fix-button': {
+      t: 'A Button Does Nothing', s: 'Tapping doesn’t open or change anything',
+      intro: 'Most buttons that can’t do something say why in a short message at the top of the screen.',
+      steps: [
+        ['Read the message at the top', 'It explains things like a missing phone number, or that your account can’t make that change.', ''],
+        ['Close any box first', 'A box in the middle of the screen, like one asking to confirm, has to be answered first. Tap Cancel or the X.', ''],
+        ['View only', 'If the dot says <b>View only</b>, or a message says view-only access, the account can look but not change things. The owner can change that in Settings, <b>Team</b>.', ''],
+        ['Then the quick fixes', 'Pull down to update, or close and reopen the app.', '']
+      ],
+      see: ['fix-first', 'roles']
+    },
+    'fix-alerts': {
+      t: 'No Notifications or Badge Number', s: 'Phone alerts or the number on the app icon don’t show',
+      intro: 'Alerts and the number on the icon need to be turned on once on each phone.',
+      steps: [
+        ['Turn them on in the app', 'Settings, <b>Notifications</b>, then <b>Turn On</b>. Once on, <b>Send a Test</b> checks it works.', ''],
+        ['Allow them on the iPhone', 'iPhone Settings, Notifications, <b>RP Management</b>. Turn on Allow Notifications and Badges. If the app’s Notifications page says <b>Blocked</b>, this is the fix.', 'fix-push'],
+        ['Use the Home Screen app', 'Alerts only work in the app opened from the Home Screen, not in Safari.', ''],
+        ['What the number means', 'The number on the icon counts your unfinished tasks, plus new website requests for the owner and Admin. No number means nothing is waiting.', '']
+      ],
+      see: ['fix-first']
+    },
+    'fix-send': {
+      t: 'A PDF, Text or Email Won’t Send', s: 'Sharing an invoice, estimate or report',
+      intro: 'Sharing opens your phone’s own Messages or Mail with everything filled in. You tap Send there.',
+      steps: [
+        ['Check the customer', 'Text needs a phone number and Email needs an email address on the customer. Open the customer and tap <b>Edit</b> to add them.', ''],
+        ['Try More', 'On the share page, <b>More</b> opens the iPhone share menu, where you can pick Mail, Messages or Save to Files.', ''],
+        ['PDF not attached', 'If Messages or Mail opens without the PDF, set up <b>One-Tap PDF</b> in Settings.', '']
+      ],
+      see: ['pay', 'reports']
+    },
+    'fix-missing': {
+      t: 'Something Is Missing', s: 'A job, invoice or customer isn’t where you expect',
+      intro: 'Usually it’s just hidden by a filter.',
+      steps: [
+        ['Check the filter', 'Jobs and Invoices open on a filter, like Requests or Unpaid. Tap <b>All</b> to see everything.', ''],
+        ['Search for it', 'Tap the magnifying glass at the top and type a name, street, phone or invoice number.', ''],
+        ['Just deleted it?', 'Tap <b>Undo</b> in the message at the top. It only stays a few seconds.', ''],
+        ['Restore a backup', 'Settings, <b>Data</b>, <b>Restore a Backup</b> brings back everything in that file, but it replaces what’s in the app now. Talk to Solomon before using it.', '']
+      ],
+      see: ['x-backup', 'fix-help']
+    },
+    'fix-help': {
+      t: 'Still Not Working', s: 'How to get help fast',
+      intro: 'A screenshot and a few words make it quick to fix.',
+      steps: [
+        ['Take a screenshot', 'Press the side button and volume up together. Get the whole screen, including the dot at the top.', ''],
+        ['Say what happened', 'What you tapped, what you expected, and what happened instead.', ''],
+        ['Send it to Solomon', 'Text the screenshot and the note. Settings, <b>About and Help</b> has the version number to include.', 'fix-about']
+      ],
+      see: ['fix-first']
     }
   }
 };
