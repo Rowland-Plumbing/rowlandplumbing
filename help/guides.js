@@ -33,7 +33,7 @@ window.RP_HELP = {
       steps: [
         ['1. Add the customer', 'Directory, Customers, <b>New Customer</b>. Or skip this and add them right inside the new job.', 'cust-new'],
         ['2. Create the job', 'Work, <b>New Job</b>. Pick the service, pick or add the customer, and set the date. Picking a service fills in the tasks, materials and price for you.', 'job-form-svc'],
-        ['3. Send an estimate (optional)', 'In the job, under Estimate and Invoice, tap <b>Create Estimate</b> on the left. Skip it for small jobs and tap <b>Create Invoice</b> on the right later instead.', 'bill-start'],
+        ['3. Send an estimate (optional)', 'In the job, under Estimate and Invoice, tap <b>+ Estimate</b> on the left. Skip it for small jobs and tap <b>+ Invoice</b> on the right later instead.', 'bill-start'],
         ['4. Customer approves', 'Open the estimate, tap <b>Approved</b>, then <b>Convert to Invoice</b>. The estimate becomes the invoice with the same lines.', 'bill-approve'],
         ['5. Head out', 'On the job, <b>On My Way</b> texts the customer the arrival time you pick. <b>Directions</b> opens Maps without texting anyone.', 'job-contact'],
         ['6. Arrive and do the work', 'Set the status to <b>In Progress</b> when you get there. The app stamps your arrival time. Check off tasks and mark materials used as you go.', 'job-status'],
@@ -64,10 +64,11 @@ window.RP_HELP = {
         ['Pick the service', 'The Service box works like the Customer box. <b>Existing</b> lists your saved services. Type to narrow the list, like water heater, and tap one. Its tasks, materials and price come with it. <b>New Service</b> adds a service with its name, price and hours, and saves it to your Services for next time.', 'job-form-svc'],
         ['One-time work', 'For a quick task you won’t do again, like cleaning the filter behind a showerhead, tap <b>One-Time</b>. Type a short description, and a price if you know it. It goes on this job only, becomes its task, and the price goes on the invoice. It is not saved as a service.', 'job-form-once'],
         ['Pick the customer', 'Choose an <b>Existing</b> customer or add a <b>New Customer</b> right there.', 'job-form-cust'],
-        ['Address and date', 'The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
+        ['Address and date', 'These are on the <b>Job Details</b> card. The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
         ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived. Picking Scheduled on a job with no date asks for the date first, with today filled in.', 'job-status'],
         ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> and Directions.', 'job-contact'],
         ['On My Way', 'Pick about how long until you get there, from 5 minutes to an hour. <b>Text Customer</b> opens the message ready to send. The app doesn’t use your location. The Customer Portal shows the same arrival time. When you’re ready to drive, tap <b>Directions</b> and your Maps app opens.', 'job-omw'],
+        ['Going on a different day', 'If the job is set for another day, like the 15th when it’s the 13th, On My Way and Directions first show the date in red and ask about moving it. <b>Yes, Move to Today</b> moves the job to today at the current time. <b>No, Keep</b> leaves the date alone. Either way, On My Way or Maps opens next.', 'job-omw-day'],
         ['Website requests', 'Requests from your website land on Home under <b>New Requests</b> and send you a notification. Open one, call the customer, then set a date to make it Scheduled.', 'job-requests']
       ],
       tips: ['A job with a date shows on the Calendar and in Today’s Jobs on Home.', 'Cancelled jobs stay on record. Change the status back any time.'],
@@ -107,7 +108,7 @@ window.RP_HELP = {
       t: 'Estimates and Invoices', s: 'Start either way, convert, options and terms',
       intro: 'You can start with an estimate and convert it to an invoice once the customer says yes, or skip the estimate and go straight to an invoice. Both are tied to a job.',
       steps: [
-        ['Start from the job', 'Open the job. Under <b>Estimate and Invoice</b>, the estimate is on the left and the invoice on the right, each with its status on top, like Not sent, Sent, Converted, Unpaid or Paid. Tap <b>Create Estimate</b>, or <b>Create Invoice</b> to skip straight to billing. Either one starts with the job’s service price, or its One-Time price, already filled in.', 'bill-start'],
+        ['Start from the job', 'Open the job. Under <b>Estimate and Invoice</b>, the estimate is on the left and the invoice on the right, each with its status on top, like Not sent, Sent, Converted, Unpaid or Paid. Tap <b>+ Estimate</b>, or <b>+ Invoice</b> to skip straight to billing. Either one starts with the job’s service price, or its One-Time price, already filled in.', 'bill-start'],
         ['Or from the Invoices list', 'Tap <b>Work</b>, then <b>Invoices</b>, then <b>New Estimate/Invoice</b>, and pick the job.', 'bill-from-work'],
         ['Labor', 'Pick the job. Hours fill in from the job’s tasks and the rate comes from Settings. Change either one for this estimate.', 'bill-labor'],
         ['Materials', '<b>Copy from Job</b> brings in the job’s materials with your prices. Add more from the Price Book. Change the quantity or price on any line.', 'bill-mats'],
@@ -150,11 +151,11 @@ window.RP_HELP = {
       see: ['pay', 'reports']
     },
     reports: {
-      t: 'Reports and Photos', s: 'Progress and completion reports, before and after photos',
-      intro: 'A completion report shows the customer what was done, with the tasks, parts and your after photos. A progress report does the same partway through a bigger job.',
+      t: 'Reports and Photos', s: 'Progress and completion reports, and job photos',
+      intro: 'A completion report shows the customer what was done, with the tasks, parts and your photos. A progress report does the same partway through a bigger job.',
       steps: [
-        ['Take photos', 'In the job, under <b>Photos</b>, add <b>Before</b> and <b>After</b> photos. Turn the phone sideways. After photos print on the completion report, 3 to a page.', 'rep-photos'],
-        ['Make the report', 'At the bottom of the job tap <b>Progress Report</b> or <b>Completion Report</b>.', 'rep-buttons'],
+        ['Take photos', 'In the job, under <b>Photos</b>, tap <b>Photos</b> on the left to add them. Turn the phone sideways. They print on the completion report, 3 to a page. <b>Completion Report</b> is on the right.', 'rep-photos'],
+        ['Make the report', 'Under Photos, tap <b>Completion Report</b> on the right. If the job isn’t finished, <b>Send a Progress Report</b> is just below.', 'rep-buttons'],
         ['Check and send it', 'The report fills itself in from the job. Tap <b>Share</b> to send the PDF, <b>Copy as Text</b> for a message, or Save to Customer Portal.', 'rep-view']
       ],
       tips: ['Photos are deleted from the app after midnight on the day the report is sent, to save space. The PDF keeps them.', 'The warranty note printed on reports is in Settings, Invoices and Estimates.'],
