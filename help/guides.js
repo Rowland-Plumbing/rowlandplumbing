@@ -50,7 +50,8 @@ window.RP_HELP = {
       steps: [
         ['Open Customers', 'Tap <b>Directory</b>, then <b>Customers</b>, then <b>New Customer</b> at the top right.', 'cust-new'],
         ['Fill in their details', 'Only the name is required. Add a phone and email so you can text or email them paperwork. <b>Use iPhone Contact</b> fills everything in from a contact on your phone. Notes are for you, like gate codes or pets.', 'cust-form'],
-        ['Save', 'Tap <b>Save</b>. Their record opens, showing what they owe, their jobs, and Call, Text and Directions buttons. <b>New Job for This Customer</b> starts a job with them already filled in.', 'cust-record'],
+        ['Save', 'Tap <b>Save</b>. Their record opens on the <b>Customer Profile</b>: phone, email, address and notes, with Call, Text, Email and Directions. <b>Edit</b> is at the top right of the card.', 'cust-record'],
+        ['Open and past work', 'Under the profile, <b>Open Jobs and Owed</b> lists jobs not finished yet, invoices they still owe and estimates waiting on them. <b>New Job for This Customer</b> is at the bottom of that card. <b>Past Jobs and Payments</b> below it lists finished jobs and paid invoices.', 'cust-open'],
         ['Bring in many at once', 'Tap <b>Import Contacts</b> under the search box on Customers to pick several people from your phone’s contacts in one go.', 'cust-import']
       ],
       tips: ['You can also add a new customer while making a job: pick New Customer instead of Existing.', 'Website requests come in with the customer’s details. Open the request and tap Save to Customers to keep them.', 'Did another customer send them? Fill in Referred By, and that customer earns a thank-you discount once the new one pays.'],
