@@ -871,6 +871,7 @@ function bizCard() {
   </div>`;
 }
 
+/* Work tab filters: All always shows. Each status shows only while some job has it (or while it's the one picked). */
 const JOB_FILTERS = { all: ['All', () => true], request: ['Requests', j => j.status === 'request'], scheduled: ['Scheduled', j => j.status === 'scheduled'], progress: ['In Progress', j => j.status === 'progress'], done: ['Completed', j => j.status === 'done'], cancelled: ['Cancelled', j => j.status === 'cancelled'] };
 /* Job summary used on Home and Jobs. Left: status, service, customer, address. Right: date and time, invoice number and status. */
 function invTag(j) {
@@ -919,7 +920,7 @@ function jobList() {
 function vJobs() {
   if (!JOB_FILTERS[UI.jobFilter]) UI.jobFilter = 'all';
   return `${pageHead('Jobs', `<button class="btn p" data-act="newjob">${ICON.plus}New Job</button>`)}
-  <div class="seg">${Object.entries(JOB_FILTERS).filter(([k, [, f]]) => (k !== 'request' && k !== 'cancelled') || S.jobs.some(f) || UI.jobFilter === k).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
+  <div class="seg">${Object.entries(JOB_FILTERS).filter(([k, [, f]]) => k === 'all' || S.jobs.some(f) || UI.jobFilter === k).map(([k, [label, f]]) => `<button class="chip" data-act="jobfilter" data-k="${k}" aria-pressed="${UI.jobFilter === k}">${label} <span class="c">${S.jobs.filter(f).length}</span></button>`).join('')}</div>
   <div class="search">${ICON.search}<input id="jobq" type="search" placeholder="Search jobs, customers, addresses" value="${esc(UI.jobQuery)}" autocomplete="off" aria-label="Search jobs"></div>
   <div class="jobs" id="joblist">${jobList()}</div>`;
 }
@@ -1061,12 +1062,12 @@ function serviceForm(id) {
 function svcTasksHTML() {
   if (!SVC.tasks.length) return '<p class="hint">No tasks yet.</p>';
   const hrs = SVC.tasks.reduce((a, t) => a + num(t.hrs), 0);
-  return SVC.tasks.map(t => `<div class="srow"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(unitVal(t))}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="${unitOf(t) === 'h' ? 'Hours' : 'Minutes'} for ${esc(t.name)}">${unitBtn('svctaskunit', unitOf(t), ` data-t="${esc(t.id)}"`)}<button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${durTxt(hrs)} in all.</p>`;
+  return SVC.tasks.map(t => `<div class="srow swr"><span class="tx"><b>${esc(t.name)}</b><small>${esc((DIFF[t.diff] || DIFF.m).label)}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(unitVal(t))}" data-change="svctaskhrs" data-t="${esc(t.id)}" aria-label="${unitOf(t) === 'h' ? 'Hours' : 'Minutes'} for ${esc(t.name)}">${unitBtn('svctaskunit', unitOf(t), ` data-t="${esc(t.id)}"`)}<button type="button" class="x" data-act="svcdeltask" data-t="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">×</button></div>`).join('') + `<p class="hint">About ${durTxt(hrs)} in all.</p>`;
 }
 function svcMatsHTML() {
   if (!SVC.mats.length) return '<p class="hint">No materials yet.</p>';
   const total = svcMatCost(SVC), price = num(($('#svprice') || {}).value || SVC.price);
-  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="srow"><span class="tx"><b>${esc(m.name)}</b><small>${esc([szTxt(m.size), c ? 'about ' + usd(c) : 'no price yet'].filter(Boolean).join(' · '))}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(m.qty)}" data-change="svcmatqty" data-m="${esc(m.id)}" aria-label="Quantity of ${esc(m.name)}"><span class="u">${esc(m.unit || 'ea')}</span><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div>`; }).join('')
+  return SVC.mats.map(m => { const c = num(m.qty) * priceOf(m.name, m.size); return `<div class="srow swr"><span class="tx"><b>${esc(m.name)}</b><small>${esc([szTxt(m.size), c ? 'about ' + usd(c) : 'no price yet'].filter(Boolean).join(' · '))}</small></span><input class="q" type="number" inputmode="decimal" min="0" step="any" value="${esc(m.qty)}" data-change="svcmatqty" data-m="${esc(m.id)}" aria-label="Quantity of ${esc(m.name)}"><span class="u">${esc(m.unit || 'ea')}</span><button type="button" class="x" data-act="svcdelmat" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div>`; }).join('')
     + (total ? `<p class="hint">Materials about ${usd(total)}${price ? `, ${price - total >= 0 ? `leaving about ${usd(price - total)} for labor and profit at ${usd(price)}` : `more than the ${usd(price)} price`}` : ''}.</p>` : '');
 }
 
@@ -1211,13 +1212,86 @@ const sheetHead = (title, backAlways) => `<div class="shd">${STACK.length > 1 ||
 const gone = what => sheetHead(what) + `<div class="sb"><p class="empty">This ${what.toLowerCase()} was deleted.</p></div>`;
 const options = (pairs, selected) => pairs.map(([v, label]) => `<option value="${esc(v)}"${String(v) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`).join('');
 const locOptions = selected => options(sortedLocs().map(l => [l.id, l.name]), selected);
-/* Destructive buttons ask for a second tap instead of a browser confirm. */
-function sure(el, label) {
+/* Before a bigger delete (a job, an invoice, a customer) or a step that can't be taken back: a small box over the screen
+   asks first, with Cancel on the left and the action on the right. Tapping the action runs the same button again. */
+function sure(el, title, ok, note) {
   if (el.dataset.sure) return true;
-  el.dataset.sure = '1'; const was = el.innerHTML; el.textContent = label;
-  setTimeout(() => { if (el.isConnected) { delete el.dataset.sure; el.innerHTML = was; } }, 4000);
+  confirmBox(title, note, ok || 'Delete', () => {
+    el.dataset.sure = '1';
+    try { if (el.isConnected) el.click(); else if (A[el.dataset.act]) A[el.dataset.act](el); } finally { delete el.dataset.sure; }
+  });
   return false;
 }
+function confirmBox(title, note, ok, onOk) {
+  let m = $('#cfm'); if (!m) { m = document.createElement('div'); m.id = 'cfm'; document.body.appendChild(m); }
+  const prev = document.activeElement;
+  m.innerHTML = `<div class="cfmbox" role="alertdialog" aria-modal="true" aria-labelledby="cfmt"${note ? ' aria-describedby="cfmn"' : ''}><h3 id="cfmt">${esc(title)}</h3>${note ? `<p id="cfmn">${esc(note)}</p>` : ''}
+    <div class="cfmacts"><button type="button" class="btn" data-cfm="no">Cancel</button><button type="button" class="btn red" data-cfm="ok">${esc(ok)}</button></div></div>`;
+  m.classList.add('on');
+  const close = () => { m.classList.remove('on'); m.innerHTML = ''; document.removeEventListener('keydown', key, true); try { if (prev && prev.isConnected) prev.focus({ preventScroll: true }); } catch (e) { /* fine */ } };
+  const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', key, true);
+  m.onclick = e => { e.stopPropagation(); e.preventDefault(); const b = e.target.closest('[data-cfm]'); if (b && b.dataset.cfm === 'ok') { close(); onOk(); } else if (b || e.target === m) close(); };
+  setTimeout(() => { const b = m.querySelector('[data-cfm=no]'); if (b) b.focus({ preventScroll: true }); }, 30);
+}
+
+/* Swipe to delete. Small rows (a task, a material, a payment, a type, a time entry...) have no × on a phone.
+   Start on the right side of the row and slide it all the way to the left: a red Delete button shows. Tap it to delete,
+   and a message offers Undo. A slide that starts on the left, stops short, or runs up and down does nothing, so a scroll
+   or a stray touch can't delete. On a computer the × stays, and it also offers Undo. */
+const SW = { row: null, open: null, on: false, x0: 0, y0: 0, dx: 0, w: 0, pid: null, block: 0 };
+const swAct = r => r.querySelector('button.x[data-act]');
+function swPaint(r, dx, anim) {
+  let b = r.querySelector(':scope > .swdel');
+  if (!b) {
+    b = document.createElement('button'); b.type = 'button'; b.className = 'swdel'; b.tabIndex = -1;
+    const x = swAct(r); b.textContent = r.dataset.sw || 'Delete'; b.setAttribute('aria-label', (x && x.getAttribute('aria-label')) || b.textContent);
+    r.appendChild(b); r.classList.add('swing');
+  }
+  r.classList.toggle('swanim', !!anim);
+  /* Clip to the row's own spot, so the text slides under the edge instead of out over the box. */
+  r.style.transform = dx ? `translateX(${dx}px)` : ''; b.style.width = `${-dx}px`;
+  r.style.clipPath = dx ? `polygon(${-dx}px -4px, calc(100% + ${-dx}px) -4px, calc(100% + ${-dx}px) calc(100% + 4px), ${-dx}px calc(100% + 4px))` : '';
+}
+function swClose(r, now) {
+  if (!r) return; if (SW.open === r) SW.open = null;
+  const done = () => { if (SW.open === r || SW.row === r) return; r.classList.remove('swing', 'swanim'); r.style.transform = ''; r.style.clipPath = ''; const b = r.querySelector(':scope > .swdel'); if (b) b.remove(); };
+  if (now || !r.isConnected) return done();
+  swPaint(r, 0, true); setTimeout(done, 220);
+}
+document.addEventListener('pointerdown', e => {
+  if (SW.open && !SW.open.contains(e.target)) swClose(SW.open);
+  const r = e.target.closest('.swr'); if (!r || e.button > 0 || r === SW.open || !swAct(r)) return;
+  const f = e.target.closest('input,textarea,select'); if (f && (e.pointerType === 'mouse' || f === document.activeElement)) return;
+  const b = r.getBoundingClientRect(); if (e.clientX < b.left + b.width * 0.6) return;   // has to start on the right side
+  Object.assign(SW, { row: r, on: false, x0: e.clientX, y0: e.clientY, dx: 0, w: b.width, pid: e.pointerId });
+}, true);
+document.addEventListener('pointermove', e => {
+  const r = SW.row; if (!r || e.pointerId !== SW.pid) return;
+  const dx = e.clientX - SW.x0, dy = e.clientY - SW.y0;
+  if (!SW.on) {
+    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { SW.row = null; return; }
+    if (dx > -12) return;
+    SW.on = true; if (document.activeElement && r.contains(document.activeElement)) document.activeElement.blur();
+  }
+  SW.dx = Math.min(0, dx); swPaint(r, SW.dx);
+}, { passive: true });
+const swEnd = e => {
+  const r = SW.row; if (!r || (e && e.pointerId !== SW.pid)) return; SW.row = null;
+  if (!SW.on) return; SW.block = Date.now();
+  if (e && e.type === 'pointerup' && -SW.dx >= Math.max(110, SW.w * 0.45)) { SW.open = r; swPaint(r, -92, true); }   // all the way across: show Delete
+  else swClose(r);
+};
+document.addEventListener('pointerup', swEnd, true);
+document.addEventListener('pointercancel', swEnd, true);
+document.addEventListener('click', e => {
+  if (Date.now() - SW.block < 450 && !e.target.closest('.swdel')) { e.preventDefault(); e.stopPropagation(); return; }   // the slide itself isn't a tap
+  const d = e.target.closest('.swdel'); if (!d) return;
+  e.preventDefault(); e.stopPropagation();
+  const r = d.parentElement, x = swAct(r); swClose(r, true); if (x) x.click();
+}, true);
+/* Every swipe or × delete ends here: the message with Undo. */
+const gone2 = (msg, undo) => toastUndo(msg, undo);
 
 /* ================= material picker ================= */
 /* Search the price book or drill down: category, type, item, size. Used on jobs, invoices and inventory. */
@@ -1280,7 +1354,7 @@ function matRow(j, m) {
   const state = !m.used && j.status === 'done' ? `<span class="pill">Not used</span>` : m.used ? `<span class="pill used">Used</span><button class="link" data-act="undouse" data-id="${esc(j.id)}" data-m="${esc(m.id)}">Undo</button>`
     : short <= 0 ? '<span class="pill paid">In stock</span>'
     : `<button class="pill overdue pillbtn" data-act="cart" title="Open the shopping cart">${h.qty && !h.level ? `Short ${short}` : 'Out of stock'}</button>`;
-  return `<div class="mline"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc([szTxt(m.size), m.used ? `${m.qty} ${m.unit || ''}`.trim() : have].filter(Boolean).join(' · '))}</div></div>
+  return `<div class="mline swr"><div class="tx"><div class="t">${esc(m.name)}</div><div class="s">${esc([szTxt(m.size), m.used ? `${m.qty} ${m.unit || ''}`.trim() : have].filter(Boolean).join(' · '))}</div></div>
     <div class="mact">${m.used ? '' : `<span class="step sm"><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="-1" aria-label="One less">−</button><span>${esc(m.qty)}<small>${esc(m.unit || 'ea')}</small></span><button data-act="matqty" data-id="${esc(j.id)}" data-m="${esc(m.id)}" data-d="1" aria-label="One more">+</button></span>`}${state}<button class="x" data-act="delmat" data-id="${esc(j.id)}" data-m="${esc(m.id)}" aria-label="Remove ${esc(m.name)}">×</button></div></div>`;
 }
 /* One tap at the end of a job: mark it done, confirm materials, build the invoice and open Send. */
@@ -1428,7 +1502,7 @@ function jobSheet(id) {
       <h3><span data-adv>Progress</span><span data-simple>Tasks</span> <span class="big num" data-adv>${p.pct}%</span><span class="hint" data-simple>${p.doneCount} of ${p.count} done</span></h3>
       <div data-adv>${pipe(p.pct, true)}
       <p class="hint">${p.doneCount} of ${plural(p.count, 'task')} done, ${p.doneHrs} of ${p.hrs} estimated hours. Each task counts by its hours, so one hard task moves the bar more than several quick ones.</p></div>
-      <div>${(j.tasks || []).map(t => `<div class="task${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(durTxt(taskWeight(t)))}</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet.</p>'}</div>
+      <div>${(j.tasks || []).map(t => `<div class="task swr${t.done ? ' dn' : ''}"><label><input type="checkbox" data-change="tasktoggle" data-id="${esc(id)}" data-t="${esc(t.id)}"${t.done ? ' checked' : ''}><span class="tn">${esc(t.name)}</span></label><span class="diff ${esc(t.diff)}" data-adv>${(DIFF[t.diff] || DIFF.m).label}</span><span class="hint num" data-adv>${esc(durTxt(taskWeight(t)))}</span><button class="x" data-act="deltask" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Delete task ${esc(t.name)}">×</button></div>`).join('') || '<p class="hint">No tasks yet.</p>'}</div>
       <div class="f"><label for="taskname">Add a task</label><input id="taskname" data-keep placeholder="Like: connect upstairs fixtures" autocomplete="off"></div>
       <div class="three"><div class="f" data-adv><label for="taskdiff">Difficulty</label><select id="taskdiff" data-keep>${options(Object.entries(DIFF).map(([k, d]) => [k, d.label]), 'm')}</select></div><div class="f" data-adv><label for="taskhrs">Est. time</label><span class="tuin"><input id="taskhrs" data-keep type="number" inputmode="decimal" step="any" min="0" placeholder="Auto">${unitBtn('tuflip', 'min', ' id="tasktu"')}</span></div><button class="btn p" data-act="addtask" data-id="${esc(id)}">${ICON.plus}Add</button></div>
       <div class="f" data-owner><label for="jobtpl">Add a service</label><select id="jobtpl" data-change="jobtemplate" data-id="${esc(id)}"><option value="">Choose a service…</option>${options(svcOptions(), '')}</select><span class="hint">Adds that service’s tasks and materials to this job.</span></div>
@@ -1616,7 +1690,7 @@ function invSheet(id) {
   const j = jobById(v.jobId), t = invTotals(v), s = invState(v), lines = v.lines || [], q = isQuote(v), isVoid = v.status === 'void', pays = v.payments || [], e = esc(id);
   const anyShort = !q && !isVoid && lines.some(l => { const m = j && (j.mats || []).find(x => keyOf(x.name, x.size) === keyOf(l.name, l.size)); return !(m && m.used) && onHand(l.name, l.size).qty < num(l.qty); });
   const payBox = q || isVoid ? '' : `<div class="box"><h3>Payments <span class="hint">${v.status === 'paid' ? 'Paid in full' : `${usd(t.balance)} still due`}</span></h3>${sqStatus(v)}
-      <div>${pays.map(p => `<div class="mline"><div class="tx"><div class="t">${esc(p.method || 'Payment')}</div><div class="s">${esc(fmtDay(p.date))}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="mact"><b class="num">${usd(p.amount)}</b><button class="x" data-act="delpay" data-id="${e}" data-p="${esc(p.id)}" aria-label="Remove payment">×</button></div></div>`).join('')
+      <div>${pays.map(p => `<div class="mline swr"><div class="tx"><div class="t">${esc(p.method || 'Payment')}</div><div class="s">${esc(fmtDay(p.date))}${p.note ? ' · ' + esc(p.note) : ''}</div></div><div class="mact"><b class="num">${usd(p.amount)}</b><button class="x" data-act="delpay" data-id="${e}" data-p="${esc(p.id)}" aria-label="Remove payment">×</button></div></div>`).join('')
         || (v.status === 'paid' ? `<p class="hint">Marked paid ${esc(fmtDay(v.paidOn || v.date))}. <button class="link" data-act="invstatus" data-id="${e}" data-s="unpaid">Undo</button></p>` : '<p class="hint">No payments yet.</p>')}</div>
       ${v.status !== 'paid' && t.balance > 0.005 ? `<div class="three"><div class="f"><label for="payamt">Amount, $</label><input id="payamt" data-keep type="number" inputmode="decimal" min="0" step="any" value="${t.balance.toFixed(2)}"></div><div class="f"><label for="paymethod">How</label><select id="paymethod" data-keep>${options(PAY_METHODS.map(x => [x, x]), 'Check')}</select></div><div class="f"><label for="paydate">Date</label><input id="paydate" data-keep type="date" value="${today()}"></div></div>
       <div class="f"><label for="paynote">Note</label><input id="paynote" data-keep placeholder="Check number, deposit, final payment" autocomplete="off"></div>
@@ -1715,18 +1789,18 @@ function readDraft() {
 }
 function paintLines() {
   const el = $('#vlines'); if (!el) return;
-  el.innerHTML = DRAFT.lines.map(l => `<div class="ln"><div><b>${esc(l.name)}</b><div class="hint">${l.size ? esc(szTxt(l.size)) + ' · ' : ''}per ${esc(l.unit || 'ea')}</div></div><b class="num" data-linetotal>${usd(num(l.qty) * num(l.price))}</b>
+  el.innerHTML = DRAFT.lines.map(l => `<div class="ln swr"><div><b>${esc(l.name)}</b><div class="hint">${l.size ? esc(szTxt(l.size)) + ' · ' : ''}per ${esc(l.unit || 'ea')}</div></div><b class="num" data-linetotal>${usd(num(l.qty) * num(l.price))}</b>
     <div class="ctl"><label>Qty <input type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty)}" data-line="${esc(l.id)}" data-k="qty" aria-label="Quantity of ${esc(l.name)}"></label><label>$ each <input type="number" inputmode="decimal" min="0" step="any" value="${esc(l.price)}" data-line="${esc(l.id)}" data-k="price" aria-label="Price each for ${esc(l.name)}"></label><button type="button" class="x" data-act="delline" data-l="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">×</button></div></div>`).join('')
     || '<p class="hint">No materials yet.</p>';
   paintTotals();
 }
 function paintFees() {
   const el = $('#vfees'); if (!el) return;
-  el.innerHTML = (DRAFT.fees || []).map(f => `<div class="ln fee"><div class="ctl"><label class="grow">What <input value="${esc(f.name)}" list="feelist" data-fee="${esc(f.id)}" data-k="name" placeholder="Service call" aria-label="Charge name"></label><label>$ <input type="number" inputmode="decimal" min="0" step="any" value="${esc(f.amount)}" data-fee="${esc(f.id)}" data-k="amount" aria-label="Charge amount"></label><button type="button" class="x" data-act="delfee" data-f="${esc(f.id)}" aria-label="Remove charge">×</button></div></div>`).join('');
+  el.innerHTML = (DRAFT.fees || []).map(f => `<div class="ln fee swr"><div class="ctl"><label class="grow">What <input value="${esc(f.name)}" list="feelist" data-fee="${esc(f.id)}" data-k="name" placeholder="Service call" aria-label="Charge name"></label><label>$ <input type="number" inputmode="decimal" min="0" step="any" value="${esc(f.amount)}" data-fee="${esc(f.id)}" data-k="amount" aria-label="Charge amount"></label><button type="button" class="x" data-act="delfee" data-f="${esc(f.id)}" aria-label="Remove charge">×</button></div></div>`).join('');
 }
 function paintOpts() {
   const el = $('#vopts'); if (!el) return;
-  el.innerHTML = (DRAFT.options || []).map((o, i) => `<div class="ln fee"><div class="ctl"><label class="grow">${['Good', 'Better', 'Best'][i] || 'Option'} <input value="${esc(o.name)}" data-opt="${esc(o.id)}" data-k="name" placeholder="${['40 gal, 6-year warranty', '50 gal, 9-year warranty', 'Tankless'][i] || 'What they get'}" aria-label="Option name"></label><label>+$ <input type="number" inputmode="decimal" min="0" step="any" value="${esc(o.amount)}" data-opt="${esc(o.id)}" data-k="amount" aria-label="Option amount"></label><button type="button" class="x" data-act="delopt" data-o="${esc(o.id)}" aria-label="Remove option">×</button></div></div>`).join('');
+  el.innerHTML = (DRAFT.options || []).map((o, i) => `<div class="ln fee swr"><div class="ctl"><label class="grow">${['Good', 'Better', 'Best'][i] || 'Option'} <input value="${esc(o.name)}" data-opt="${esc(o.id)}" data-k="name" placeholder="${['40 gal, 6-year warranty', '50 gal, 9-year warranty', 'Tankless'][i] || 'What they get'}" aria-label="Option name"></label><label>+$ <input type="number" inputmode="decimal" min="0" step="any" value="${esc(o.amount)}" data-opt="${esc(o.id)}" data-k="amount" aria-label="Option amount"></label><button type="button" class="x" data-act="delopt" data-o="${esc(o.id)}" aria-label="Remove option">×</button></div></div>`).join('');
 }
 function paintTotals() {
   const el = $('#vtotals'); if (!el) return;
@@ -2243,9 +2317,9 @@ function catEditSheet(name) {
         <p class="hint">${esc(KINDS[catKind(c)])}. ${plural(n.book, 'price book item')}${n.items ? `, ${n.items} in stock` : ''}. Renaming updates them all.</p></div>
       <div class="box"><h3>Types <span class="hint">${c[2].length}</span></h3>
         <div class="addrow" style="grid-template-columns:1fr auto"><input id="ntname" data-keep placeholder="Add a type, like: Black iron" autocomplete="off" aria-label="New type"><button class="btn" data-act="typeadd">${ICON.plus}Add</button></div>
-        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"></span><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
+        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow swr" data-sw="Hide"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"></span><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
         ${hiddenT.length ? `<p class="hint">Hidden: ${hiddenT.map(t => `${esc(e.renT[orig + '|' + t[0]] || t[0])} <button class="link" data-act="typeunhide" data-t="${esc(t[0])}">show</button>`).join(', ')}</p>` : ''}
-        <p class="hint">Edit any name right in its box. × hides a type from the menus. Items already in stock keep it.</p></div>
+        <p class="hint">Edit any name right in its box. To hide a type from the menus, slide it all the way to the left and tap Hide. Items already in stock keep it.</p></div>
       <button class="btn p big wide" data-act="catsave">Save and Close</button>
       <div class="acts end"><button class="btn d" data-act="cathide">${builtIn ? 'Hide This Category' : 'Delete This Category'}</button></div>
     </div>`;
@@ -2313,16 +2387,16 @@ const CAT_ACTS = ({
     keep.forEach(([t, v]) => { const i = [...$$('#sheet input.tname')].find(x => x.dataset.t === t); if (i) i.value = v; });
   },
   typehide: el => {
-    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c || !sure(el, 'Tap again to hide')) return;
+    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return;
     if (c[2].length < 2) { toast('A category needs at least one type. Hide the category instead.'); return; }
     const e = catEdits(), t = el.dataset.t, orig = origCatOf(c[1]), added = e.addT.find(x => x.cat === c[1] && x.name === t);
     if (added) e.addT = e.addT.filter(x => x !== added);
     else { const ot = Object.keys(e.renT).find(k => k.startsWith(orig + '|') && e.renT[k] === t); e.hide = [...e.hide, 't:' + (ot || orig + '|' + t)]; }
-    saveCatEdits(e, `${t} hidden.`);
+    const before = JSON.parse(JSON.stringify(catEdits())); saveCatEdits(e); gone2(`${t} hidden.`, () => saveCatEdits(before));
   },
   typeunhide: el => { const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return; const e = catEdits(), orig = origCatOf(c[1]); e.hide = e.hide.filter(h => h !== 't:' + orig + '|' + el.dataset.t); saveCatEdits(e, 'Type shown again.'); },
   cathide: el => {
-    const c = CATALOG.find(x => x[1] === CATED.cur); if (!c || !sure(el, 'Tap again to confirm')) return;
+    const c = CATALOG.find(x => x[1] === CATED.cur), b0 = c && CATALOG0.some(x => x[1] === origCatOf(c[1])); if (!c || !sure(el, `${b0 ? 'Hide' : 'Delete'} ${c[1]}?`, b0 ? 'Hide' : 'Delete', b0 ? 'It comes off the menus. You can show it again from Categories anytime.' : '')) return;
     const e = catEdits(), orig = origCatOf(c[1]);
     if (CATALOG0.some(x => x[1] === orig)) e.hide = [...e.hide, 'c:' + orig];
     else { if (catCounts(c[1]).items) { toast('Items in stock still use this category. Move them first.'); return; } e.add = e.add.filter(a => a.name !== c[1]); e.addT = e.addT.filter(t => t.cat !== c[1]); }
@@ -3290,7 +3364,7 @@ function costsBox(j) {
   return `<div class="box"><h3>Costs and receipts</h3>
     <div class="sum" data-owner style="margin:0"><div><b>${usd0(m.billed)}</b><span>${m.quoted ? 'Estimated' : 'Billed'}, before tax</span></div><div><b>${usd0(m.receipts)}</b><span>${plural(rc.length, 'receipt')}</span></div><div><b${m.left < 0 ? ' class="lowdot"' : ''}>${m.has ? usd0(m.left) : '–'}</b><span>Left after materials${m.labor ? ' and labor' : ''}</span></div></div>
     <p class="hint">${m.labor ? `Clocked labor is costed at ${usd(m.labor)}. ` : ''}${m.has ? 'Left after materials is what the job brings in once the receipts are paid, before ' + (m.labor ? '' : 'wages and ') + 'overhead.' : 'Create an estimate or invoice to see what’s left after materials.'}${m.est ? ` The price book puts this job’s materials at about ${usd0(m.est)}.` : ''}</p>
-    <div>${rc.map(r => { const p = r.photo && (PHOTOS[id] || []).find(x => x.id === r.photo && safeImg(x.data)); return `<div class="mline">${p ? `<button class="thumb1" data-act="photo" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open receipt photo"><img src="${esc(p.data)}" alt=""></button>` : ''}<div class="tx"><div class="t">${esc(r.vendor || 'Receipt')}</div><div class="s">${esc(fmtDay(r.date))}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
+    <div>${rc.map(r => { const p = r.photo && (PHOTOS[id] || []).find(x => x.id === r.photo && safeImg(x.data)); return `<div class="mline swr">${p ? `<button class="thumb1" data-act="photo" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open receipt photo"><img src="${esc(p.data)}" alt=""></button>` : ''}<div class="tx"><div class="t">${esc(r.vendor || 'Receipt')}</div><div class="s">${esc(fmtDay(r.date))}${r.note ? ' · ' + esc(r.note) : ''}</div></div>
       <div class="mact"><b class="num">${usd(r.amount)}</b><button class="x" data-act="delreceipt" data-id="${esc(id)}" data-r="${esc(r.id)}" aria-label="Remove receipt">×</button></div></div>`; }).join('') || '<p class="hint">No receipts yet.</p>'}</div>
     <details class="more" data-k="addrc:${esc(id)}"${isOpen('addrc:' + id, false) ? ' open' : ''}><summary>Add a receipt</summary><div class="rcform">
       <div class="two"><div class="f"><label for="rcvendor">Store</label><input id="rcvendor" data-keep placeholder="Supply house" autocomplete="off"></div><div class="f"><label for="rcamt">Total paid, $</label><input id="rcamt" data-keep type="number" inputmode="decimal" min="0" step="any"></div></div>
@@ -4096,7 +4170,7 @@ function bkMiles(y) {
       <div class="f"><label for="mipurp">Where and why</label><input id="mipurp" data-keep placeholder="Supply house, then Smith job" autocomplete="off"></div>
       <div class="acts end"><button class="btn p" type="submit">${ICON.plus}Add Trip</button></div>
       <p class="hint">Log business driving only: job to job, supply runs, estimates. Driving from home to the first job usually counts if home is the business’s main office. Use either mileage or actual truck costs (fuel and repairs) each year, not both. Ask your accountant which saves more.</p></form>
-    <div class="list">${list.map(m => `<div class="row"><span class="grow"><span class="t">${esc(num(m.miles))} miles</span><span class="s">${esc(fmtDay(m.date))}${m.purpose ? ', ' + esc(m.purpose) : ''}</span></span><button class="x" data-act="bkdel" data-id="${esc(m.id)}" aria-label="Delete trip">×</button></div>`).join('') || '<div class="empty">No trips logged for this year.</div>'}</div>`;
+    <div class="list">${list.map(m => `<div class="row swr"><span class="grow"><span class="t">${esc(num(m.miles))} miles</span><span class="s">${esc(fmtDay(m.date))}${m.purpose ? ', ' + esc(m.purpose) : ''}</span></span><button class="x" data-act="bkdel" data-id="${esc(m.id)}" aria-label="Delete trip">×</button></div>`).join('') || '<div class="empty">No trips logged for this year.</div>'}</div>`;
 }
 function bkPayroll(y) {
   const rows = payYear(y), emp = rows.filter(r => !r.contractor), qs = payQuarters(y), nec = necList(y), list = bookList('pay', y);
@@ -4113,7 +4187,7 @@ function bkPayroll(y) {
       <div class="f"><label for="rtrate">Your Florida reemployment tax rate, %</label><input id="rtrate" type="number" inputmode="decimal" min="0" step="any" value="${esc(Math.round(rtRate() * 10000) / 100)}" data-change="rtrate"><span class="hint">New employers pay 2.7%. Florida mails your rate each December.</span></div></div>
     ${nec.length ? `<div class="box"><h3>1099 contractors</h3><div class="tot">${nec.map(n => `<div><span>${esc(n.name)}${n.needs ? ' <span class="pill unpaid">1099-NEC</span>' : ''}</span><span class="num">${usd(n.amt)}</span></div>`).join('')}</div>
       <p class="hint">Anyone you paid ${y >= 2026 ? '$2,000' : '$600'} or more this year needs a 1099-NEC by January 31. Get a W-9 from each one before you pay them.</p></div>` : ''}
-    <div class="box"><h3>Paychecks</h3><div class="list">${list.map(p => `<div class="row"><span class="grow"><span class="t">${esc(p.name)}</span><span class="s">Paid ${esc(fmtDay(p.date))}${p.ref ? ', ' + esc(p.ref) : ''}. ${esc(fmtDay(p.from))} to ${esc(fmtDay(p.to))}</span><span class="s">Gross ${usd(p.gross)}${p.contractor ? ', contractor' : `, take-home ${usd(p.net)}`}</span></span><button class="x" data-act="bkdel" data-id="${esc(p.id)}" aria-label="Delete paycheck">×</button></div>`).join('') || '<p class="hint">Each payday, tap Record Last Pay Period. Hours and gross pay come from the time cards.</p>'}</div></div>`;
+    <div class="box"><h3>Paychecks</h3><div class="list">${list.map(p => `<div class="row swr"><span class="grow"><span class="t">${esc(p.name)}</span><span class="s">Paid ${esc(fmtDay(p.date))}${p.ref ? ', ' + esc(p.ref) : ''}. ${esc(fmtDay(p.from))} to ${esc(fmtDay(p.to))}</span><span class="s">Gross ${usd(p.gross)}${p.contractor ? ', contractor' : `, take-home ${usd(p.net)}`}</span></span><button class="x" data-act="bkdel" data-id="${esc(p.id)}" aria-label="Delete paycheck">×</button></div>`).join('') || '<p class="hint">Each payday, tap Record Last Pay Period. Hours and gross pay come from the time cards.</p>'}</div></div>`;
 }
 function bkDates() {
   const t = today(), y = new Date().getFullYear(), end = addDays(366), list = [...taxDates(y), ...taxDates(y + 1)].filter(x => x.date >= t && x.date <= end);
@@ -4845,7 +4919,7 @@ const sortedFlat = () => [...S.flat].sort((a, b) => a.name.localeCompare(b.name)
 function flatSheet() {
   openSheet(() => sheetHead('Flat-rate price list') + `<div class="sb">
     <p class="hint">Your own set prices for common jobs. Add one to an estimate or invoice in a tap under Other charges, instead of building it from hours and parts.</p>
-    <div class="list">${sortedFlat().map(f => `<div class="row"><span class="grow"><span class="t">${esc(f.name)}</span>${f.note ? `<span class="s">${esc(f.note)}</span>` : ''}</span><b class="num">${usd(f.price)}</b><button class="x" data-act="delflat" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button></div>`).join('') || '<div class="empty">Nothing on the list yet.</div>'}</div>
+    <div class="list">${sortedFlat().map(f => `<div class="row swr"><span class="grow"><span class="t">${esc(f.name)}</span>${f.note ? `<span class="s">${esc(f.note)}</span>` : ''}</span><b class="num">${usd(f.price)}</b><button class="x" data-act="delflat" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button></div>`).join('') || '<div class="empty">Nothing on the list yet.</div>'}</div>
     <div class="box"><h3>Add a flat rate</h3>
       <div class="f"><label for="flname">What it covers</label><input id="flname" data-keep placeholder="Replace toilet, customer supplied" autocomplete="off"></div>
       <div class="two"><div class="f"><label for="flprice">Price, $</label><input id="flprice" data-keep type="number" inputmode="decimal" min="0" step="any"></div><div class="f"><label for="flnote">Note</label><input id="flnote" data-keep placeholder="What’s included" autocomplete="off"></div></div>
@@ -4861,7 +4935,7 @@ function timeBox(j) {
   return `<div class="box"><h3>Time on the job <span class="big num">${h1(total)} h</span></h3>
     <div>${names.map(n => { const open = log.find(t => t.who === n && !t.out); return `<div class="mline"><div class="tx"><div class="t">${esc(n)}</div><div class="s">${open ? `On the clock since ${esc(new Date(open.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))}` : `${h1(clockedHrs(j, n))} h so far`}</div></div><div class="mact"><button class="btn sm${open ? ' d' : ' p'}" data-act="clock" data-id="${esc(id)}" data-who="${esc(n)}">${open ? 'Clock out' : 'Clock in'}</button></div></div>`; }).join('') || '<p class="hint">Assign crew to this job to clock them in.</p>'}</div>
     <p class="hint">${est ? `Tasks were estimated at ${est} h. ` : ''}Clocked hours fill in the invoice’s labor${num(S.cfg.wage) ? ' and count as a cost in what the job made' : ''}.</p>
-    ${log.length ? `<details class="more" data-k="time:${esc(id)}"${isOpen('time:' + id, false) ? ' open' : ''}><summary>Time entries</summary><div>${[...log].reverse().map(t => `<div class="mline"><div class="tx"><div class="t">${esc(t.who)} · ${h1(hrsOf(t))} h</div><div class="s">${esc(fmtDay(ymd(new Date(t.in))))}, ${esc(new Date(t.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))} to ${t.out ? esc(new Date(t.out).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : 'now'}</div></div><div class="mact"><button class="x" data-act="deltime" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Remove time entry">×</button></div></div>`).join('')}</div></details>` : ''}
+    ${log.length ? `<details class="more" data-k="time:${esc(id)}"${isOpen('time:' + id, false) ? ' open' : ''}><summary>Time entries</summary><div>${[...log].reverse().map(t => `<div class="mline swr"><div class="tx"><div class="t">${esc(t.who)} · ${h1(hrsOf(t))} h</div><div class="s">${esc(fmtDay(ymd(new Date(t.in))))}, ${esc(new Date(t.in).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))} to ${t.out ? esc(new Date(t.out).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : 'now'}</div></div><div class="mact"><button class="x" data-act="deltime" data-id="${esc(id)}" data-t="${esc(t.id)}" aria-label="Remove time entry">×</button></div></div>`).join('')}</div></details>` : ''}
   </div>`;
 }
 
@@ -5245,7 +5319,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-12', ['Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
+  ['2026-12-12', ['Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left, then tap Delete; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
   ['2026-12-11', ['A new estimate or invoice on a job starts with the job’s price filled in: its service price, or the One-Time price', 'Search is solid all the way down, so the screen behind no longer shows through around the keyboard', 'Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search is its own page, like Safari. The box sits right above the keyboard so you see what you type, results fill the page as you type, the Search key puts the keyboard away, and the X beside the box closes it. Tapping a result leaves Search and opens it', 'New Job: the Service box works like the Customer box. Existing searches your services, New Service adds one right there, and One-Time is a quick task for this job only, like cleaning a showerhead filter, that is not saved as a service. Its price goes on the invoice', 'Price Book and Categories look the same: search at the top, then New Item or New Category, and a back arrow to Inventory. The Price Book no longer has its own Categories tab', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
@@ -5616,7 +5690,7 @@ const A = {
   helpcenter: () => isOwner() && helpCenter(), helpguide: el => isOwner() && helpGuide(el.dataset.k), helpzoom: el => helpZoom(el),
   setplan: () => isOwner() && setPlan(), planlist: () => isStaff() && planSheet(), planedit: el => planForm(el.dataset.id),
   planend: el => {
-    if (!isStaff() || !sure(el, 'Tap again to end the plan')) return; const c = realCust(el.dataset.id); if (!c || !c.plan) return;
+    if (!isStaff() || !sure(el, 'End the maintenance plan?', 'End Plan')) return; const c = realCust(el.dataset.id); if (!c || !c.plan) return;
     c.plan = { ...c.plan, on: false, ended: today() }; put('customers', c); back(); refreshSheet(); render(); portalSweep(); toast('Plan ended. Past visits and invoices stay as they are.');
   },
   planvisit: el => { const c = isStaff() && realCust(el.dataset.id), p = planOf(c); if (!p) return; const v = planVisit(c); if (v) return openJob(v.id);
@@ -5641,7 +5715,7 @@ const A = {
     const id = el.dataset.id, c = custById(id); if (!c || !isStaff()) return;
     const jobs = custJobs(c), billed = jobs.filter(j => invoicesOf(j.id).some(v => !isQuote(v) && v.status !== 'void'));
     if (billed.length) { toast(`${c.name} has ${plural(billed.length, 'job')} with invoices, so the customer stays. Void or delete those invoices first.`); return; }
-    if (!sure(el, jobs.length ? `Tap again: deletes ${plural(jobs.length, 'job')} too` : 'Tap again to delete')) return;
+    if (!sure(el, `Delete ${c.name || 'this customer'}?`, 'Delete', jobs.length ? `Their ${plural(jobs.length, 'job')} and estimates are deleted too.` : '')) return;
     jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); });
     if (!c.virtual) drop('customers', id); STACK.pop(); if (STACK.length && STACK[STACK.length - 1].tag === 'cust') STACK.pop(); if (STACK.length) { STACK.push({}); back(); } else closeSheet(); toast('Customer deleted.'); },
   quotes: () => { UI.invFilter = 'quote'; saveUI(); go('invoices'); },
@@ -5691,26 +5765,26 @@ const A = {
     settle(v); logInv(v, `Paid in full, ${usd(bal)} by ${method.toLowerCase()}`); put('invoices', v); refreshSheet(); toast('Marked paid in full.');
   },
   delpay: el => {
-    const v = invById(el.dataset.id); if (!v || !sure(el, '?')) return;
+    const v = invById(el.dataset.id); if (!v) return; const undo = snap(['invoices']);
     const p = (v.payments || []).find(x => x.id === el.dataset.p); v.payments = (v.payments || []).filter(x => x.id !== el.dataset.p);
     if (!v.payments.length && v.status === 'paid') { v.status = 'unpaid'; delete v.paidOn; } else settle(v);
-    logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
+    logInv(v, `Removed payment of ${usd(p ? p.amount : 0)}`); put('invoices', v); refreshSheet(); gone2('Payment removed.', undo); const a = $('#payamt'); if (a) a.value = invTotals(v).balance.toFixed(2);
   },
-  voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, 'Tap again to void')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
+  voidinv: el => { const v = invById(el.dataset.id); if (!v || !sure(el, `Void ${v.num ? numTxt(v.num) : 'this invoice'}?`, 'Void', 'It stays in your records, marked void.')) return; v.status = 'void'; delete v.paidOn; logInv(v, 'Voided'); put('invoices', v); refreshSheet(); toast('Invoice voided. It stays in your records.'); },
   copymsg: () => copyText($('#invmsg').value, 'Message copied.'),
   addfee: () => { readDraft(); DRAFT.fees.push({ id: uid(), name: '', amount: '' }); paintFees(); const i = $$('#vfees [data-k=name]').pop(); if (i) i.focus(); },
-  delfee: el => { DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); },
+  delfee: el => { const was = DRAFT.fees.slice(); DRAFT.fees = DRAFT.fees.filter(f => f.id !== el.dataset.f); paintFees(); paintTotals(); gone2('Charge removed.', () => { DRAFT.fees = was; paintFees(); paintTotals(); }); },
   taxreport: () => isStaff() && taxSheet(), income: () => isStaff() && incomeSheet(), incby: el => { INC.by = el.dataset.v; refreshSheet(); }, flatlist: () => { UI.dir = 'services'; saveUI(); if (STACK.length) closeSheet(); go('inventory'); },
   invite: () => isOwner() && inviteForm(), teammate: el => isOwner() && inviteForm(el.dataset.id),
   copyinvite: el => { const m = team().find(x => x.id === el.dataset.id); if (m) copyText(inviteLink(m), 'Invite link copied.'); },
-  delteam: el => { if (!isOwner() || !sure(el, 'Tap again to remove access')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); setTeam(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
+  delteam: el => { if (!isOwner() || !sure(el, 'Remove this user?', 'Remove', 'They can’t sign in anymore. Their time cards stay.')) return; const m = team().find(x => x.id === el.dataset.id); saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: 'removed', removedOn: today() } : x)); const o = openPunch(el.dataset.id); if (o) { o.out = new Date().toISOString(); putCfg(); } closeSheet(); settings(); setTeam(); toast(`${m ? firstName(m.name) : 'They'} can no longer sign in. Their hours are kept.`); },
   restoreuser: el => { if (!isOwner()) return; saveTeam(team().map(x => x.id === el.dataset.id ? { ...x, status: x.joinedOn ? 'joined' : 'invited', removedOn: undefined } : x)); repaintTop(); render(); toast('Access restored.'); },
   punch: el => doClock(el.dataset.who, el.dataset.w),
   punchedit: el => punchForm(el.dataset.who, el.dataset.id),
   person: el => { if (!isStaff() && el.dataset.id !== meId()) return; personSheet(el.dataset.id); },
   timecards: () => { if (isStaff()) timeCards(); },
   tccsv: el => { if (isStaff()) download(el, async () => csvBlob([['Name', 'Date', 'Clock in', 'Clock out', 'Break minutes', 'Hours worked', 'Status', 'Edited by owner'], ...timeEntryRows(TC.per)]), `Time-entries-${TC_PERIODS[TC.per].replace(/\s+/g, '-')}-${today()}.csv`); },
-  delpunch: el => { if (!isOwner() || !sure(el, 'Tap again to delete')) return; drop('punches', el.dataset.id); back(); repaintTop(); render(); toast('Time entry deleted.'); },
+  delpunch: el => { if (!isOwner() || !sure(el, 'Delete this time entry?')) return; drop('punches', el.dataset.id); back(); repaintTop(); render(); toast('Time entry deleted.'); },
   previewas: el => { if (!isOwner()) return; setMe(el.dataset.id); try { sessionStorage.setItem(PREV_KEY, '1'); } catch (e) { /* ok */ } closeSheet(); go('home'); render(); },
   previewend: () => { try { sessionStorage.removeItem(PREV_KEY); } catch (e) { /* ok */ } setMe('owner'); render(); toast('Back to the owner view.'); },
   authpreview: () => { AUTH.preview = true; AUTH.mode = 'in'; AUTH.err = ''; AUTH.msg = ''; AUTH.invite = null; closeSheet(); showAuth(true); },
@@ -5733,8 +5807,8 @@ const A = {
     SVC.mats.push({ id: uid(), name: it ? it.n : name, size: it && it.sizes[0] ? it.sizes[0].z : '', qty, unit: it ? it.u : 'ea' });
     $('#svmname').value = ''; $('#svmqty').value = '1'; $('#svmats').innerHTML = svcMatsHTML(); $('#svmname').focus();
   },
-  svcdelmat: el => { SVC.mats = SVC.mats.filter(m => m.id !== el.dataset.m); $('#svmats').innerHTML = svcMatsHTML(); },
-  delsvc: el => { if (!isStaff() || !sure(el, 'Tap again to delete')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
+  svcdelmat: el => { const was = SVC.mats.slice(); SVC.mats = SVC.mats.filter(m => m.id !== el.dataset.m); $('#svmats').innerHTML = svcMatsHTML(); gone2('Material removed.', () => { SVC.mats = was; const x = $('#svmats'); if (x) x.innerHTML = svcMatsHTML(); }); },
+  delsvc: el => { if (!isStaff() || !sure(el, 'Delete this service?')) return; drop('flat', el.dataset.id); back(); toast('Service deleted.'); },
   calmonth: el => { const d = num(el.dataset.d); UI.calMonth = d ? UI.calMonth + d : 0; UI.calDay = d ? '' : today(); render(); },
   jobview: el => { UI.jobView = el.dataset.k; saveUI(); render(); },
   gocalday: el => { UI.calDay = el.dataset.day; const cur = new Date(), t = parseDate(UI.calDay); UI.calMonth = (t.getFullYear() - cur.getFullYear()) * 12 + t.getMonth() - cur.getMonth(); go('calendar'); },
@@ -5754,14 +5828,14 @@ const A = {
     if (open) open.out = new Date().toISOString(); else { j.time.push({ id: uid(), who, in: new Date().toISOString(), out: null }); }
     put('jobs', j); refreshSheet(); toast(open ? `${who} clocked out, ${h1(hrsOf(open))} h.` : `${who} is on the clock.`);
   },
-  deltime: el => { const j = jobById(el.dataset.id); if (!j || !sure(el, '?')) return; j.time = (j.time || []).filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); },
+  deltime: el => { const j = jobById(el.dataset.id); if (!j) return; const undo = snap(['jobs']); j.time = (j.time || []).filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); gone2('Time entry removed.', undo); },
   addflat: () => { const name = $('#flname').value.trim(), price = r2($('#flprice').value); if (!name) { $('#flname').focus(); return; } put('flat', { id: uid(), ts: Date.now(), name, price, note: $('#flnote').value.trim() }); ['flname', 'flprice', 'flnote'].forEach(k => { $('#' + k).value = ''; }); refreshSheet(); toast('Added to your flat rates.'); },
-  delflat: el => { if (!isStaff() || !sure(el, '?')) return; drop('flat', el.dataset.id); refreshSheet(); },
+  delflat: el => { if (!isStaff()) return; const undo = snap(['flat']); drop('flat', el.dataset.id); refreshSheet(); gone2('Removed.', undo); },
   addopt: () => { readDraft(); if (DRAFT.options.length >= 4) return; DRAFT.options.push({ id: uid(), name: '', amount: '' }); paintOpts(); const i = $$('#vopts [data-k=name]').pop(); if (i) i.focus(); },
-  delopt: el => { DRAFT.options = DRAFT.options.filter(o => o.id !== el.dataset.o); paintOpts(); },
+  delopt: el => { const was = DRAFT.options.slice(); DRAFT.options = DRAFT.options.filter(o => o.id !== el.dataset.o); paintOpts(); gone2('Option removed.', () => { DRAFT.options = was; paintOpts(); paintTotals(); }); },
   newequip: el => equipForm(null, el.dataset.id), equip: el => equipForm(el.dataset.id),
   cleareqphoto: () => { if (EQP) EQP.photo = ''; const b = $('#eqphoto'); if (b) b.innerHTML = equipPhotoHTML(); },
-  delequip: el => { if (!sure(el, 'Tap again to delete')) return; drop('equip', el.dataset.id); back(); toast('Equipment removed.'); },
+  delequip: el => { if (!sure(el, 'Delete this equipment?')) return; drop('equip', el.dataset.id); back(); toast('Equipment removed.'); },
   qbcust: el => download(el, async () => csvBlob([QB_CUST_HEAD, ...qbCustomerRows()]), `QuickBooks-customers-${repLabel()}.csv`),
   qbcsv: el => { let f; try { f = qbInvoiceFile(); } catch (e) { toast(e.message); return; } download(el, async () => f.blob, `QuickBooks-invoices-${repLabel()}.${f.zip ? 'zip' : 'csv'}`).then(() => refreshSheet()); },
   invsum: el => download(el, async () => { const d = taxData(), t = d.tot; return csvBlob([['Invoice No', 'Date', 'Due', 'Customer', 'Customer No', 'Job', 'Status', 'Labor', 'Materials', 'Other charges', 'Discount', 'Sales tax', 'Total', 'Paid', 'Balance'],
@@ -5791,8 +5865,8 @@ const A = {
   backup: async el => { if (await download(el, async () => backupBlob(), `${today()}_RPM Data Export.json`)) { backupDone(); refreshSheet(); toast(`Backup saved. Keep it in the ${BACKUP_FOLDER} folder.`); } },
   backupset: () => isStaff() && backupSheet(),
   archdl: async el => { if (!isOwner()) return; const jobs = archJobs(); if (!jobs.length) return; if (await download(el, () => archiveZip(jobs), `${today()}_RPM Archive (jobs before ${archCutoff()}).zip`)) { ARCH.saved = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); refreshSheet(); } },
-  archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Tap again to delete them for good')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
-  restore: el => { if (!RESTORE || !sure(el, 'Tap again to replace everything')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
+  archdel: el => { if (!isOwner() || !ARCH.saved || !sure(el, 'Delete them for good?', 'Delete', 'This can’t be undone.')) return; const jobs = archJobs(); jobs.forEach(j => { dropJobPhotos(j.id); invoicesOf(j.id).forEach(v => drop('invoices', v.id)); drop('jobs', j.id); }); ARCH.saved = ''; refreshSheet(); render(); toast(`${plural(jobs.length, 'job')} archived and removed.`); },
+  restore: el => { if (!RESTORE || !sure(el, 'Replace everything with this backup?', 'Replace', 'What’s in the app now is replaced.')) return; const next = RESTORE; RESTORE = null; replaceAll(next); if (next.books && isOwner()) { const keep = new Set(next.books.map(b => b.id)); books().filter(b => !keep.has(b.id)).forEach(b => write(`books/${b.id}`, null)); S.books = next.books; S.books.forEach(b => write(`books/${b.id}`, b)); saveLocal(); } cloudEmpty = false; UI.loc = 'all'; closeSheet(); toast('Backup restored.'); },
   report: el => reportGate(el.dataset.id),
   repconfirm: el => { const j = jobById(el.dataset.id); if (!j) return; (j.tasks || []).forEach(t => { if (!t.done) { t.done = true; t.doneOn = t.doneOn || today(); } }); put('jobs', j); back(); reportSheet(j.id); toast('Tasks checked off.'); },
   progreport: el => { if (el.dataset.swap) STACK.pop(); reportSheet(el.dataset.id, true); },
@@ -5802,7 +5876,7 @@ const A = {
   copyreport: el => { const j = jobById(el.dataset.id); if (j) copyText(reportText(j, !!el.dataset.prog), 'Report copied.'); },
   photo: el => photoSheet(el.dataset.id, el.dataset.p),
   delphoto: el => {
-    if (!sure(el, 'Tap again to delete')) return;
+    if (!sure(el, 'Delete this photo?')) return;
     const j = jobById(el.dataset.id), pid = el.dataset.p; dropPhoto(el.dataset.id, pid);
     if (j && (j.receipts || []).some(r => r.photo === pid)) { j.receipts.forEach(r => { if (r.photo === pid) r.photo = ''; }); put('jobs', j); }
     back(); toast('Photo deleted.');
@@ -5814,7 +5888,9 @@ const A = {
     j.receipts = (j.receipts || []).concat({ id: uid(), vendor: $('#rcvendor').value.trim(), amount: amt, date: $('#rcdate').value || today(), note: $('#rcnote').value.trim(), photo: p ? p.id : '' });
     put('jobs', j); ['rcvendor', 'rcamt', 'rcnote'].forEach(k => { $('#' + k).value = ''; }); refreshSheet(); toast('Receipt added.');
   },
-  delreceipt: el => { const j = jobById(el.dataset.id); if (!j) return; const r = (j.receipts || []).find(x => x.id === el.dataset.r); if (r && r.photo) dropPhoto(j.id, r.photo); j.receipts = (j.receipts || []).filter(x => x.id !== el.dataset.r); put('jobs', j); refreshSheet(); },
+  delreceipt: el => { const j = jobById(el.dataset.id); if (!j) return; const undo = snap(['jobs']), r = (j.receipts || []).find(x => x.id === el.dataset.r);
+    const t = r && r.photo ? setTimeout(() => dropPhoto(j.id, r.photo), 7000) : 0;   // the photo goes once Undo has passed
+    j.receipts = (j.receipts || []).filter(x => x.id !== el.dataset.r); put('jobs', j); refreshSheet(); gone2('Receipt removed.', () => { clearTimeout(t); undo(); }); },
   clearrc: el => { delete RC[el.dataset.id]; refreshSheet(); },
   restock: el => { const i = itemById(el.dataset.id), n = num(el.dataset.n); if (!i || n <= 0) return; i.qty = round(num(i.qty) + n); if (trackOf(i) === 'level') i.level = 'full'; put('items', i); refreshSheet(); toast(`Added ${n} to ${locName(i.loc)}.`); },
   pdfrestock: el => download(el, restockPDF, `Rowland-Plumbing-restock-${restockName()}.pdf`),
@@ -5839,16 +5915,16 @@ const A = {
     j.tasks = (j.tasks || []).concat({ id: uid(), name, diff, hrs: typed ? toHrs(typed, u) : DIFF[diff].hrs, u: typed ? u : undefined, done: false });
     put('jobs', j); $('#taskname').value = ''; $('#taskhrs').value = ''; refreshSheet(); $('#taskname').focus();
   },
-  deltask: el => { const j = jobById(el.dataset.id); if (!j) return; j.tasks = j.tasks.filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); },
-  delmat: el => { const j = jobById(el.dataset.id); if (!j) return; const m = j.mats.find(x => x.id === el.dataset.m); if (m && m.used) undoUse(j, m.id); j.mats = j.mats.filter(x => x.id !== el.dataset.m); put('jobs', j); refreshSheet(); },
+  deltask: el => { const j = jobById(el.dataset.id); if (!j) return; const undo = snap(['jobs']); j.tasks = j.tasks.filter(t => t.id !== el.dataset.t); put('jobs', j); refreshSheet(); gone2('Task deleted.', undo); },
+  delmat: el => { const j = jobById(el.dataset.id); if (!j) return; const undo = snap(['jobs', 'items']), m = j.mats.find(x => x.id === el.dataset.m); if (m && m.used) undoUse(j, m.id); j.mats = j.mats.filter(x => x.id !== el.dataset.m); put('jobs', j); refreshSheet(); gone2(`${m ? m.name : 'Material'} removed.`, undo); },
   buymat: el => { const j = jobById(el.dataset.id), m = j && j.mats.find(x => x.id === el.dataset.m); if (!m) return; const short = round(num(m.qty) - onHand(m.name, m.size).qty); if (short > 0) buy(locById(j.loc) ? j.loc : (sortedLocs()[0] || {}).id, m, short); refreshSheet(); },
   usemats: el => { const j = jobById(el.dataset.id); if (!j) return; const r = useMaterials(j); refreshSheet(); toast(r.used ? `Took ${plural(r.used, 'material')} out of inventory.` : 'Nothing in stock to use yet.'); },
   undouse: el => { const j = jobById(el.dataset.id); if (!j) return; undoUse(j, el.dataset.m); refreshSheet(); toast('Put back in inventory.'); },
-  deljob: el => { if (!isStaff()) return; if (!sure(el, 'Tap again to delete this job')) return; dropJobPhotos(el.dataset.id); portalDrop(el.dataset.id); invoicesOf(el.dataset.id).forEach(v => drop('invoices', v.id)); drop('jobs', el.dataset.id); closeSheet(); toast('Job deleted.'); },
+  deljob: el => { if (!isStaff()) return; if (!sure(el, 'Delete this job?', 'Delete', 'Its estimates, invoices and photos are deleted too.')) return; dropJobPhotos(el.dataset.id); portalDrop(el.dataset.id); invoicesOf(el.dataset.id).forEach(v => drop('invoices', v.id)); drop('jobs', el.dataset.id); closeSheet(); toast('Job deleted.'); },
 
   terms: el => { $('#vdue').value = addDays(num(el.dataset.n), $('#vdate').value || today()); paintTerms(); },
   copymats: () => copyFromJob(false),
-  delline: el => { DRAFT.lines = DRAFT.lines.filter(l => l.id !== el.dataset.l); paintLines(); },
+  delline: el => { const was = DRAFT.lines.slice(); DRAFT.lines = DRAFT.lines.filter(l => l.id !== el.dataset.l); paintLines(); gone2('Line removed.', () => { DRAFT.lines = was; paintLines(); paintTotals(); }); },
   invstatus: el => {
     const v = invById(el.dataset.id); if (!v) return;
     v.status = el.dataset.s; delete v.paidOn;
@@ -5866,7 +5942,7 @@ const A = {
   delinv: el => {
     const v = invById(el.dataset.id); if (!v) return;
     if (!isQuote(v) && v.status !== 'void' && (v.payments || []).length) { toast('This invoice has payments. Void it instead, so the record stays.'); return; }
-    if (!sure(el, 'Tap again to delete')) return;
+    if (!sure(el, `Delete ${v.num ? numTxt(v.num) : isQuote(v) ? 'this estimate' : 'this invoice'}?`)) return;
     if (!isQuote(v) && num(numDigits(v.num)) >= num(S.cfg.invUsed || 0)) { S.cfg.invUsed = num(numDigits(v.num)); putCfg(); }   // never hand out a deleted invoice's number again
     drop('invoices', el.dataset.id); closeSheet(); toast(isQuote(v) ? 'Estimate deleted.' : 'Invoice deleted.');
   },
@@ -5904,12 +5980,12 @@ const A = {
   svcaddtask: () => { const n = $('#svtname').value.trim(); if (!n) { $('#svtname').focus(); return; } const u = $('#svtu').dataset.u, typed = num($('#svthrs').value); SVC.tasks.push({ id: uid(), name: n, diff: $('#svtdiff').value, hrs: typed ? toHrs(typed, u) : DIFF[$('#svtdiff').value].hrs, u: typed ? u : undefined }); $('#svtname').value = ''; $('#svthrs').value = ''; const tu = $('#svtu'); tu.dataset.u = 'min'; tu.textContent = 'Min'; $('#svtasks').innerHTML = svcTasksHTML(); $('#svtname').focus(); },
   svctaskunit: el => { const t = SVC && SVC.tasks.find(x => x.id === el.dataset.t); if (!t) return; t.u = unitOf(t) === 'h' ? 'min' : 'h'; $('#svtasks').innerHTML = svcTasksHTML(); },
   tuflip: el => { el.dataset.u = el.dataset.u === 'h' ? 'min' : 'h'; el.textContent = el.dataset.u === 'h' ? 'Hr' : 'Min'; },
-  svcdeltask: el => { SVC.tasks = SVC.tasks.filter(t => t.id !== el.dataset.t); $('#svtasks').innerHTML = svcTasksHTML(); },
+  svcdeltask: el => { const was = SVC.tasks.slice(); SVC.tasks = SVC.tasks.filter(t => t.id !== el.dataset.t); $('#svtasks').innerHTML = svcTasksHTML(); gone2('Task removed.', () => { SVC.tasks = was; const x = $('#svtasks'); if (x) x.innerHTML = svcTasksHTML(); }); },
   pbitem: el => pbForm(el.dataset.n),
   pbnew: () => pbForm(),
   pbsize: () => { pbRead(); PBE.sizes.push({ z: '', p: '' }); refreshSheet(); },
   pbreset: () => { const p = S.cfg.prices || {}; PBE.sizes.forEach(z => { delete p[pbKey(PBE.builtin, z.z)]; }); S.cfg.prices = p; pbDone('Back to standard prices.'); },
-  pbdel: el => { if (!sure(el, 'Tap again to delete')) return; S.cfg.myItems = (S.cfg.myItems || []).filter(m => m.id !== PBE.id); pbDone('Item deleted from the price book.'); },
+  pbdel: el => { if (!sure(el, 'Delete this item from the Price Book?')) return; S.cfg.myItems = (S.cfg.myItems || []).filter(m => m.id !== PBE.id); pbDone('Item deleted from the price book.'); },
   vmatall: () => $$('.vmat').forEach(c => { c.checked = true; }),
   vmatnone: () => $$('.vmat').forEach(c => { c.checked = false; }),
   vmatuse: el => {
@@ -5948,7 +6024,7 @@ const A = {
   jcmode: el => { const b = $('#jcbox'); if (!b) return; b.dataset.mode = el.dataset.v; $$('.viewseg [data-act=jcmode]', b).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === el.dataset.v)); if (el.dataset.v === 'new' && $('#jcid').value) { $('#jcid').value = ''; $('#jcsel').value = ''; $('#jccard').innerHTML = ''; ['jcust', 'jphone', 'jemail', 'jaddr'].forEach(id => { $('#' + id).value = ''; }); } if (el.dataset.v === 'new') { $('#jcold') && $('#jcold').classList.remove('picked'); const q = $('#jcq'); if (q && q.value.trim() && !$('#jcust').value.trim()) $('#jcust').value = q.value.trim(); if (q) q.value = ''; $('#jcres') && ($('#jcres').innerHTML = ''); $('#jcust').focus(); } },
   cartview: el => { CART.view = ['got', 'stores'].includes(el.dataset.v) ? el.dataset.v : 'need'; refreshSheet(); },
   newstore: () => isStaff() && storeForm(''), editstore: el => isStaff() && storeForm(el.dataset.id),
-  delstore: el => { if (!isOwner() || !sure(el, 'Tap again to delete this store')) return; S.cfg.stores = stores().filter(x => x.id !== el.dataset.id); putCfg(); back(); refreshSheet(); toast('Store deleted.'); },
+  delstore: el => { if (!isOwner() || !sure(el, 'Delete this store?')) return; S.cfg.stores = stores().filter(x => x.id !== el.dataset.id); putCfg(); back(); refreshSheet(); toast('Store deleted.'); },
   cartundo: el => {
     const g = buysRecent().find(x => x.id === el.dataset.id); if (!g) return;
     const row = S.items.find(x => x.loc === g.loc && keyOf(x.name, x.size) === keyOf(g.name, g.size));
@@ -5964,15 +6040,15 @@ const A = {
     if (!i || !locById(to) || q <= 0) { toast('Enter how many to move.'); return; }
     i.qty = round(num(i.qty) - q); put('items', i); addStock(to, i, q); closeSheet(); toast(`Moved ${q} to ${locName(to)}.`);
   },
-  delitem: el => { if (!sure(el, 'Tap again to delete')) return; drop('items', el.dataset.id); closeSheet(); toast('Item deleted.'); },
-  delloc: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id; S.items.filter(i => i.loc === id).forEach(i => drop('items', i.id)); drop('locs', id); UI.loc = 'all'; saveUI(); closeSheet(); toast('Inventory deleted.'); },
+  delitem: el => { if (!sure(el, 'Delete this item?')) return; drop('items', el.dataset.id); closeSheet(); toast('Item deleted.'); },
+  delloc: el => { if (!sure(el, 'Delete this inventory?', 'Delete', 'Every item in it is deleted too.')) return; const id = el.dataset.id; S.items.filter(i => i.loc === id).forEach(i => drop('items', i.id)); drop('locs', id); UI.loc = 'all'; saveUI(); closeSheet(); toast('Inventory deleted.'); },
 
   pkpick: el => { const id = el.dataset.pid, p = PK[id], it = FLAT[+el.dataset.i]; if (!p || !it) return; Object.assign(p, { c: it.ci, s: it.si, i: it.fi, z: it.sizes[0].z, query: '' }); pkPaint(id); if (p.onPick) p.onPick(); const q = document.getElementById(id + '-q'); if (q) q.focus({ preventScroll: true }); },
   pkadd: el => { const id = el.dataset.pid, val = pkValue(id); if (!val) { toast('Pick an item, or choose Other and type its name.'); return; } if (val.qty <= 0) { toast('Enter a quantity.'); return; } Object.assign(PK[id], { i: '', z: '', q: 1, custom: '' }); if (PKCB[id]) PKCB[id](val); pkPaint(id); },
 
   pdfbiz: el => download(el, businessPDF, 'Rowland-Plumbing-services.pdf'),
   copybiz: () => copyText($('#bizmsg').value, 'Message copied. Paste it into a text or email.'),
-  loadsample: el => { if ((S.jobs.length || S.items.length) && !sure(el, 'Tap again to replace everything')) return; replaceAll(sampleData()); cloudEmpty = false; closeSheet(); toast('Sample data loaded.'); },
+  loadsample: el => { if ((S.jobs.length || S.items.length) && !sure(el, 'Replace everything with sample data?', 'Replace')) return; replaceAll(sampleData()); cloudEmpty = false; closeSheet(); toast('Sample data loaded.'); },
   wipeask: el => isOwner() && wipeSheet(el && el.dataset.k),
   startfresh: () => { replaceAll(freshData(tplServices(), { ...DEF_CFG, ...S.cfg })); cloudEmpty = false; UI.loc = 'all'; render(); toast('Ready for your first real job.'); }
 };
@@ -6482,15 +6558,15 @@ Object.assign(A, {
     const id = el.dataset.id; if (!PORTAL.health || PORTAL.health.err) await portalHealth();   // make sure the database piece is installed before handing out a link
     if (PORTAL.health && PORTAL.health.err === 'setup') return toast('One step left: run supabase/customer-portal.sql in Supabase. See CUSTOMER-PORTAL-SETUP.md.');
     const p = portalNew(id); if (p) { refreshSheet(); portalSheet(id, 'link'); } },
-  portalrenew: el => { if (!isStaff() || !sure(el, 'Tap again: the old link stops working')) return; if (portalNew(el.dataset.id)) { refreshSheet(); portalSheet(el.dataset.id, 'link'); toast('New link made. The old one no longer works.'); } },
-  portaloff: el => { if (!isStaff() || !sure(el, 'Tap again to turn off this link')) return; portalOff(el.dataset.id); refreshSheet(); toast('Link turned off. It can never be used again.'); },
+  portalrenew: el => { if (!isStaff() || !sure(el, 'Make a new link?', 'Make New Link', 'The old link stops working.')) return; if (portalNew(el.dataset.id)) { refreshSheet(); portalSheet(el.dataset.id, 'link'); toast('New link made. The old one no longer works.'); } },
+  portaloff: el => { if (!isStaff() || !sure(el, 'Turn off this link?', 'Turn Off', 'It can never be used again.')) return; portalOff(el.dataset.id); refreshSheet(); toast('Link turned off. It can never be used again.'); },
   portalsend: el => portalSheet(el.dataset.id),
   portaltext: el => { const j = jobById(el.dataset.id), tel = j && telHref(custOfJob(j).phone); if (!tel || !portalOf(j.id)) return; const msg = portalMsg(j); portalSent(j.id); location.href = `sms:${tel}?&body=${encodeURIComponent(msg)}`; },
   portalmail: el => { const j = jobById(el.dataset.id), to = (j && custOfJob(j).email) || ''; if (!j || !portalOf(j.id)) return; const msg = portalMsg(j); portalSent(j.id); location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(el.dataset.s || '')}&body=${encodeURIComponent(msg)}`; },
   portalmore: async el => { const j = jobById(el.dataset.id); if (!j || !portalOf(j.id)) return; const msg = portalMsg(j);
     if (navigator.share) { try { await navigator.share({ text: msg }); portalSent(j.id); } catch (e) { if (e && e.name !== 'AbortError') copyText(msg, 'Message copied.'); } }
     else { copyText(msg, 'Message copied.'); portalSent(j.id); } },
-  portalsaidx: el => { if (!isStaff() || !sure(el, 'Tap again to clear')) return; portalSaidClear(el.dataset.id); refreshSheet(); toast('Cleared. Their page shows the balance as due again.'); }
+  portalsaidx: el => { if (!isStaff() || !sure(el, 'Clear “I sent my payment”?', 'Clear', 'Their page shows the balance as due again.')) return; portalSaidClear(el.dataset.id); refreshSheet(); toast('Cleared. Their page shows the balance as due again.'); }
 });
 Object.assign(C, { portalonoff: el => { if (!isOwner()) return; S.cfg.portalOff = !el.checked; putCfg(); refreshSheet(); toast(el.checked ? 'The Customer Portal is on.' : 'The Customer Portal is off. Every link now shows “please call us”.'); } });
 ['portalnew', 'portalrenew', 'portaloff', 'portalsaidx', 'reportsave'].forEach(k => CHANGES_DATA.add(k)); CHANGE_SAVES.add('portalonoff');
@@ -6504,7 +6580,8 @@ Object.assign(A, CAT_ACTS, {
   expform: el => expForm(el.dataset.id),
   paysheet: el => paySheet(num(el.dataset.k)),
   bankflip: () => { if (!BANK.rows) return; BANK.flip = !BANK.flip; back(); bankSheet(); },
-  bkdel: el => { if (!sure(el, 'Tap again to delete')) return; const id = el.dataset.id, inForm = !!el.closest('#expform'); dropBook(id); if (inForm) back(); refreshSheet(); toast('Deleted.'); }
+  bkdel: el => { const id = el.dataset.id, inForm = !!el.closest('#expform'), was = books().find(x => x.id === id); if (inForm && !sure(el, 'Delete this?')) return; dropBook(id); if (inForm) back(); refreshSheet();
+    if (inForm || !was) toast('Deleted.'); else gone2('Deleted.', () => { S.books = [...books().filter(x => x.id !== id), was]; write(`books/${id}`, was); saveLocal(); render(); refreshSheet(); }); }
 });
 Object.assign(C, {
   bkyear: el => { BK.year = +el.value; refreshSheet(); },
@@ -6718,7 +6795,7 @@ function notifyPush(body) {
 Object.assign(A, {
   newtodo: el => todoForm('', el && el.dataset.day), edittodo: el => todoForm(el.dataset.id), todo: el => todoSheet(el.dataset.id),
   ticktodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (t && todoCanTick(t) && !isRem(t)) setTodoDone(t, !t.done, true); },
-  deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, 'Tap again to delete')) return; drop('todos', t.id); closeSheet(); render(); toast(isRem(t) ? 'Reminder deleted.' : 'Task deleted.'); },
+  deltodo: el => { const t = todos().find(x => x.id === el.dataset.id); if (!t || !todoCanEdit(t) || !sure(el, isRem(t) ? 'Delete this reminder?' : 'Delete this task?')) return; drop('todos', t.id); closeSheet(); render(); toast(isRem(t) ? 'Reminder deleted.' : 'Task deleted.'); },
   pushsheet: () => pushSheet(), pushon: () => pushOn(), pushoff: () => pushOff(), pushtest: () => { notifyPush({ kind: 'test' }); toast('Test sent. It should pop up in a few seconds.'); }
 });
 Object.assign(C, {

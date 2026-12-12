@@ -24,7 +24,7 @@ window.RP_HELP = {
         ['Records open as cards', 'Tap a job, invoice or customer and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet'],
         ['Save and Close', 'Every record ends with a <b>Save and Close</b> bar pinned to the bottom of the screen. Most changes save the moment you make them, and this button saves anything you typed and closes the card.', 'nav-save']
       ],
-      tips: ['Put the app on your Home Screen: in Safari tap Share, then Add to Home Screen. It opens like an app and works with no signal.', 'Pull down on Home or tap App Version in Settings if something looks out of date.'],
+      tips: ['Put the app on your Home Screen: in Safari tap Share, then Add to Home Screen. It opens like an app and works with no signal.', 'Pull down on Home or tap App Version in Settings if something looks out of date.', 'To delete a small row, like a task, a material or a payment, start on its right side and slide it all the way to the left, then tap Delete. Tap Undo if it was a mistake. On a computer, use the × instead.', 'Bigger deletes, like a job or an invoice, ask first: Cancel on the left, Delete on the right.'],
       see: ['flow', 'settings']
     },
     flow: {
