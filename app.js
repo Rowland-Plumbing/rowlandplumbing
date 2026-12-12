@@ -315,6 +315,17 @@ function jobAuto(j) {
   if (j.status === 'scheduled' && !j.start) j.status = 'request';   // Scheduled needs a date
   return j;
 }
+/* A job can only be Scheduled with a date. Picking Scheduled on a job with none asks for it in a small box,
+   filled in with today at the next full hour; saving the date schedules the job. */
+function nextHourToday() { const d = new Date(), h = Math.min(20, Math.max(8, d.getHours() + (d.getMinutes() ? 1 : 0))); return `${today()}T${String(h).padStart(2, '0')}:00`; }
+function askJobDate(j) {
+  confirmBox('When is the job?', 'Pick the job date and time. Saving it sets the job to Scheduled.', 'Schedule', v => {
+    const x = jobById(j.id); if (!x) return;
+    x.start = v; if (x.end && x.end <= v) delete x.end; x.status = 'scheduled'; jobAuto(x); stampArrival(x); delete x.doneOn;
+    put('jobs', x); render(); refreshSheet(); toast(`Scheduled for ${fmtDay(v.slice(0, 10))}${fmtTime(v) ? ', ' + fmtTime(v) : ''}.`);
+  }, `<input id="cfmdate" type="datetime-local" value="${esc(nextHourToday())}" aria-label="Job date and time" style="margin-top:12px">`,
+  m => { const i = m.querySelector('#cfmdate'); if (!i.value) { i.focus(); return false; } return i.value; }, true);
+}
 /* The first time a job is set to In Progress is the arrival time the Customer Portal shows. Moving it back before the work starts clears it. */
 function stampArrival(j) {
   if (j.status === 'progress') { if (!j.arrivedAt) j.arrivedAt = new Date().toISOString(); }
@@ -1074,9 +1085,12 @@ function svcMatsHTML() {
 /* ================= sheets ================= */
 const STACK = [];
 /* Search opens at the top of the screen, so its box is in view above the keyboard the moment it opens. Every other card rises from the bottom. */
+/* Full-page sheets: the shopping cart fills the screen, the same height on every view, with Back at the top left. */
+const PAGE_TAGS = new Set(['cart']);
+const onPage = () => !!STACK.length && PAGE_TAGS.has(STACK[STACK.length - 1].tag);
 const scrimMode = () => {
   const on = !!STACK.length && STACK[STACK.length - 1].tag === 'find';
-  $('#scrim').classList.toggle('find', on);
+  $('#scrim').classList.toggle('find', on); $('#scrim').classList.toggle('page', onPage());
   ['header.top', '#view', 'nav.tabs'].forEach(q => { const x = $(q); if (x) x.inert = on; });
 };
 function openSheet(renderFn, opts = {}) {
@@ -1208,7 +1222,7 @@ function addCopy(root) {
 }
 new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(addCopy))).observe(document.documentElement, { childList: true, subtree: true });
 const copyBtn = (text, label) => text ? `<button type="button" class="cpb inl" data-act="copytext" data-v="${esc(text)}" aria-label="Copy ${esc(label || text)}">${ICON.copy}</button>` : '';
-const sheetHead = (title, backAlways) => `<div class="shd">${STACK.length > 1 || backAlways ? `<button class="ib" data-act="back" aria-label="Back">${ICON.back}</button>` : ''}<h2>${title}</h2><button class="ib" data-act="close" aria-label="Close">${ICON.close}</button></div>`;
+const sheetHead = (title, backAlways) => { const pg = onPage(); return `<div class="shd">${STACK.length > 1 || backAlways || pg ? `<button class="ib" data-act="back" aria-label="Back">${ICON.back}</button>` : ''}<h2>${title}</h2>${pg && STACK.length === 1 ? '' : `<button class="ib" data-act="close" aria-label="Close">${ICON.close}</button>`}</div>`; };
 const gone = what => sheetHead(what) + `<div class="sb"><p class="empty">This ${what.toLowerCase()} was deleted.</p></div>`;
 const options = (pairs, selected) => pairs.map(([v, label]) => `<option value="${esc(v)}"${String(v) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`).join('');
 const locOptions = selected => options(sortedLocs().map(l => [l.id, l.name]), selected);
@@ -1222,46 +1236,38 @@ function sure(el, title, ok, note) {
   });
   return false;
 }
-function confirmBox(title, note, ok, onOk) {
+function confirmBox(title, note, ok, onOk, extra = '', read = null, calm = false) {
   let m = $('#cfm'); if (!m) { m = document.createElement('div'); m.id = 'cfm'; document.body.appendChild(m); }
   const prev = document.activeElement;
-  m.innerHTML = `<div class="cfmbox" role="alertdialog" aria-modal="true" aria-labelledby="cfmt"${note ? ' aria-describedby="cfmn"' : ''}><h3 id="cfmt">${esc(title)}</h3>${note ? `<p id="cfmn">${esc(note)}</p>` : ''}
-    <div class="cfmacts"><button type="button" class="btn" data-cfm="no">Cancel</button><button type="button" class="btn red" data-cfm="ok">${esc(ok)}</button></div></div>`;
+  m.innerHTML = `<div class="cfmbox" role="alertdialog" aria-modal="true" aria-labelledby="cfmt"${note ? ' aria-describedby="cfmn"' : ''}><h3 id="cfmt">${esc(title)}</h3>${note ? `<p id="cfmn">${esc(note)}</p>` : ''}${extra}
+    <div class="cfmacts"><button type="button" class="btn" data-cfm="no">Cancel</button><button type="button" class="btn ${calm ? 'p' : 'red'}" data-cfm="ok">${esc(ok)}</button></div></div>`;
   m.classList.add('on');
   const close = () => { m.classList.remove('on'); m.innerHTML = ''; document.removeEventListener('keydown', key, true); try { if (prev && prev.isConnected) prev.focus({ preventScroll: true }); } catch (e) { /* fine */ } };
   const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener('keydown', key, true);
-  m.onclick = e => { e.stopPropagation(); e.preventDefault(); const b = e.target.closest('[data-cfm]'); if (b && b.dataset.cfm === 'ok') { close(); onOk(); } else if (b || e.target === m) close(); };
+  m.onclick = e => { e.stopPropagation(); const b = e.target.closest('[data-cfm]'); if (!b && e.target !== m) return; e.preventDefault();
+    if (b && b.dataset.cfm === 'ok') { const v = read ? read(m) : null; if (v === false) return; close(); onOk(v); } else close(); };
   setTimeout(() => { const b = m.querySelector('[data-cfm=no]'); if (b) b.focus({ preventScroll: true }); }, 30);
 }
 
 /* Swipe to delete. Small rows (a task, a material, a payment, a type, a time entry...) have no × on a phone.
-   Start on the right side of the row and slide it all the way to the left: a red Delete button shows. Tap it to delete,
-   and a message offers Undo. A slide that starts on the left, stops short, or runs up and down does nothing, so a scroll
-   or a stray touch can't delete. On a computer the × stays, and it also offers Undo. */
-const SW = { row: null, open: null, on: false, x0: 0, y0: 0, dx: 0, w: 0, pid: null, block: 0 };
+   Start on the right side of the row and slide it all the way to the left in one go: a red Delete fills in behind it,
+   and letting go past halfway deletes it, with Undo in the message at the top. A slide that starts on the left,
+   stops short, or runs up and down puts the row back, so a scroll or a stray touch can't delete. On a computer the × stays. */
+const SW = { row: null, on: false, x0: 0, y0: 0, dx: 0, w: 0, pid: null, block: 0 };
 const swAct = r => r.querySelector('button.x[data-act]');
+const swFar = () => Math.max(140, SW.w * 0.5);   // how far counts as all the way
 function swPaint(r, dx, anim) {
   let b = r.querySelector(':scope > .swdel');
-  if (!b) {
-    b = document.createElement('button'); b.type = 'button'; b.className = 'swdel'; b.tabIndex = -1;
-    const x = swAct(r); b.textContent = r.dataset.sw || 'Delete'; b.setAttribute('aria-label', (x && x.getAttribute('aria-label')) || b.textContent);
-    r.appendChild(b); r.classList.add('swing');
-  }
-  r.classList.toggle('swanim', !!anim);
+  if (!b) { b = document.createElement('div'); b.className = 'swdel'; b.setAttribute('aria-hidden', 'true'); b.innerHTML = `<span>${esc(r.dataset.sw || 'Delete')}</span>`; r.appendChild(b); r.classList.add('swing'); }
+  r.classList.toggle('swanim', !!anim); b.classList.toggle('arm', -dx >= swFar());
   /* Clip to the row's own spot, so the text slides under the edge instead of out over the box. */
   r.style.transform = dx ? `translateX(${dx}px)` : ''; b.style.width = `${-dx}px`;
   r.style.clipPath = dx ? `polygon(${-dx}px -4px, calc(100% + ${-dx}px) -4px, calc(100% + ${-dx}px) calc(100% + 4px), ${-dx}px calc(100% + 4px))` : '';
 }
-function swClose(r, now) {
-  if (!r) return; if (SW.open === r) SW.open = null;
-  const done = () => { if (SW.open === r || SW.row === r) return; r.classList.remove('swing', 'swanim'); r.style.transform = ''; r.style.clipPath = ''; const b = r.querySelector(':scope > .swdel'); if (b) b.remove(); };
-  if (now || !r.isConnected) return done();
-  swPaint(r, 0, true); setTimeout(done, 220);
-}
+function swReset(r) { r.classList.remove('swing', 'swanim'); r.style.transform = ''; r.style.clipPath = ''; const b = r.querySelector(':scope > .swdel'); if (b) b.remove(); }
 document.addEventListener('pointerdown', e => {
-  if (SW.open && !SW.open.contains(e.target)) swClose(SW.open);
-  const r = e.target.closest('.swr'); if (!r || e.button > 0 || r === SW.open || !swAct(r)) return;
+  const r = e.target.closest('.swr'); if (!r || e.button > 0 || !swAct(r)) return;
   const f = e.target.closest('input,textarea,select'); if (f && (e.pointerType === 'mouse' || f === document.activeElement)) return;
   const b = r.getBoundingClientRect(); if (e.clientX < b.left + b.width * 0.6) return;   // has to start on the right side
   Object.assign(SW, { row: r, on: false, x0: e.clientX, y0: e.clientY, dx: 0, w: b.width, pid: e.pointerId });
@@ -1279,17 +1285,14 @@ document.addEventListener('pointermove', e => {
 const swEnd = e => {
   const r = SW.row; if (!r || (e && e.pointerId !== SW.pid)) return; SW.row = null;
   if (!SW.on) return; SW.block = Date.now();
-  if (e && e.type === 'pointerup' && -SW.dx >= Math.max(110, SW.w * 0.45)) { SW.open = r; swPaint(r, -92, true); }   // all the way across: show Delete
-  else swClose(r);
+  if (e && e.type === 'pointerup' && -SW.dx >= swFar()) {   // all the way across: it slides off and is deleted
+    swPaint(r, -SW.w, true);
+    setTimeout(() => { const x = swAct(r); swReset(r); if (x) x.click(); }, 190);
+  } else { swPaint(r, 0, true); setTimeout(() => swReset(r), 220); }
 };
 document.addEventListener('pointerup', swEnd, true);
 document.addEventListener('pointercancel', swEnd, true);
-document.addEventListener('click', e => {
-  if (Date.now() - SW.block < 450 && !e.target.closest('.swdel')) { e.preventDefault(); e.stopPropagation(); return; }   // the slide itself isn't a tap
-  const d = e.target.closest('.swdel'); if (!d) return;
-  e.preventDefault(); e.stopPropagation();
-  const r = d.parentElement, x = swAct(r); swClose(r, true); if (x) x.click();
-}, true);
+document.addEventListener('click', e => { if (Date.now() - SW.block < 450 && e.isTrusted && e.target.closest('.swr')) { e.preventDefault(); e.stopPropagation(); } }, true);   // the slide itself isn't a tap on the row
 /* Every swipe or × delete ends here: the message with Undo. */
 const gone2 = (msg, undo) => toastUndo(msg, undo);
 
@@ -2317,9 +2320,9 @@ function catEditSheet(name) {
         <p class="hint">${esc(KINDS[catKind(c)])}. ${plural(n.book, 'price book item')}${n.items ? `, ${n.items} in stock` : ''}. Renaming updates them all.</p></div>
       <div class="box"><h3>Types <span class="hint">${c[2].length}</span></h3>
         <div class="addrow" style="grid-template-columns:1fr auto"><input id="ntname" data-keep placeholder="Add a type, like: Black iron" autocomplete="off" aria-label="New type"><button class="btn" data-act="typeadd">${ICON.plus}Add</button></div>
-        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="srow swr" data-sw="Hide"><span class="tx"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"></span><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Hide ${esc(t[0])}">×</button></div>`; }).join('')}
-        ${hiddenT.length ? `<p class="hint">Hidden: ${hiddenT.map(t => `${esc(e.renT[orig + '|' + t[0]] || t[0])} <button class="link" data-act="typeunhide" data-t="${esc(t[0])}">show</button>`).join(', ')}</p>` : ''}
-        <p class="hint">Edit any name right in its box. To hide a type from the menus, slide it all the way to the left and tap Hide. Items already in stock keep it.</p></div>
+        ${c[2].map(t => { const tn = catCounts(c[1], t[0]); return `<div class="tyrow swr"><input class="tname" data-keep value="${esc(t[0])}" data-t="${esc(t[0])}" aria-label="Type name"><button type="button" class="x" data-act="typehide" data-t="${esc(t[0])}" aria-label="Delete ${esc(t[0])}">×</button></div>`; }).join('')}
+        ${hiddenT.length ? `<p class="hint">Deleted: ${hiddenT.map(t => `${esc(e.renT[orig + '|' + t[0]] || t[0])} <button class="link" data-act="typeunhide" data-t="${esc(t[0])}">Bring Back</button>`).join(', ')}</p>` : ''}
+        <p class="hint">Edit any name right in its box. To delete a type, slide it all the way to the left. Items already in stock keep it.</p></div>
       <button class="btn p big wide" data-act="catsave">Save and Close</button>
       <div class="acts end"><button class="btn d" data-act="cathide">${builtIn ? 'Hide This Category' : 'Delete This Category'}</button></div>
     </div>`;
@@ -2392,9 +2395,9 @@ const CAT_ACTS = ({
     const e = catEdits(), t = el.dataset.t, orig = origCatOf(c[1]), added = e.addT.find(x => x.cat === c[1] && x.name === t);
     if (added) e.addT = e.addT.filter(x => x !== added);
     else { const ot = Object.keys(e.renT).find(k => k.startsWith(orig + '|') && e.renT[k] === t); e.hide = [...e.hide, 't:' + (ot || orig + '|' + t)]; }
-    const before = JSON.parse(JSON.stringify(catEdits())); saveCatEdits(e); gone2(`${t} hidden.`, () => saveCatEdits(before));
+    const before = JSON.parse(JSON.stringify(catEdits())); saveCatEdits(e); gone2(`${t} deleted.`, () => saveCatEdits(before));
   },
-  typeunhide: el => { const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return; const e = catEdits(), orig = origCatOf(c[1]); e.hide = e.hide.filter(h => h !== 't:' + orig + '|' + el.dataset.t); saveCatEdits(e, 'Type shown again.'); },
+  typeunhide: el => { const c = CATALOG.find(x => x[1] === CATED.cur); if (!c) return; const e = catEdits(), orig = origCatOf(c[1]); e.hide = e.hide.filter(h => h !== 't:' + orig + '|' + el.dataset.t); saveCatEdits(e, 'Type brought back.'); },
   cathide: el => {
     const c = CATALOG.find(x => x[1] === CATED.cur), b0 = c && CATALOG0.some(x => x[1] === origCatOf(c[1])); if (!c || !sure(el, `${b0 ? 'Hide' : 'Delete'} ${c[1]}?`, b0 ? 'Hide' : 'Delete', b0 ? 'It comes off the menus. You can show it again from Categories anytime.' : '')) return;
     const e = catEdits(), orig = origCatOf(c[1]);
@@ -5319,7 +5322,7 @@ const profiles = () => Array.isArray(S.profiles) ? S.profiles : [];
 const profileOf = id => profiles().find(x => x.id === id) || {};
 /* App Version page: this version, what changed lately, and Update App. Add new changes to the top of CHANGES. */
 const CHANGES = [
-  ['2026-12-12', ['Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left, then tap Delete; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
+  ['2026-12-12', ['Job status: picking Scheduled on a job with no date asks for the date in a small box, filled in with today. In the job form, picking Scheduled fills in today, and adding a date to a request sets it to Scheduled', 'Shopping cart: it now opens as a full page that stays the same height on Cart, Bought and In Store, with a back arrow at the top left', 'Deleting: small rows like tasks, materials, payments and category types have no × on a phone anymore. Start on the right side of the row and slide it all the way left in one go to delete it; a message offers Undo. Bigger deletes like a job or an invoice ask first in a small box, with Cancel on the left and Delete on the right', 'Work tab: In Progress now shows only when a job is in progress, the same as the other statuses', 'Texting an invoice or estimate now sends a short note with a link where the customer sees it and the ways to pay, instead of listing every way to pay in the text. If the job has no Customer Portal page yet, tapping Text makes one. Payment reminders carry the same link', 'Price Book and Inventory: every category, type and item name now has each word capitalized, like Pipe & Tubing and PVC Pressure, and uses the common trade name instead of a brand or model, like Hammer Drill or Push-to-Connect Coupling. Items that were listed twice are merged, and PVC pipe, copper pipe, water heater and fitting prices were updated from current store prices. Your stock, services, jobs and saved prices moved over to the new names by themselves']],
   ['2026-12-11', ['A new estimate or invoice on a job starts with the job’s price filled in: its service price, or the One-Time price', 'Search is solid all the way down, so the screen behind no longer shows through around the keyboard', 'Maintenance Plan: enroll a customer for a visit once or twice a year. A task reminds the office when a visit is due, Schedule Visit starts the job, and the member rate goes on the invoice by itself', 'Referral thank-you: set Referred By on a customer. When the new customer pays an invoice, the one who sent them gets a discount on a maintenance visit, with a ready thank-you text', 'Search is its own page, like Safari. The box sits right above the keyboard so you see what you type, results fill the page as you type, the Search key puts the keyboard away, and the X beside the box closes it. Tapping a result leaves Search and opens it', 'New Job: the Service box works like the Customer box. Existing searches your services, New Service adds one right there, and One-Time is a quick task for this job only, like cleaning a showerhead filter, that is not saved as a service. Its price goes on the invoice', 'Price Book and Categories look the same: search at the top, then New Item or New Category, and a back arrow to Inventory. The Price Book no longer has its own Categories tab', 'Help Center brought up to date: a Search guide, On My Way, pictures for Monthly Books, and every picture retaken to match the app', 'New Search button at the top of every screen: type a name, phone, address, invoice number or part and open any customer, job, invoice, service or stock item from one list', 'Much faster with years of records. Long lists show 60 rows at a time and add more as you scroll, and saving no longer slows down as records build up', 'Dropdowns open on the first tap everywhere, and nothing stays stuck after closing one without choosing', 'Service names always read as titles, like Water Heater Replacement', 'Add a Service on a job now lists the service names', 'On My Way: the arrival time comes from two map services with a fallback, a time you picked is never replaced, and it explains how to turn on location. Customers only ever get the time, never your location', 'The app opens in about 3 seconds on a weak signal by using its saved copy, then updates itself', 'Extra protection so text typed into a record can never run as code', 'Estimates say estimate everywhere, and number hints read the same on every screen', 'Only the office can delete a job. Crew no longer see Delete Job, since it also removes the job’s invoices', 'Invoices with some money in show as Partly paid, and lists show what is left to pay', 'New invoices are due in 15 days, so Net 15 is picked for you', 'The To Buy count on Home matches the cart', 'Books: print the Monthly Report as a PDF, and Send to Accountant makes one Excel file for a quarter, half year or year. Reminders to import each month’s statement and to send the books two weeks before each estimated tax date', 'Monthly books: in Taxes and Books, Import Bank Statement reads the month’s bank file, sorts each charge into a category, and matches each deposit to its invoice payment. The new Monthly Report shows money in (labor and materials apart), money out by category, and profit', 'Fixed: opening one service after another could show the last service’s price in the materials math, and a price under the materials cost showed a minus sign', 'Team phone numbers are formatted, task titles keep your own capitals, and the Zelle email on the customer page wraps cleanly', 'Checked boxes, the Approved button, finished steps and Used materials now use the app blue instead of green. Green stays for Paid and Completed', 'Help Center in Settings (owner only): step-by-step guides with pictures for every part of the app, plus a Reports and Exports guide for each download', 'Invoice payment terms (On Receipt, Net 15, Net 30) now show which one is picked and follow the invoice date', 'One Share with the Customer box on jobs, invoices and estimates: Customer Portal and Invoice side by side', 'The invoice record reads top to bottom: status, summary, sharing, payments, materials', 'Fixed: on iPhone the bottom tab bar could float partway up the screen after typing or coming back to the app. It now stays on the bottom edge, and so do open records', 'The app icon shows a number, like unread texts: your open tasks plus new website requests. On iPhone it needs the Home Screen app with phone notifications on']],
   ['2026-12-10', ['Customer Portal (optional): one private, view-only link per job. It shows the job status, estimate, invoice, ways to pay and reports, and updates by itself', 'Share Customer Portal on a job sends the link once, by Email, Text or More. Invoice, estimate and report messages include it too', 'Reports can be saved straight to the Customer Portal without sending them', 'Customers can tap I Sent My Payment; the owner gets a task to confirm it', 'Links close 24 hours after the job is completed and paid. Owner and Admin can turn off or replace a link, and Settings has an off switch for the whole Customer Portal', 'New job status, In Progress. The first time a job is set to it, the Customer Portal shows the arrival time', 'Two finish buttons on a job: Complete, or Complete and Invoice', 'Work inside a job stays in the job: saving an estimate, invoice or job edit returns to the job, not another tab', 'PDF names are simpler: Estimate_EST-100234, Invoice_INV-100356, Paid_Receipt_INV-100356, Progress_Report and Completion_Report with the customer name', 'Backup files are named with the date first, like 2026-12-10_RPM Data Export.json, so one folder sorts by date']],
   ['2026-12-09', ['Home: Remind Tomorrow’s Customers, a one-tap text confirming each appointment', 'A month after a job is completed, a Check In task appears with a ready-made text to the customer', 'Progress Report for jobs that are not finished: percent complete, done and remaining tasks, optional photos, shared like any report', 'On My Way: estimates the drive time from the phone location, texts the customer an arrival time, then opens directions', 'Completion report: navy table header, thank-you band and photo page header; photos in a navy frame, labeled Photo 1, Photo 2', 'Storage alert: at 85% of the free plan, the owner and Admin get a task on Home and a phone alert', 'Completion report: photos labeled Photo 1, Photo 2; the review tile never lands on a page by itself', 'Paid receipt: the PAID stamp no longer covers the last line', 'Job photos are saved at about half the size (receipts stay full size so they stay readable)', 'Job photos now delete after midnight on the day the completion report is sent', 'Delete Invoice for unpaid or voided invoices (paid ones are voided instead); deleted numbers are never reused', 'Save and Close pinned on Appearance and Edit Category; Material Request buttons stay at the bottom', 'Voided invoices no longer show a Share button', 'New customers with no invoices show New Customer, not All Paid', 'Edit Job: pick or change the service to load its tasks and materials (turns a website request into a real job)', 'Delete Customer works for website requests too and removes their unbilled jobs; customers with invoices are kept', 'Every search box has an X button to clear it', 'Categories: item counts under type names removed']],
@@ -6057,7 +6060,7 @@ const A = {
 const C = {
   jobstatus: el => {
     const j = jobById(el.dataset.id); if (!j) return;
-    if (el.value === 'scheduled' && !j.start) { el.value = j.status; toast('Add a date first. Tap Edit to set one.'); return; }
+    if (el.value === 'scheduled' && !j.start) { el.value = j.status; askJobDate(j); return; }
     j.status = el.value; jobAuto(j); stampArrival(j); const msg = `Status set to ${JOB_STATUS[j.status]}.`;
     if (j.status === 'done') j.doneOn = j.doneOn || today(); else delete j.doneOn;
     put('jobs', j); refreshSheet();
@@ -6375,7 +6378,8 @@ document.addEventListener('input', e => {
   else if (el.id === 'itemq') { UI.itemQuery = el.value; $('#itemlist').innerHTML = itemGroups();  }
   else if (el.id === 'jcust') jobCustTyped(el);
   else if (el.id === 'jcq') { const r = $('#jcres'); if (r) r.innerHTML = jcResults(el.value); }
-  else if (el.id === 'jstat') el.dataset.touched = '1';
+  else if (el.id === 'jstat') { el.dataset.touched = '1'; const d = $('#jstart'); if (el.value === 'scheduled' && d && !d.value) { d.value = nextHourToday(); toast('Job date set to today. Change it if it’s another day.'); } }
+  else if (el.id === 'jstart') { const st = $('#jstat'); if (st && el.value && st.value === 'request') st.value = 'scheduled'; }
   else if (el.id === 'cartq') { CART.q = el.value; cartFilter(); }
   else if (el.id === 'pbq') { PBQ = el.value; $('#pblist').innerHTML = priceBookList(el.value); }
   else if (el.id === 'catq') { CATQ = el.value; const r = $('#catres'); if (r) r.innerHTML = catListHTML(el.value); }

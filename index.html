@@ -385,6 +385,11 @@ html.kbup .findbar{padding-bottom:8px}
 @media(min-width:700px){html #scrim.find{top:0;bottom:0;height:auto;background:rgba(6,12,22,.55);box-shadow:none;align-items:flex-start;justify-content:center;padding-top:7vh}
   #scrim.find #sheet{max-width:640px;height:min(80vh,720px);border-radius:18px}.findbar{order:-1;border-top:0;border-bottom:1px solid var(--line);padding:12px}.findres{padding-top:14px}}
 @media(min-width:700px){#scrim{align-items:center}#sheet{border-radius:18px;max-height:90%}}
+/* Full-page sheets (the shopping cart): one steady height on every view. On a computer, a tall panel. */
+#scrim.page{align-items:stretch}
+#scrim.page #sheet{max-height:none;height:100%;border-radius:0}
+#scrim.page .shd{padding-top:calc(8px + env(safe-area-inset-top))}
+@media(min-width:700px){#scrim.page{align-items:center}#scrim.page #sheet{height:min(86vh,820px);max-height:none;border-radius:18px}#scrim.page .shd{padding-top:8px}}
 @media(prefers-reduced-motion:reduce){#sheet{animation:none}.pipe i{transition:none}.btn:active{transform:none}}
 .shd{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;align-items:center;gap:6px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line)}
 .shd h2{flex:1;font-size:21px;padding:4px 0}
@@ -560,7 +565,10 @@ details.more>div{margin-top:8px}
 .swr{position:relative;touch-action:pan-y}
 .swr.swing{overflow:visible;user-select:none;-webkit-user-select:none;z-index:1}
 .swr.swanim{transition:transform .2s ease-out,clip-path .2s ease-out}.swr.swanim>.swdel{transition:width .2s ease-out}
-.swdel{position:absolute;top:0;bottom:0;left:100%;width:0;overflow:hidden;border:0;margin:0;padding:0;background:#d93025;color:#fff;font:inherit;font-size:14px;font-weight:700;white-space:nowrap;border-radius:0 10px 10px 0;cursor:pointer}
+.swdel{position:absolute;top:0;bottom:0;left:100%;width:0;overflow:hidden;display:flex;align-items:center;justify-content:flex-end;background:#e8837c;color:#fff;font-size:14px;font-weight:700;white-space:nowrap;border-radius:0 10px 10px 0;pointer-events:none;transition:background-color .12s}
+.swdel span{padding:0 22px;transition:transform .12s}.swdel.arm{background:#d93025}.swdel.arm span{transform:scale(1.08)}
+/* Edit Category types: each one is a single full-width box, edited in place. */
+.tyrow{display:flex;align-items:center;gap:8px;margin-top:8px}.tyrow .tname{flex:1;min-width:0;width:100%}
 @media (hover:none) and (pointer:coarse){.swr button.x[data-act]{display:none}}
 /* ---------- toast ---------- */
 /* Messages slide in at the very top, over the app header, so they never cover a button. */
@@ -641,9 +649,9 @@ details.more>div{margin-top:8px}
 <div id="scrim"><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="assets.js?v=202612121100"></script>
-<script src="catalog.js?v=202612121100"></script>
-<script src="content.js?v=202612121100"></script>
-<script src="app.js?v=202612121100"></script>
+<script src="assets.js?v=202612121330"></script>
+<script src="catalog.js?v=202612121330"></script>
+<script src="content.js?v=202612121330"></script>
+<script src="app.js?v=202612121330"></script>
 </body>
 </html>

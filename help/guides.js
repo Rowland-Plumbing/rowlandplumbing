@@ -65,7 +65,7 @@ window.RP_HELP = {
         ['One-time work', 'For a quick task you won’t do again, like cleaning the filter behind a showerhead, tap <b>One-Time</b>. Type a short description, and a price if you know it. It goes on this job only, becomes its task, and the price goes on the invoice. It is not saved as a service.', 'job-form-once'],
         ['Pick the customer', 'Choose an <b>Existing</b> customer or add a <b>New Customer</b> right there.', 'job-form-cust'],
         ['Address and date', 'The address fills in from the customer. Change it if the job is somewhere else. Leave the date blank if it is not scheduled yet. Check <b>Urgent</b> to flag it. <b>More Details</b> has the end time, crew and description.', 'job-form-when'],
-        ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived.', 'job-status'],
+        ['Save, then set the status', 'Tap <b>Save</b> and the job opens. Use the status menu at the top: <b>New Request</b>, <b>Scheduled</b>, <b>In Progress</b>, <b>Completed</b> or <b>Cancelled</b>. In Progress stamps the time you arrived. Picking Scheduled on a job with no date asks for the date first, with today filled in.', 'job-status'],
         ['Call, text and On My Way', 'Under the customer’s name are Call, Text, <b>On My Way</b> and Directions.', 'job-contact'],
         ['On My Way', 'The app works out your drive time from where you are and fills in the arrival time. You can pick 15, 30, 45 minutes or an hour instead. <b>Text Customer, Then Directions</b> opens the message ready to send, and Maps opens when you come back. The customer gets the time only. Your location is never shared, and the Customer Portal shows the same arrival time.', 'job-omw'],
         ['Website requests', 'Requests from your website land on Home under <b>New Requests</b> and send you a notification. Open one, call the customer, then set a date to make it Scheduled.', 'job-requests']
@@ -190,7 +190,7 @@ window.RP_HELP = {
         ['Full, Low or Out', 'Small stuff like fittings, glue and tape just uses <b>Full</b>, <b>Low</b> or <b>Out</b>. Tap the one that fits.', 'inv-flo'],
         ['Add an item', 'Tap <b>New Item</b>. Pick the kind, how to track it, then the category, type and item from the Price Book. Add the bin or shelf and when to alert you.', 'inv-new'],
         ['Restock List', 'Tap <b>Restock List</b> on Inventory to see everything at or under its alert level. <b>Download PDF</b> makes a checklist sorted by bin for the supply house.', 'inv-restock'],
-        ['Shopping cart', 'The cart at the top right lists what jobs need that you don’t have. Check items off as you buy them. <b>Bought</b> shows what you got, and <b>Stores</b> keeps supply houses for sending orders.', 'inv-cart']
+        ['Shopping cart', 'The cart at the top right lists what jobs need that you don’t have. Check items off as you buy them. <b>Bought</b> shows what you got, and <b>Stores</b> keeps supply houses for sending orders. The cart fills the screen; the arrow at the top left takes you back.', 'inv-cart']
       ],
       tips: ['Mark materials Used on a job and they come out of inventory by themselves.'],
       see: ['pb']
