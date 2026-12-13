@@ -310,8 +310,8 @@ window.RP_HELP = {
         ['Your own settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>Backup</b>: download this month’s backup. <b>App Version</b>: get the newest version. <b>Notifications</b>: turn alerts on for this phone.', 'set-top', 'oak'],
         ['Your own settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>App Version</b>: get the newest version. <b>Notifications</b>: turn alerts on for this phone.', '', 'c'],
         ['Business', '<b>Business Info</b>: name, phone, email, license and review link. <b>Invoices and Estimates</b>: labor rate, tax, numbers, terms and layout. <b>One-Tap PDF</b>: send PDFs in one tap on iPhone. <b>Ways to Pay</b>: how customers pay. <b>Maintenance Program and Referrals</b>: the member rate, the referral thank-you and the visit service. <b>Customer Portal</b>: the on and off switch. <b>Team and Time Cards</b>: people, pay and payday.', 'set-biz', 'o'],
-        ['Data and help', '<b>Data</b>: backup, restore and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About and Help</b>: saving status and how to add the app to your Home Screen.', 'set-help', 'o'],
-        ['Help', '<b>Help Center</b>: these guides. <b>About and Help</b>: saving status, the version, and how to add the app to your Home Screen.', '', 'akc']
+        ['Data and help', '<b>Data</b>: backup, restore and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About the App</b>: saving status and how to add the app to your Home Screen.', 'set-help', 'o'],
+        ['Help', '<b>Help Center</b>: these guides. <b>About the App</b>: saving status, the version, and how to add the app to your Home Screen.', '', 'akc']
       ],
       see: ['exports', 'team', 'plan']
     },
@@ -432,7 +432,7 @@ window.RP_HELP = {
       steps: [
         ['Look at the dot', 'Yellow or red means the change is still on this phone, and it saves by itself once there’s signal. Don’t delete the app from the Home Screen while the dot is red, or those changes are lost. {{fix-first}}', 'fix-dot'],
         ['Not saving online', 'A yellow box on Home that says <b>Not saving online</b> means changes stay on this phone only. Tap <b>Try Again</b>. If it comes back, take a screenshot of it, since it shows the reason.', ''],
-        ['Check the saving status', 'Settings, <b>About and Help</b> says <b>Saving online: yes</b>, or NO with the reason.', 'fix-about'],
+        ['Check the saving status', 'Settings, <b>About the App</b> says <b>Saving online: yes</b>, or NO with the reason.', 'fix-about'],
         ['Forms need Save', 'New Job, Edit Customer, invoices and other forms save when you tap <b>Save</b> or <b>Save and Close</b>. Closing with the X first leaves them as they were.', ''],
         ['Another phone looks behind', 'Pull down on that phone to bring it up to date.', '']
       ],
@@ -510,7 +510,7 @@ window.RP_HELP = {
       steps: [
         ['Take a screenshot', 'Press the side button and volume up together. Get the whole screen, including the dot at the top.', ''],
         ['Say what happened', 'What you tapped, what you expected, and what happened instead.', ''],
-        ['Send it to Solomon', 'Text the screenshot and the note. Settings, <b>About and Help</b> has the version number to include.', 'fix-about']
+        ['Send it to Solomon', 'Text the screenshot and the note. Settings, <b>About the App</b> has the version number to include.', 'fix-about']
       ],
       see: ['fix-first']
     }
