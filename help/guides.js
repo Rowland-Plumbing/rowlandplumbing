@@ -475,7 +475,7 @@ window.RP_HELP = {
       intro: 'Alerts and the number on the icon need to be turned on once on each phone.',
       steps: [
         ['Turn them on in the app', 'Settings, <b>Notifications</b>, then <b>Turn On</b>. Once on, <b>Send a Test</b> checks it works.', ''],
-        ['Allow them on the iPhone', 'iPhone Settings, Notifications, <b>RP Management</b>. Turn on Allow Notifications and Badges. If the app’s Notifications page says <b>Blocked</b>, this is the fix.', 'fix-push'],
+        ['Allow them on the iPhone', 'iPhone Settings, Notifications, <b>RP Manager</b> (or <b>RP Management</b> on a phone that added the app before it was renamed). Turn on Allow Notifications and Badges. If the app’s Notifications page says <b>Blocked</b>, this is the fix.', 'fix-push'],
         ['Use the Home Screen app', 'Alerts only work in the app opened from the Home Screen, not in Safari.', ''],
         ['What the number means', 'The number on the icon counts your unfinished tasks, plus new website requests for the owner and Admin. No number means nothing is waiting.', '']
       ],

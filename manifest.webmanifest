@@ -1,6 +1,6 @@
 {
-  "name": "RP Management",
-  "short_name": "RP Management",
+  "name": "RP Manager",
+  "short_name": "RP Manager",
   "description": "Jobs, quotes, invoices, customers and truck inventory for Rowland Plumbing.",
   "start_url": "./index.html",
   "scope": "./",

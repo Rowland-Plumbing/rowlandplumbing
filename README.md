@@ -1,4 +1,4 @@
-# RP Management
+# RP Manager
 
 Jobs, quotes, invoices, customers and truck inventory for **Rowland Plumbing**.
 A plain static web app: no build step, no server. Open `index.html` or host the folder anywhere.
@@ -35,7 +35,7 @@ Everything is saved in Supabase, so every phone and laptop that signs in sees th
 1. Repository > Settings > Pages. Source: **Deploy from a branch**, Branch: **main**, folder: **/ (root)**, Save.
    On a free GitHub plan the repository has to be public for Pages. The code holds no customer data.
 2. After a minute it is live at `https://app.rowlandplumbing.com/` (custom domain set in Settings → Pages; the CNAME file must stay in the repo).
-3. On a phone, open that address, then Share > **Add to Home Screen**. It installs as "RP Management" with the RP icon.
+3. On a phone, open that address, then Share > **Add to Home Screen**. It installs as "RP Manager" with the RP icon.
 
 ## Phone and laptop
 
