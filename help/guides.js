@@ -420,7 +420,7 @@ window.RP_HELP = {
       intro: 'Try these in order. Check if the problem is gone after each one.',
       steps: [
         ['Check the dot', 'Look at the dot at the top, next to Search. <b>Green</b>: everything is saved online. <b>Yellow</b>: still saving, give it a few seconds. <b>Red with Offline</b>: no signal. Keep working; changes wait on the phone and save once service is back.', 'fix-dot'],
-        ['Pull down to update', 'On any page, pull the screen down until the circle spins, then let go. The app gets the newest version and fresh data.', ''],
+        ['Pull down to update', 'On any page, pull the screen down until the note at the top says <b>Release to update</b>, then let go. The RP logo shows with <b>Updating…</b> while the app gets the newest version and fresh data.', ''],
         ['Close and reopen', 'Swipe up from the bottom of the screen and pause, then swipe the app up and away. Open it again from the Home Screen.', ''],
         ['Update App', 'Settings, <b>App Version</b>, then <b>Update App</b>. The page shows the version, the date it came out and what changed recently.', 'fix-ver']
       ],
