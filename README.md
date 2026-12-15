@@ -16,7 +16,35 @@ A plain static web app: no build step, no server. Open `index.html` or host the 
 
 ## Where the data lives
 
-Everything is saved in Supabase, so every phone and laptop that signs in sees the same jobs, invoices, customers and stock. Each person's access depends on their role (Owner, Admin or Crew). The repository holds code only, never customer data.
+Everything is saved in Supabase, so every phone and laptop that signs in sees the same jobs, invoices, customers and stock. Each person's access depends on their role (Owner, Admin, Clerk or Crew). The repository holds code only, never customer data.
+
+## How the pieces connect
+
+| Piece | Where it lives | What it does |
+|---|---|---|
+| The app | This repository, served by GitHub Pages at `app.rowlandplumbing.com` | Everything the team sees. `sw.js` keeps a copy on each phone so it opens with no signal. |
+| The database | Supabase project `nocsbsddrpklglxpuqjc` | Three tables hold everything: `docs` (every job, invoice, customer, item, service, photo, task, time entry and setting, one row each), `members` (who can sign in and their role) and `invites`. `push_subs` holds each phone's notification address and `portal_fails` counts wrong Customer Portal links. |
+| Access rules | `supabase/roles.sql` | Row level security on `docs`. Owner: everything. Admin and Clerk: everything except changing Settings and the team. Crew: jobs, services, inventory and their own time card. No invoices, books or pay. |
+| Customer Portal | `portal/` in this repository, at `app.rowlandplumbing.com/portal/` | A customer opens a private link. The page can only call three database functions (`supabase/customer-portal.sql`) and gets a customer-safe copy of one job. |
+| Website requests | `supabase/functions/wix-quote` | The Get a Free Quote form on rowlandplumbing.com (Wix) posts here. It saves a New Request job, and the app saves the person as a customer. |
+| Card payments | `supabase/functions/square-link` and `square-webhook` | Makes a Square checkout link for an invoice, and records the payment when Square says it went through. |
+| Notifications | `supabase/functions/notify` and `supabase/push.sql` | A schedule in the database calls `notify` every minute for task reminders, new requests and the 7 AM summary. |
+| PDF links | Storage bucket `invoices` (`supabase/invoice-links.sql`) | One-Tap Email and Text save a PDF copy here for a day so the message can link to it. |
+
+Keys and secrets (Square, the notification key pair, the cron secret, the Wix key) live only in Supabase, under Edge Functions, Secrets. None are in this repository.
+
+## Database setup, in order
+
+Each file is pasted into Supabase, SQL Editor, and is safe to run more than once.
+
+1. `supabase-setup.sql`: the tables, sign-in and invites, and the access rules.
+2. `supabase/roles.sql`: the access rules by role. Run this one again any time the rules need repairing.
+3. `supabase/push.sql`: notifications and the every-minute schedule.
+4. `supabase/customer-portal.sql`: the Customer Portal.
+5. `supabase/invoice-links.sql`: the PDF link storage.
+6. `supabase/turn-off-web-form.sql`: closes the old request form, now that requests come through `wix-quote`.
+
+`requests.sql`, `crew-delete-lock.sql` and `pdf-size-15mb.sql` are earlier steps that the files above already include. `lock-books.sql` is retired and does nothing.
 
 ## Files
 
@@ -29,6 +57,10 @@ Everything is saved in Supabase, so every phone and laptop that signs in sees th
 | `assets.js` | The Rowland Plumbing logo and RP mark, embedded |
 | `jspdf.umd.min.js` | jsPDF 2.5.1, used to make the PDFs |
 | `manifest.webmanifest`, `icons/` | App name and RP icon for Add to Home Screen |
+| `sw.js` | Keeps the app working with no signal and shows notifications |
+| `help/` | The Help Center guides and their pictures |
+| `portal/` | The Customer Portal page customers open from a link |
+| `supabase/` | Database scripts and the four server functions |
 
 ## Put it online
 

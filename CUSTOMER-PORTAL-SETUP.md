@@ -12,7 +12,7 @@ No keys or passwords are needed, and no Edge Function changes.
 
 ## Using it
 
-- Open a job. In the **Customer Portal** box tap **Share Customer Portal**, then **Email**, **Text** or **More**. Send it once; there is nothing to resend.
+- Open a job. On the **Customer** card tap **Share with Customer**, then **Customer Portal**, then **Email**, **Text** or **More**. Send it once; there is nothing to resend.
 - From then on the page follows the job by itself: tasks checked off, tasks added, estimate changes, the invoice, photos and payments. Owner, Admin and Crew changes all show up.
 - Set the job to **In Progress** when work starts. The first time, the page shows the arrival time.
 - On a Progress or Completion Report, tap **Save to Customer Portal** and the customer can open and download it there. No need to send it.
@@ -21,7 +21,7 @@ No keys or passwords are needed, and no Edge Function changes.
 
 ## Turning a link off
 
-- **One job:** open the job, Customer Portal box, **Turn Off Link** (Owner or Admin). The old link can never work again. **Replace Link** makes a new one and kills the old one in the same step.
+- **One job:** open the job, tap **Share with Customer**, then **Turn Off Portal Link** at the bottom (Owner or Admin). The old link can never work again. **Replace Link** makes a new one and kills the old one in the same step.
 - **Everything at once:** Settings, Customer Portal, untick "Customer Portal is on" (Owner). Every link shows "please call us" until you turn it back on.
 
 ## What keeps it safe

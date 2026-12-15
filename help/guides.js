@@ -165,7 +165,7 @@ window.RP_HELP = {
         ['Labor', 'Pick the job. Hours fill in from the job’s tasks and the rate comes from Settings. Change either one for this estimate.', 'bill-labor'],
         ['Materials', '<b>Copy from Job</b> brings in the job’s materials with your prices. Add more from the Price Book. Change the quantity or price on any line.', 'bill-mats'],
         ['Options for the customer', 'Give good, better, best choices with <b>Add Option</b>. The customer picks one and it goes on the invoice.', 'bill-options'],
-        ['How materials show', '<b>Separate Line Items</b> lists every part. <b>Single Line Item</b> shows one Materials total. Below this are Other Charges, a Discount, and the total.', 'bill-detail'],
+        ['How materials show', 'At the bottom of the Materials Needed card, <b>Separate Line Items</b> lists every part and <b>Single Line Item</b> shows one Materials total. Below that are Other Charges, a Discount, Notes and the Totals.', 'bill-detail'],
         ['Payment terms', 'On an invoice, pick <b>On Receipt</b>, <b>Net 15</b> or <b>Net 30</b>. New invoices start at Net 15. The due date sets itself from the invoice date.', 'bill-terms'],
         ['The estimate or invoice page', 'It opens on <b>Details</b>: the job, the status, the dates and the totals, with <b>Edit</b> at the top right. The <b>Customer</b> card under it has Call, Text and Email, and <b>Share with Customer</b>.', 'bill-edit'],
         ['Send the estimate', 'Tap <b>Share with Customer</b>, then <b>Estimate</b> for the PDF, or <b>Customer Portal</b> for the live link. {{portal}}', 'bill-share-est'],
@@ -204,7 +204,7 @@ window.RP_HELP = {
         ['Print it', '<b>Print or Save PDF</b> makes a one-page report for the month to print and staple to the statement.', 'books-print'],
         ['Send the accountant the books', 'Under <b>For Your Accountant</b>, pick the period, like Last Quarter. <b>Send to Accountant</b> makes one Excel file and opens your share menu. Pick Mail and paste the accountant’s address, which the app copies for you. On a computer the file downloads and an email opens for you to attach it.', 'books-send']
       ],
-      tips: ['The app remembers your choice for each store, so the second month goes faster.', 'You get a task each month to import the statement, and one two weeks before each estimated tax date to send the books.', 'Cash purchases never reach the bank. Add those with Add Expense and pick Cash.'],
+      tips: ['The app remembers your choice for each store, so the second month goes faster.', 'You get a task each month to import the statement, and one two weeks before each estimated tax date to send the books.', 'Cash purchases never reach the bank. Add those with New Expense and pick Cash.'],
       see: ['exports', 'pay']
     },
     svc: {
@@ -219,7 +219,7 @@ window.RP_HELP = {
       see: ['job', 'pb']
     },
     pb: {
-      t: 'Price Book and Materials', s: 'Set your own prices and categories', who: 'oak', ro: 'k',
+      t: 'Price Book and Materials', s: 'Set your own prices and categories', who: 'oak', ro: 'ak',
       intro: 'The Price Book is the list of parts and materials with their prices. Those prices fill in when you add an item to a job, estimate, invoice or service.',
       steps: [
         ['Open the Price Book', 'Tap <b>Directory</b>, then <b>Inventory</b>, then <b>Price Book</b>.', 'pb-open'],
@@ -248,14 +248,14 @@ window.RP_HELP = {
       steps: [
         ['Open Team and Time Cards', 'Tap the gear for <b>Settings</b>, then <b>Team and Time Cards</b>.', 'team-open'],
         ['Your team', 'Everyone is listed with their access, pay and any missing paperwork.', 'team-list'],
-        ['Add Crew Member', 'Scroll down and tap <b>Add Crew Member</b>.', 'team-add'],
+        ['New Team Member', 'Scroll down and tap <b>New Team Member</b>.', 'team-add'],
         ['Name, phone and email', 'The name is required, plus a phone or an email so you can send the invite. Add their address for your records.', 'team-form'],
         ['Access', 'Pick <b>Crew</b>, <b>Admin</b> or <b>Clerk</b>. The line underneath explains what they can see. {{roles}}', 'team-access'],
         ['Pay', 'Pick the employment type and enter their <b>Hourly Rate</b>. Payroll totals use this. Only you see it.', 'team-pay'],
         ['Hiring paperwork', 'Enter the hire date and check off the W-4 and I-9 for employees, or the W-9 for contractors. Keep the signed forms somewhere safe. Never type a Social Security number into the app.', 'team-papers'],
         ['Save, then send the invite', 'Tap <b>Save and Close</b>. Their record opens with <b>Text Invite</b> and <b>Email Invite</b>. When they make an account with the link, it links to their record and pay.', 'team-invite']
       ],
-      tips: ['To take someone’s access away, open them and tap Remove User. Their hours are kept.', 'Preview Login Page shows what they see when they open the invite.'],
+      tips: ['To take someone’s access away, open them, tap Edit, then Remove User at the bottom. Their hours are kept.', 'Preview Login Page shows what they see when they open the invite.'],
       see: ['roles', 'time']
     },
     roles: {
@@ -271,6 +271,7 @@ window.RP_HELP = {
           ['Estimates, invoices, payments', 'Yes', 'Yes', 'Yes', 'No'],
           ['Services', 'Yes', 'Yes', 'View', 'No'],
           ['Inventory and the cart', 'Yes', 'Yes', 'View', 'Yes'],
+          ['Price Book prices', 'Yes', 'View', 'View', 'No'],
           ['Books, reports and exports', 'Yes', 'Yes', 'Yes', 'No'],
           ['Time cards', 'All', 'All', 'All', 'Their own'],
           ['Help Center', 'Yes', 'Yes', 'Yes', 'Yes'],
