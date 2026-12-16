@@ -1,4 +1,4 @@
--- RP Management: the Customer Portal (Dec 2026).
+-- RP Manager: the Customer Portal (Dec 2026).
 -- Paste into Supabase, SQL Editor, New query, then Run. Safe to run more than once.
 --
 -- What it does

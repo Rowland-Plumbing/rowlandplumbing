@@ -1,4 +1,4 @@
--- RP Management: phone notifications.
+-- RP Manager: phone notifications.
 -- Paste into Supabase, SQL Editor, New query, then Run. Safe to run more than once.
 -- Before running: replace PASTE_CRON_SECRET_HERE (two places below) with the same CRON_SECRET you saved in Edge Function secrets.
 

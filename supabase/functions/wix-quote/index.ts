@@ -1,4 +1,4 @@
-// RP Management: "Get a Free Quote" from rowlandplumbing.com (Wix) lands in the app as a New Request.
+// RP Manager: "Get a Free Quote" from rowlandplumbing.com (Wix) lands in the app as a New Request.
 // Wix Automations calls this when the form is sent: trigger "Form submitted", action "Send HTTP request",
 // method POST, URL .../functions/v1/wix-quote?key=<WIX_KEY>, body "All automation data".
 // It finds name, email, phone and city in whatever shape Wix sends, saves one New Request job,

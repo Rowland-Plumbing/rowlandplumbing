@@ -34,7 +34,7 @@ window.RP_HELP = {
         ['Directory', 'Directory opens on <b>Inventory</b>: what’s on the truck and in the shop. {{stock}}', '', 'c'],
         ['Records open as cards', 'Tap a job, invoice or customer and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet', 'oak'],
         ['Jobs open as cards', 'Tap a job and it slides up. The <b>X</b> at the top right closes it. When one card opens another, a back arrow appears at the top left.', 'nav-sheet', 'c'],
-        ['Save and Close', 'Every record ends with a <b>Save and Close</b> bar pinned to the bottom of the screen. Most changes save the moment you make them, and this button saves anything you typed and closes the card.', 'nav-save']
+        ['Save and Close', 'Every record ends with a <b>Save and Close</b> bar pinned to the bottom of the screen. Most changes save the moment you make them, and this button saves anything you typed and closes the card. Pages you only look at, like reports, lists and Settings, end with a <b>Close</b> bar in the same spot.', 'nav-save']
       ],
       tips: ['Put the app on your Home Screen: in Safari tap Share, then Add to Home Screen. It opens like an app and works with no signal.', 'Something looks out of date? Pull down on any page. {{fix-old}}', 'To delete a small row, like a task or a material, start on its right side and slide it all the way to the left, then tap Delete. Tap Undo if it was a mistake. On a computer, use the × instead.', ['Bigger deletes, like a job or an invoice, ask first: Cancel on the left, Delete on the right.', 'oak']],
       see: ['flow', 'settings']
@@ -292,11 +292,11 @@ window.RP_HELP = {
       intro: 'The crew clock in and out on their phones. The app adds up hours, takes out breaks, works out overtime and gives you payroll totals each pay period.',
       alt: { c: { t: 'Your Time Card', s: 'Clock in and out, breaks and your hours', intro: 'Clock in when you start and out when you finish, right from Home. The app adds up your hours and takes out breaks.' } },
       steps: [
-        ['Clock in and out', 'Each person clocks in from Home. You can see who is on the clock under <b>Crew Time Cards</b>, and clock someone in for them.', 'time-home', 'oak'],
+        ['Clock in and out', 'Each person clocks in from Home. You can see who is on the clock under <b>Team Time Cards</b>, and clock someone in for them.', 'time-home', 'oak'],
         ['Clock in and out', 'Your <b>Time Card</b> is on Home. Tap <b>Clock In</b> when you start and <b>Clock Out</b> when you finish. <b>Start Break</b> and <b>End Break</b> keep breaks off your hours.', 'time-crew', 'c'],
         ['Your hours', 'The card shows your hours today, this week and this month. <b>See My Time Card</b> lists every shift. If a time is wrong, ask Mike to fix it.', '', 'c'],
         ['Open the time cards', 'Tap <b>View All</b> on Home, or Settings, Team and Time Cards, then <b>Time Cards</b>.', 'team-add', 'o'],
-        ['Open the time cards', 'Tap <b>View All</b> next to Crew Time Cards on Home.', 'time-home', 'ak'],
+        ['Open the time cards', 'Tap <b>View All</b> next to Team Time Cards on Home.', 'time-home', 'ak'],
         ['This pay period', 'Hours, overtime and gross pay for each person, with the run date and pay date at the top. Over 40 hours in a Wednesday-to-Tuesday week is time and a half.', 'time-sheet', 'oak'],
         ['Download for payroll', 'Under <b>Downloads</b>, get the last or this pay period as a file with one line per person, or every shift for any dates.', 'time-dl', 'oak'],
         ['Payday', 'In Team and Time Cards, set the <b>Next Payroll Day</b>. You and the Clerk get a reminder at 7 AM that day.', 'time-payday', 'o']
@@ -306,13 +306,13 @@ window.RP_HELP = {
     },
     settings: {
       t: 'Settings, Button by Button', s: 'What each row in Settings does',
-      intro: 'Tap the gear at the top right to open Settings. Only the owner sees the Business and Data sections.',
+      intro: 'Tap the gear at the top right to open Settings. It is grouped under headings: Your Settings, Business, Data, and Help and About. Only the owner sees Business and Data.',
       steps: [
-        ['Your own settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>Backup</b>: download this month’s backup. <b>App Version</b>: get the newest version. <b>Notifications</b>: turn alerts on for this phone.', 'set-top', 'oak'],
-        ['Your own settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>App Version</b>: get the newest version. <b>Notifications</b>: turn alerts on for this phone.', '', 'c'],
+        ['Your Settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>Backup</b>: download this month’s backup. <b>Notifications</b>: turn alerts on for this phone.', 'set-top', 'oak'],
+        ['Your Settings', '<b>Account</b>: your name, phone and password. <b>Appearance</b>: Simple or Detailed view and light or dark. <b>Notifications</b>: turn alerts on for this phone.', '', 'c'],
         ['Business', '<b>Business Info</b>: name, phone, email, license and review link. <b>Invoices and Estimates</b>: labor rate, tax, numbers, terms and layout. <b>One-Tap PDF</b>: send PDFs in one tap on iPhone. <b>Ways to Pay</b>: how customers pay. <b>Maintenance Program and Referrals</b>: the member rate, the referral thank-you and the visit service. <b>Customer Portal</b>: the on and off switch. <b>Team and Time Cards</b>: people, pay and payday.', 'set-biz', 'o'],
-        ['Data and help', '<b>Data</b>: backup, restore and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About the App</b>: saving status and how to add the app to your Home Screen.', 'set-help', 'o'],
-        ['Help', '<b>Help Center</b>: these guides. <b>About the App</b>: saving status, the version, and how to add the app to your Home Screen.', '', 'akc']
+        ['Data, Help and About', '<b>Data</b>: backup, restore and clear. <b>Data Usage</b>: how much is stored and how long it’s kept. <b>Help Center</b>: these guides. <b>About the App</b>: the version, <b>Update App</b>, saving status, what changed recently and how to add the app to your Home Screen.', 'set-help', 'o'],
+        ['Help and About', '<b>Help Center</b>: these guides. <b>About the App</b>: the version, <b>Update App</b>, saving status, what changed recently and how to add the app to your Home Screen.', '', 'akc']
       ],
       see: ['exports', 'team', 'plan']
     },
@@ -422,7 +422,7 @@ window.RP_HELP = {
         ['Check the dot', 'Look at the dot at the top, next to Search. <b>Green</b>: everything is saved online. <b>Yellow</b>: still saving, give it a few seconds. <b>Red with Offline</b>: no signal. Keep working; changes wait on the phone and save once service is back.', 'fix-dot'],
         ['Pull down to update', 'On any page, pull the screen down until the note at the top says <b>Release to update</b>, then let go. The RP logo shows with <b>Updating…</b> while the app gets the newest version and fresh data.', ''],
         ['Close and reopen', 'Swipe up from the bottom of the screen and pause, then swipe the app up and away. Open it again from the Home Screen.', ''],
-        ['Update App', 'Settings, <b>App Version</b>, then <b>Update App</b>. The page shows the version, the date it came out and what changed recently.', 'fix-ver']
+        ['Update App', 'Settings, <b>About the App</b>, then <b>Update App</b>. The page shows the version, the date it came out and what changed recently.', 'fix-ver']
       ],
       tips: ['Still stuck? Turn the phone off and on, then open the app again.'],
       see: ['fix-help']
@@ -443,7 +443,7 @@ window.RP_HELP = {
       t: 'The App Looks Old', s: 'A new button or change isn’t showing',
       intro: 'Phones keep a copy of the app so it opens fast with no signal. Sometimes that copy is a version behind.',
       steps: [
-        ['Update it', 'Pull down on any page and let go, or go to Settings, <b>App Version</b>, and tap <b>Update App</b>. The version and the date it came out are at the top of that page.', 'fix-ver'],
+        ['Update it', 'Pull down on any page and let go, or go to Settings, <b>About the App</b>, and tap <b>Update App</b>. The version and the date it came out are at the top of that page.', 'fix-ver'],
         ['Still old?', 'Close the app all the way and open it again. {{fix-first}}', '']
       ],
       see: ['fix-first']

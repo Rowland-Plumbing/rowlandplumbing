@@ -1,4 +1,4 @@
-// RP Management: phone notifications (Web Push).
+// RP Manager: phone notifications (Web Push).
 // Called three ways:
 //   1. By the app, signed in:  { kind: 'test' }, { kind: 'task', id }, { kind: 'done', id }
 //   2. By the website request form, no sign-in:  { kind: 'request' } (alerts about new requests not yet alerted)
@@ -179,7 +179,7 @@ Deno.serve(async req => {
       return new Response(text, { headers: { ...CORS, 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `inline; filename="${fn}.vcf"`, 'Cache-Control': 'no-store' } });
     }
     const miss = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'CRON_SECRET'].filter(k => !env(k));
-    return new Response(`RP Management notify is running.\n${miss.length ? 'MISSING secrets: ' + miss.join(', ') : 'Secrets: all set.'}\nTime here: ${localNow()} (${TZ})`, { headers: CORS });
+    return new Response(`RP Manager notify is running.\n${miss.length ? 'MISSING secrets: ' + miss.join(', ') : 'Secrets: all set.'}\nTime here: ${localNow()} (${TZ})`, { headers: CORS });
   }
   try {
     const body = await req.json().catch(() => ({}));
@@ -198,7 +198,7 @@ Deno.serve(async req => {
     const { data: me } = await db.from('members').select('member_id,name,status').eq('user_id', u.user.id).maybeSingle();
     if (!me || me.status !== 'active') return json({ error: 'Only team members can send notifications.' }, 403);
     if (body.kind === 'test') {
-      const n = await send(db, await subsFor(db, [me.member_id]), { title: 'Notifications are on', body: 'RP Management will send alerts to this phone.', tag: 'test', url: './index.html#home' });
+      const n = await send(db, await subsFor(db, [me.member_id]), { title: 'Notifications are on', body: 'RP Manager will send alerts to this phone.', tag: 'test', url: './index.html#home' });
       return json({ ok: true, sent: n });
     }
     if (body.kind === 'task' || body.kind === 'done') {

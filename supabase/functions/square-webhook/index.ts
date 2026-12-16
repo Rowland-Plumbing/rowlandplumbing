@@ -1,4 +1,4 @@
-// RP Management: Square tells this function when a card payment finishes.
+// RP Manager: Square tells this function when a card payment finishes.
 // It finds the invoice the payment link was made for, records the payment
 // and marks the invoice paid when the balance is covered.
 // Secrets it reads:
@@ -37,11 +37,11 @@ Deno.serve(async req => {
     // Open this URL in a browser to check the setup without showing any keys.
     const { error } = await admin().from('docs').select('path').limit(1);
     const has = (k: string) => (Deno.env.get(k) ? 'set' : 'MISSING');
-    return ok(`RP Management Square webhook is running.\nDatabase: ${error ? 'NOT reachable: ' + error.message : 'ok'}\nSQUARE_ACCESS_TOKEN: ${has('SQUARE_ACCESS_TOKEN')}\nSQUARE_WEBHOOK_SIGNATURE_KEY: ${has('SQUARE_WEBHOOK_SIGNATURE_KEY')}\nRP_SECRET_KEY: ${Deno.env.get('RP_SECRET_KEY') ? 'set' : 'not set (using the built-in key)'}`);
+    return ok(`RP Manager Square webhook is running.\nDatabase: ${error ? 'NOT reachable: ' + error.message : 'ok'}\nSQUARE_ACCESS_TOKEN: ${has('SQUARE_ACCESS_TOKEN')}\nSQUARE_WEBHOOK_SIGNATURE_KEY: ${has('SQUARE_WEBHOOK_SIGNATURE_KEY')}\nRP_SECRET_KEY: ${Deno.env.get('RP_SECRET_KEY') ? 'set' : 'not set (using the built-in key)'}`);
   }
   const body = await req.text();
   const bad = await validSignature(body, req.headers.get('x-square-hmacsha256-signature') || '', req.url);
-  if (bad) { console.log('square-webhook rejected:', bad); return new Response('RP Management: ' + bad, { status: 401 }); }
+  if (bad) { console.log('square-webhook rejected:', bad); return new Response('RP Manager: ' + bad, { status: 401 }); }
 
   const ev = JSON.parse(body);
   const pay = ev?.data?.object?.payment;
@@ -50,7 +50,7 @@ Deno.serve(async req => {
   // The payment link's order carries the invoice id as its reference.
   const res = await fetch(`${SQ}/v2/orders/${pay.order_id}`, { headers: { 'Square-Version': VERSION, Authorization: `Bearer ${(Deno.env.get('SQUARE_ACCESS_TOKEN') || '').trim()}` } });
   const invoiceId = res.ok ? (await res.json())?.order?.reference_id : '';
-  if (!invoiceId) return ok('not an RP Management invoice');
+  if (!invoiceId) return ok('not an RP Manager invoice');
 
   const db = admin();
   const path = `invoices/${invoiceId}`;

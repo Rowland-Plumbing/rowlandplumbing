@@ -1,4 +1,4 @@
-# Connect Square to RP Management
+# Connect Square to RP Manager
 
 When this is set up, every unpaid invoice gets its own Square card link for the exact balance. When the customer pays, the invoice records the card payment and marks itself paid.
 
@@ -7,11 +7,11 @@ Never send anyone the Square login, the access token or the signature key. They 
 ## Part A: Square (Mike, about 10 minutes)
 
 1. Open https://developer.squareup.com/apps and sign in with the normal Square login.
-2. Click **+ Create your first application** (or **+**), name it `RP Management`, and save.
+2. Click **+ Create your first application** (or **+**), name it `RP Manager`, and save.
 3. Open the app. At the top, switch from **Sandbox** to **Production**.
 4. Click **Credentials**. Next to **Production Access token**, click **Show** and copy it. This is `SQUARE_ACCESS_TOKEN`.
 5. Click **Webhooks**, then **Subscriptions**, and make sure **Production** is selected. Click **Add subscription**.
-   - Name: `RP Management payments`
+   - Name: `RP Manager payments`
    - URL: `https://nocsbsddrpklglxpuqjc.supabase.co/functions/v1/square-webhook`
    - API version: the newest one listed
    - Events: check `payment.created` and `payment.updated`

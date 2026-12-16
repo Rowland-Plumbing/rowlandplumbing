@@ -1,4 +1,4 @@
-// RP Management: makes a Square card payment link for one invoice.
+// RP Manager: makes a Square card payment link for one invoice.
 // Called by the app (signed-in team members only). Secrets it reads:
 //   SQUARE_ACCESS_TOKEN  (required)  Square production access token
 //   SQUARE_LOCATION_ID   (optional)  defaults to the first active Square location
@@ -41,7 +41,7 @@ async function createLink(invoiceId: string, cents: number, num?: string) {
         reference_id: String(invoiceId).slice(0, 40),
         line_items: [{ name: `${label}, Rowland Plumbing`, quantity: '1', base_price_money: { amount: cents, currency: 'USD' } }],
       },
-      payment_note: `${label} (RP Management)`,
+      payment_note: `${label} (RP Manager)`,
       checkout_options: { allow_tipping: false, ask_for_shipping_address: false },
     }),
   });
@@ -80,7 +80,7 @@ Deno.serve(async req => {
     let sq = 'not checked';
     if (!Deno.env.get('SQUARE_ACCESS_TOKEN')) sq = 'SQUARE_ACCESS_TOKEN is MISSING in Supabase secrets';
     else try { const { locations = [] } = await square('/v2/locations'); sq = 'ok, locations: ' + locations.map((l: { name: string; status: string }) => `${l.name} (${l.status})`).join(', '); } catch (e) { sq = 'NOT working: ' + (e as Error).message; }
-    return new Response(`RP Management square-link is running.\nSquare (${SQ.includes('sandbox') ? 'sandbox' : 'production'}): ${sq}`, { headers: CORS });
+    return new Response(`RP Manager square-link is running.\nSquare (${SQ.includes('sandbox') ? 'sandbox' : 'production'}): ${sq}`, { headers: CORS });
   }
   try {
     if (!Deno.env.get('SQUARE_ACCESS_TOKEN')) return json({ error: 'Square is not connected yet. Add SQUARE_ACCESS_TOKEN in Supabase Edge Function secrets.' }, 400);

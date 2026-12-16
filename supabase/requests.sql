@@ -1,4 +1,4 @@
--- RP Management: service requests from the website form.
+-- RP Manager: service requests from the website form.
 -- Paste into Supabase, SQL Editor, New query, then Run. Safe to run more than once.
 --
 -- The public form can only call submit_request. It cannot read anything, and it can only add one

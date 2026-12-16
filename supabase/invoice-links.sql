@@ -1,4 +1,4 @@
--- RP Management: online PDF copies for One-Tap Email and Text (Dec 2026). Up to 15 MB each; the app deletes copies after a day.
+-- RP Manager: online PDF copies for One-Tap Email and Text (Dec 2026). Up to 15 MB each; the app deletes copies after a day.
 -- Sending an invoice by email saves its PDF here and puts a link in the message, so Mail opens with To and Subject filled in.
 -- Each PDF sits under a long random name, so only someone with the link can open it. Only the owner and office can save them.
 -- Paste into Supabase, SQL Editor, New query, then Run. Safe to run more than once.
